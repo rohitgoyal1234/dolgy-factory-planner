@@ -1,0 +1,772 @@
+import { useEffect, useMemo, useState } from 'react';
+import { ChevronDown, ChevronRight, Lock, Search, X } from 'lucide-react';
+import { DrilldownState, MaterialKey, OrderItem } from '../types/factory';
+import { useFactory } from '../context/FactoryContext';
+import {
+  PACKING_MATERIAL_GROUPS,
+  PRIORITY_RANK,
+  computePriority,
+  daysUntilDispatch,
+  formatINR,
+  formatShortDate,
+  getDesignDelayDays,
+  getItemMaterialSortRank,
+  getItemMaterialVendors,
+  getItemStatusText,
+  getItemValue,
+  getItemVendorSortKey,
+  getMaterialDisplayName,
+  getMaterialPendingQty,
+  getMaterialReceivedQty,
+  getOrderDateLabel,
+  getPendingActionText,
+  isActiveItem,
+  isMaterialKeyPending,
+  isMaterialOverdue,
+  isUrgentItem,
+} from '../lib/factoryLogic';
+import { PriorityLabel } from './PriorityLabel';
+
+type MatFilterId = 'all' | 'l+s' | 'o' | 'b' | 'c' | 't' | 'j';
+
+function vendorLabelRankKey(v: string): string {
+  if (!v || v === 'No Vendor Assigned') return '~~~~';
+  if (v === 'To be ordered later') return '~~~pending';
+  return v.toLowerCase();
+}
+
+export function OrderDrilldownModal({
+  drilldown,
+  onClose,
+  onSelectOrderItem,
+}: {
+  drilldown: DrilldownState | null;
+  onClose: () => void;
+  onSelectOrderItem: (item: OrderItem) => void;
+}) {
+  const { orders, can, canViewValues, recordMaterialReceipt } = useFactory();
+  const [filterText, setFilterText] = useState('');
+  const [groupBy, setGroupBy] = useState<'party' | 'sec' | 'vendor' | 'material'>('party');
+  const [sortBy, setSortBy] = useState<'priority' | 'dispatch' | 'vendor' | 'material' | 'name'>('priority');
+  const [matFilter, setMatFilter] = useState<MatFilterId>('all');
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [qtyInputs, setQtyInputs] = useState<Record<string, string>>({});
+  const [receivingKey, setReceivingKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    setFilterText('');
+    setExpanded({});
+    setQtyInputs({});
+    setReceivingKey(null);
+    setGroupBy('party');
+    setSortBy('priority');
+    setMatFilter('all');
+  }, [drilldown?.title]);
+
+  const mKeys = drilldown?.materialKeys;
+  const allowMaterialMode = Boolean(drilldown?.enableMaterialBreakdown);
+
+  const selectedMatGroup = useMemo(
+    () => (matFilter === 'all' ? null : PACKING_MATERIAL_GROUPS.find((g) => g.id === matFilter) || null),
+    [matFilter]
+  );
+
+  const activeMKeys: MaterialKey[] | undefined = useMemo(() => {
+    if (mKeys?.length) return mKeys;
+    if (!allowMaterialMode) return undefined;
+    if (selectedMatGroup) return selectedMatGroup.keys;
+    return ['l', 's', 'o', 'b', 'c', 't', 'j'];
+  }, [allowMaterialMode, mKeys, selectedMatGroup]);
+
+  // Keep snapshot of initially opened items so received rows stay visible with "Fully Received" right after inline receipt.
+  const initialById = useMemo(() => {
+    const map = new Map<string, OrderItem>();
+    for (const it of drilldown?.items || []) map.set(it.id, it);
+    return map;
+  }, [drilldown]);
+
+  // Keep drilldown rows synchronized with live Firestore orders so inline receipts update immediately.
+  const liveItems = useMemo(() => {
+    if (!drilldown) return [];
+    const byId = new Map(orders.map((x) => [x.id, x]));
+    return drilldown.items.map((it) => byId.get(it.id) || it);
+  }, [drilldown, orders]);
+
+  const itemMatchesKeys = (o: OrderItem, keys: MaterialKey[]) => {
+    const orig = initialById.get(o.id);
+    return keys.some((k) => isMaterialKeyPending(o, k) || (orig ? isMaterialKeyPending(orig, k) : false));
+  };
+
+  const materialFilterCounts = useMemo(() => {
+    const counts: Record<MatFilterId, number> = {
+      all: liveItems.length,
+      'l+s': 0,
+      o: 0,
+      b: 0,
+      c: 0,
+      t: 0,
+      j: 0,
+    };
+    if (!allowMaterialMode) return counts;
+    for (const g of PACKING_MATERIAL_GROUPS) {
+      counts[g.id] = liveItems.filter((item) => itemMatchesKeys(item, g.keys)).length;
+    }
+    return counts;
+  }, [allowMaterialMode, initialById, liveItems]);
+
+  const filtered = useMemo(() => {
+    if (!drilldown) return [];
+    const q = filterText.trim().toLowerCase();
+    return liveItems.filter((o) => {
+      if (allowMaterialMode && selectedMatGroup && !itemMatchesKeys(o, selectedMatGroup.keys)) {
+        return false;
+      }
+      if (!q) return true;
+      const vendorsText = getItemMaterialVendors(o, activeMKeys).join(' ');
+      return `${o.product} ${o.party} ${o.brand || ''} ${o.id} ${o.ord} ${o.sec} ${vendorsText} ${getItemStatusText(o)}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [activeMKeys, allowMaterialMode, drilldown, filterText, initialById, liveItems, selectedMatGroup]);
+
+  const groups = useMemo(() => {
+    const scoreItem = (o: OrderItem) =>
+      sortBy === 'priority'
+        ? PRIORITY_RANK[computePriority(o)]
+        : sortBy === 'dispatch'
+          ? daysUntilDispatch(o)
+          : sortBy === 'material'
+            ? getItemMaterialSortRank(o)
+            : 0;
+
+    if (groupBy === 'material' && (allowMaterialMode || Boolean(mKeys?.length))) {
+      const targetGroups = selectedMatGroup
+        ? [selectedMatGroup]
+        : mKeys?.length
+          ? PACKING_MATERIAL_GROUPS.filter((g) => g.keys.some((k) => mKeys.includes(k)))
+          : PACKING_MATERIAL_GROUPS;
+
+      return targetGroups
+        .map((gDef) => {
+          const list = filtered
+            .filter((o) => itemMatchesKeys(o, gDef.keys))
+            .sort((a, b) => {
+              if (sortBy === 'vendor') {
+                return (
+                  getItemVendorSortKey(a, gDef.keys).localeCompare(getItemVendorSortKey(b, gDef.keys)) ||
+                  PRIORITY_RANK[computePriority(a)] - PRIORITY_RANK[computePriority(b)] ||
+                  daysUntilDispatch(a) - daysUntilDispatch(b)
+                );
+              }
+              if (sortBy === 'name') {
+                return a.party.localeCompare(b.party) || a.product.localeCompare(b.product);
+              }
+              return (
+                PRIORITY_RANK[computePriority(a)] - PRIORITY_RANK[computePriority(b)] ||
+                daysUntilDispatch(a) - daysUntilDispatch(b)
+              );
+            });
+          if (!list.length) return null;
+          const topPriority = list.map(computePriority).sort((a, b) => PRIORITY_RANK[a] - PRIORITY_RANK[b])[0];
+          const earliestDate = list.map((o) => o.d).sort()[0];
+          const minDays = Math.min(...list.map(daysUntilDispatch));
+          return {
+            key: gDef.label,
+            items: list,
+            topPriority,
+            earliestDate,
+            minDays,
+            groupMaterialKeys: gDef.keys,
+          };
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null);
+    }
+
+    const map: Record<string, OrderItem[]> = {};
+    for (const o of filtered) {
+      const k =
+        groupBy === 'sec'
+          ? o.sec || 'No Section'
+          : groupBy === 'vendor'
+            ? getItemMaterialVendors(o, activeMKeys)[0] || 'No Vendor Assigned'
+            : o.party;
+      (map[k] = map[k] || []).push(o);
+    }
+
+    return Object.keys(map)
+      .sort((a, b) => {
+        if (sortBy === 'vendor') {
+          const va =
+            groupBy === 'vendor'
+              ? vendorLabelRankKey(a)
+              : [...map[a].map((x) => getItemVendorSortKey(x, activeMKeys))].sort()[0] || '~~~~';
+          const vb =
+            groupBy === 'vendor'
+              ? vendorLabelRankKey(b)
+              : [...map[b].map((x) => getItemVendorSortKey(x, activeMKeys))].sort()[0] || '~~~~';
+          return va.localeCompare(vb) || a.localeCompare(b);
+        }
+        if (sortBy === 'name') {
+          return groupBy === 'vendor'
+            ? vendorLabelRankKey(a).localeCompare(vendorLabelRankKey(b))
+            : a.localeCompare(b);
+        }
+        const minA = Math.min(...map[a].map(scoreItem));
+        const minB = Math.min(...map[b].map(scoreItem));
+        return minA - minB || a.localeCompare(b);
+      })
+      .map((key) => {
+        const list = [...map[key]].sort((a, b) => {
+          if (sortBy === 'vendor') {
+            return (
+              getItemVendorSortKey(a, activeMKeys).localeCompare(getItemVendorSortKey(b, activeMKeys)) ||
+              PRIORITY_RANK[computePriority(a)] - PRIORITY_RANK[computePriority(b)] ||
+              daysUntilDispatch(a) - daysUntilDispatch(b)
+            );
+          }
+          if (sortBy === 'material') {
+            return (
+              getItemMaterialSortRank(a) - getItemMaterialSortRank(b) ||
+              PRIORITY_RANK[computePriority(a)] - PRIORITY_RANK[computePriority(b)] ||
+              daysUntilDispatch(a) - daysUntilDispatch(b)
+            );
+          }
+          if (sortBy === 'name') {
+            return a.party.localeCompare(b.party) || a.product.localeCompare(b.product);
+          }
+          return scoreItem(a) - scoreItem(b) || daysUntilDispatch(a) - daysUntilDispatch(b);
+        });
+        const topPriority = list.map(computePriority).sort((a, b) => PRIORITY_RANK[a] - PRIORITY_RANK[b])[0];
+        const earliestDate = list.map((o) => o.d).sort()[0];
+        const minDays = Math.min(...list.map(daysUntilDispatch));
+        return {
+          key,
+          items: list,
+          topPriority,
+          earliestDate,
+          minDays,
+          groupMaterialKeys: activeMKeys,
+        };
+      });
+  }, [activeMKeys, allowMaterialMode, filtered, groupBy, initialById, mKeys, selectedMatGroup, sortBy]);
+
+  if (!drilldown) return null;
+
+  const showValues = canViewValues && !drilldown.hideValues;
+  const hasMaterialCol = Boolean(mKeys?.length) || allowMaterialMode;
+  const showVendorCol = hasMaterialCol || groupBy === 'vendor' || sortBy === 'vendor';
+  const canReceiveMat = can('material');
+  const singleGroup = groups.length === 1;
+
+  const setAllExpanded = (val: boolean) => {
+    const next: Record<string, boolean> = {};
+    for (const g of groups) next[g.key] = val;
+    setExpanded(next);
+  };
+
+  const handleInlineReceive = async (itemId: string, key: MaterialKey, index: number, rowKey: string) => {
+    const q = Number(qtyInputs[rowKey]) || 0;
+    setReceivingKey(rowKey);
+    try {
+      await recordMaterialReceipt(itemId, key, index, q);
+      if (q > 0) {
+        setQtyInputs((prev) => ({ ...prev, [rowKey]: '' }));
+      }
+    } finally {
+      setReceivingKey(null);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-xs">
+      <div
+        className={`bg-white dark:bg-slate-900 w-full ${
+          hasMaterialCol ? 'max-w-6xl' : 'max-w-5xl'
+        } h-full sm:h-auto sm:max-h-[90vh] sm:rounded-2xl border border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden`}
+      >
+        {/* Header */}
+        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4 shrink-0">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900 dark:text-white">{drilldown.title}</h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+              {filtered.length} product{filtered.length === 1 ? '' : 's'} across {groups.length}{' '}
+              {groupBy === 'sec'
+                ? 'sections'
+                : groupBy === 'vendor'
+                  ? 'vendors'
+                  : groupBy === 'material'
+                    ? 'packing materials'
+                    : 'parties'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            aria-label="Close"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Toolbar */}
+        <div className="px-6 py-3 bg-slate-50 dark:bg-slate-950/50 border-b border-slate-200 dark:border-slate-800 space-y-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={filterText}
+                onChange={(e) => setFilterText(e.target.value)}
+                placeholder="Filter by product, party, vendor, or ID..."
+                className="w-full pl-9 pr-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 focus:border-sky-600 focus:outline-none"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg">
+              <button
+                type="button"
+                onClick={() => setGroupBy('party')}
+                className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
+                  groupBy === 'party'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                By Party
+              </button>
+              <button
+                type="button"
+                onClick={() => setGroupBy('sec')}
+                className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
+                  groupBy === 'sec'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                By Section
+              </button>
+              <button
+                type="button"
+                onClick={() => setGroupBy('vendor')}
+                className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
+                  groupBy === 'vendor'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                By Vendor
+              </button>
+              {allowMaterialMode && (
+                <button
+                  type="button"
+                  onClick={() => setGroupBy('material')}
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
+                    groupBy === 'material'
+                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  By Material
+                </button>
+              )}
+            </div>
+
+            <select
+              value={sortBy}
+              onChange={(e) => {
+                const next = e.target.value as 'priority' | 'dispatch' | 'vendor' | 'material' | 'name';
+                setSortBy(next);
+                if (next === 'vendor') setGroupBy('vendor');
+                if (next === 'material' && allowMaterialMode) setGroupBy('material');
+              }}
+              className="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+            >
+              <option value="priority">Sort: Most Urgent</option>
+              <option value="dispatch">Sort: Earliest Dispatch</option>
+              <option value="vendor">Sort: Vendor (A to Z)</option>
+              {allowMaterialMode && (
+                <option value="material">Sort: Packing Material (Label, Outer, Bottle, Cap...)</option>
+              )}
+              <option value="name">Sort: A to Z</option>
+            </select>
+
+            {groups.length > 1 && (
+              <div className="flex items-center gap-2 text-xs font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setAllExpanded(true)}
+                  className="text-sky-700 dark:text-sky-400 hover:underline"
+                >
+                  Open all
+                </button>
+                <span className="text-slate-300 dark:text-slate-700">·</span>
+                <button
+                  type="button"
+                  onClick={() => setAllExpanded(false)}
+                  className="text-sky-700 dark:text-sky-400 hover:underline"
+                >
+                  Collapse
+                </button>
+              </div>
+            )}
+          </div>
+
+          {allowMaterialMode && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 mr-1">
+                Packing Material:
+              </span>
+              <button
+                type="button"
+                onClick={() => setMatFilter('all')}
+                className={`px-2.5 py-1 text-xs font-semibold rounded-md border transition-colors tabular-nums ${
+                  matFilter === 'all'
+                    ? 'bg-sky-700 text-white border-sky-700 dark:bg-sky-600 dark:border-sky-600'
+                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                All ({materialFilterCounts.all})
+              </button>
+              {PACKING_MATERIAL_GROUPS.filter(
+                (g) => ['l+s', 'o', 'b', 'c'].includes(g.id) || materialFilterCounts[g.id] > 0
+              ).map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => setMatFilter(g.id)}
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-md border transition-colors tabular-nums ${
+                    matFilter === g.id
+                      ? 'bg-sky-700 text-white border-sky-700 dark:bg-sky-600 dark:border-sky-600'
+                      : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  {g.shortLabel} ({materialFilterCounts[g.id]})
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Grouped List */}
+        <div className="flex-1 overflow-y-auto p-6 space-y-3">
+          {groups.length === 0 ? (
+            <div className="py-12 text-center text-sm text-slate-500 dark:text-slate-400">
+              No products match this view.
+            </div>
+          ) : (
+            groups.map((g) => {
+              const isOpen = expanded[g.key] !== undefined ? expanded[g.key] : singleGroup;
+              const rowKeysScope = g.groupMaterialKeys;
+              return (
+                <div
+                  key={g.key}
+                  className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden bg-white dark:bg-slate-900"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setExpanded((prev) => ({ ...prev, [g.key]: !isOpen }))}
+                    className="w-full px-4 py-3 flex items-center justify-between gap-4 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors text-left"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {isOpen ? (
+                        <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                      ) : (
+                        <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                      )}
+                      <span className="font-semibold text-sm text-slate-900 dark:text-white truncate">
+                        {g.key}
+                      </span>
+                      <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                        {g.items.length} {g.items.length === 1 ? 'item' : 'items'}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-4 shrink-0">
+                      <span
+                        className={`text-xs font-medium tabular-nums ${
+                          g.minDays < 0
+                            ? 'text-red-600 dark:text-red-400 font-semibold'
+                            : 'text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        {formatShortDate(g.earliestDate)}
+                        {g.minDays < 0 ? ` (${-g.minDays}d late)` : ''}
+                      </span>
+                      <PriorityLabel priority={g.topPriority} />
+                    </div>
+                  </button>
+
+                  {isOpen && (
+                    <div className="border-t border-slate-100 dark:border-slate-800 overflow-x-auto">
+                      <table className="w-full text-left text-sm">
+                        <thead>
+                          <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-950/30">
+                            <th className="py-2.5 px-4">Priority</th>
+                            <th className="py-2.5 px-4">Product</th>
+                            <th className="py-2.5 px-4">Section</th>
+                            {showVendorCol && <th className="py-2.5 px-4">Vendor</th>}
+                            <th className="py-2.5 px-4 text-right">Qty</th>
+                            {showValues && <th className="py-2.5 px-4 text-right">Value</th>}
+                            <th className="py-2.5 px-4">Dispatch</th>
+                            <th className="py-2.5 px-4">
+                              {hasMaterialCol ? 'Ordered / Receiving' : 'Status & Next Step'}
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                          {g.items.map((o) => {
+                            const d = daysUntilDispatch(o);
+                            const delay = getDesignDelayDays(o);
+                            const itemVendors = showVendorCol ? getItemMaterialVendors(o, rowKeysScope) : [];
+                            const orig = initialById.get(o.id);
+                            const matchingEntries = hasMaterialCol
+                              ? (rowKeysScope || [])
+                                  .filter((k) => {
+                                    if (!allowMaterialMode || groupBy === 'material' || matFilter !== 'all') {
+                                      return true;
+                                    }
+                                    // In overview mode ("All"), highlight pending or just-received entries first
+                                    return (
+                                      isMaterialKeyPending(o, k) ||
+                                      (orig ? isMaterialKeyPending(orig, k) : false)
+                                    );
+                                  })
+                                  .flatMap((k) =>
+                                    (o.mat?.[k] || []).map((mat, index) => ({ key: k, mat, index }))
+                                  )
+                              : [];
+
+                            return (
+                              <tr
+                                key={`${g.key}_${o.id}`}
+                                onClick={() => onSelectOrderItem(o)}
+                                className="hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer transition-colors"
+                              >
+                                <td className="py-2.5 px-4 align-top">
+                                  <PriorityLabel priority={computePriority(o)} />
+                                </td>
+                                <td className="py-2.5 px-4 align-top">
+                                  <div className="font-semibold text-slate-900 dark:text-white">
+                                    {o.product}
+                                  </div>
+                                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                                    {o.id} · {o.party} · Ordered {getOrderDateLabel(o)}
+                                  </div>
+                                  {isUrgentItem(o) && (
+                                    <div className="text-xs font-semibold text-red-600 dark:text-red-400 mt-0.5">
+                                      Urgent — material pending
+                                    </div>
+                                  )}
+                                  {delay > 0 && (
+                                    <div className="text-xs font-semibold text-red-600 dark:text-red-400 mt-0.5">
+                                      Delay risk — design {delay}d late
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="py-2.5 px-4 align-top text-slate-700 dark:text-slate-300">
+                                  {o.sec}
+                                </td>
+                                {showVendorCol && (
+                                  <td className="py-2.5 px-4 align-top text-xs font-medium text-slate-800 dark:text-slate-200">
+                                    {itemVendors.length ? (
+                                      <span
+                                        className={
+                                          itemVendors.every((v) => v === 'To be ordered later')
+                                            ? 'text-amber-700 dark:text-amber-400'
+                                            : ''
+                                        }
+                                      >
+                                        {itemVendors.join(', ')}
+                                      </span>
+                                    ) : (
+                                      <span className="text-slate-400">—</span>
+                                    )}
+                                  </td>
+                                )}
+                                <td className="py-2.5 px-4 align-top text-right tabular-nums font-medium">
+                                  {o.qty.toLocaleString()}
+                                </td>
+                                {showValues && (
+                                  <td className="py-2.5 px-4 align-top text-right tabular-nums text-slate-700 dark:text-slate-300">
+                                    {formatINR(getItemValue(o), true)}
+                                  </td>
+                                )}
+                                <td className="py-2.5 px-4 align-top tabular-nums whitespace-nowrap">
+                                  <div>{formatShortDate(o.d)}</div>
+                                  {isActiveItem(o) && (
+                                    <div
+                                      className={`text-xs ${
+                                        d < 0
+                                          ? 'text-red-600 dark:text-red-400 font-semibold'
+                                          : 'text-slate-500 dark:text-slate-400'
+                                      }`}
+                                    >
+                                      {d < 0 ? `${-d}d late` : `${d}d left`}
+                                    </div>
+                                  )}
+                                </td>
+                                <td
+                                  className={`py-2.5 px-4 align-top ${
+                                    hasMaterialCol ? 'min-w-[275px]' : ''
+                                  }`}
+                                >
+                                  {hasMaterialCol && matchingEntries.length > 0 ? (
+                                    <div className="space-y-2.5">
+                                      {matchingEntries.map(({ key, mat, index }) => {
+                                        const rowKey = `${o.id}_${key}_${index}`;
+                                        const matLabel = getMaterialDisplayName(o, key);
+                                        const rcv = getMaterialReceivedQty(mat);
+                                        const pnd = getMaterialPendingQty(mat);
+                                        const overdue = isMaterialOverdue(mat);
+
+                                        if (mat.inv) {
+                                          return (
+                                            <div key={rowKey} className="text-xs text-emerald-700 dark:text-emerald-400 font-medium">
+                                              {matLabel}: From Inventory ({mat.qty.toLocaleString()})
+                                            </div>
+                                          );
+                                        }
+
+                                        if (mat.pendingOrder) {
+                                          return (
+                                            <div key={rowKey} className="text-xs space-y-0.5">
+                                              <div className="font-semibold text-amber-700 dark:text-amber-400">
+                                                {matLabel}: Required {mat.req.toLocaleString()} · Order Pending
+                                              </div>
+                                              <div className="text-slate-500 dark:text-slate-400">
+                                                Click row to place vendor order
+                                              </div>
+                                            </div>
+                                          );
+                                        }
+
+                                        return (
+                                          <div
+                                            key={rowKey}
+                                            className="space-y-1.5 pb-1.5 last:pb-0 border-b last:border-b-0 border-slate-100 dark:border-slate-800"
+                                          >
+                                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs tabular-nums">
+                                              {((rowKeysScope && rowKeysScope.length > 1) ||
+                                                matchingEntries.length > 1) && (
+                                                <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                                  {matLabel}:
+                                                </span>
+                                              )}
+                                              {mat.locked && (
+                                                <Lock
+                                                  className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0"
+                                                  aria-label="Locked order"
+                                                />
+                                              )}
+                                              <span className="text-slate-700 dark:text-slate-300">
+                                                Ordered:{' '}
+                                                <strong className="text-slate-900 dark:text-white">
+                                                  {mat.qty.toLocaleString()}
+                                                </strong>
+                                              </span>
+                                              <span className="text-slate-300 dark:text-slate-700">·</span>
+                                              <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+                                                Received: <strong>{rcv.toLocaleString()}</strong>
+                                              </span>
+                                              <span className="text-slate-300 dark:text-slate-700">·</span>
+                                              {pnd === 0 ? (
+                                                <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                                                  {mat.closed && rcv < mat.qty ? 'Closed Short' : 'Fully Received'}
+                                                </span>
+                                              ) : (
+                                                <span
+                                                  className={`font-semibold ${
+                                                    overdue
+                                                      ? 'text-red-600 dark:text-red-400'
+                                                      : 'text-amber-700 dark:text-amber-400'
+                                                  }`}
+                                                >
+                                                  Pending: {pnd.toLocaleString()}
+                                                  {overdue ? ' (Late)' : ''}
+                                                </span>
+                                              )}
+                                            </div>
+
+                                            {pnd > 0 && canReceiveMat && (
+                                              <div
+                                                onClick={(e) => e.stopPropagation()}
+                                                className="flex items-center gap-1.5"
+                                              >
+                                                <input
+                                                  type="number"
+                                                  min="1"
+                                                  inputMode="numeric"
+                                                  value={qtyInputs[rowKey] || ''}
+                                                  onChange={(e) =>
+                                                    setQtyInputs((prev) => ({
+                                                      ...prev,
+                                                      [rowKey]: e.target.value,
+                                                    }))
+                                                  }
+                                                  onKeyDown={(e) => {
+                                                    if (e.key === 'Enter') {
+                                                      e.preventDefault();
+                                                      handleInlineReceive(o.id, key, index, rowKey);
+                                                    }
+                                                  }}
+                                                  placeholder="Recv qty"
+                                                  className="w-24 px-2 py-1 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 tabular-nums focus:border-sky-600 focus:outline-none"
+                                                />
+                                                <button
+                                                  type="button"
+                                                  onClick={() =>
+                                                    setQtyInputs((prev) => ({
+                                                      ...prev,
+                                                      [rowKey]: String(pnd),
+                                                    }))
+                                                  }
+                                                  className="px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
+                                                >
+                                                  Full
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  disabled={receivingKey === rowKey}
+                                                  onClick={() => handleInlineReceive(o.id, key, index, rowKey)}
+                                                  className="px-2.5 py-1 rounded-md bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 dark:hover:bg-sky-500 text-white text-xs font-semibold disabled:opacity-50 whitespace-nowrap"
+                                                >
+                                                  {receivingKey === rowKey ? 'Saving...' : 'Receive'}
+                                                </button>
+                                              </div>
+                                            )}
+                                          </div>
+                                        );
+                                      })}
+                                      <div className="text-[11px] text-slate-500 dark:text-slate-400 pt-0.5">
+                                        {getItemStatusText(o)}
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <>
+                                      <div className="font-medium text-slate-900 dark:text-white">
+                                        {getItemStatusText(o)}
+                                      </div>
+                                      <div className="text-xs text-slate-500 dark:text-slate-400">
+                                        {getPendingActionText(o)}
+                                      </div>
+                                    </>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+

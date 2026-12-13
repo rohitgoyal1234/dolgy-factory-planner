@@ -1,0 +1,6 @@
+{
+  "name": "Dolgy Factory Planner",
+  "description": "Professional manufacturing operations planner for tracking multi-item customer orders, artwork design, packing materials, vendor bills, and production dispatch.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

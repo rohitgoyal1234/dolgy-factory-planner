@@ -1,0 +1,459 @@
+import { useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, ImagePlus, Lock, X } from 'lucide-react';
+import { MaterialChoiceInput, useFactory } from '../context/FactoryContext';
+import { MATERIAL_TYPES, MaterialKey, OrderItem } from '../types/factory';
+import {
+  DAY_MS,
+  compressImageFile,
+  formatShortDate,
+  getDesignDelayDays,
+  isoDate,
+  todayMidnightMs,
+  vendorSupplies,
+} from '../lib/factoryLogic';
+
+interface MatFormState {
+  selected: boolean;
+  mode: 'order' | 'inv' | 'later';
+  vendorId: string;
+  qty: string;
+  invAvailable: string;
+  locked: boolean;
+}
+
+export function MaterialOrderModal({
+  item,
+  onClose,
+}: {
+  item: OrderItem | null;
+  onClose: () => void;
+}) {
+  const {
+    vendors,
+    products,
+    orders,
+    fetchOrderMedia,
+    moveToAwaitingMaterials,
+    showToast,
+  } = useFactory();
+
+  const [designPhoto, setDesignPhoto] = useState('');
+  const [delayReason, setDelayReason] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  const [matState, setMatState] = useState<Record<MaterialKey, MatFormState>>({
+    l: { selected: true, mode: 'order', vendorId: '', qty: '', invAvailable: '', locked: false },
+    o: { selected: true, mode: 'order', vendorId: '', qty: '', invAvailable: '', locked: false },
+    s: { selected: false, mode: 'order', vendorId: '', qty: '', invAvailable: '', locked: false },
+    t: { selected: false, mode: 'order', vendorId: '', qty: '', invAvailable: '', locked: false },
+    b: { selected: false, mode: 'order', vendorId: '', qty: '', invAvailable: '', locked: false },
+    c: { selected: false, mode: 'order', vendorId: '', qty: '', invAvailable: '', locked: false },
+    j: { selected: false, mode: 'order', vendorId: '', qty: '', invAvailable: '', locked: false },
+  });
+
+  useEffect(() => {
+    if (!item) return;
+    setError('');
+    setDelayReason(item.delayWhy || '');
+
+    // Pre-select packing materials from Product Master if saved
+    const prod = products.find((p) => p.name.toLowerCase() === item.product.toLowerCase());
+    const savedList = (prod?.pk || 'Label, Outer')
+      .toLowerCase()
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const qtyStr = String(item.qty);
+    setMatState({
+      l: { selected: savedList.includes('label'), mode: 'order', vendorId: '', qty: qtyStr, invAvailable: '', locked: false },
+      o: { selected: savedList.includes('outer'), mode: 'order', vendorId: '', qty: qtyStr, invAvailable: '', locked: false },
+      s: { selected: savedList.includes('sleeve'), mode: 'order', vendorId: '', qty: qtyStr, invAvailable: '', locked: false },
+      t: { selected: savedList.includes('tube'), mode: 'order', vendorId: '', qty: qtyStr, invAvailable: '', locked: false },
+      b: { selected: savedList.includes('bottle'), mode: 'order', vendorId: '', qty: qtyStr, invAvailable: '', locked: false },
+      c: { selected: savedList.includes('cap'), mode: 'order', vendorId: '', qty: qtyStr, invAvailable: '', locked: false },
+      j: { selected: savedList.includes('jar'), mode: 'order', vendorId: '', qty: qtyStr, invAvailable: '', locked: false },
+    });
+
+    // Try loading design photo from this item or an earlier order of the same party+product
+    let cancelled = false;
+    (async () => {
+      const ownMedia = await fetchOrderMedia(item.id);
+      if (!cancelled && ownMedia?.designPhoto) {
+        setDesignPhoto(ownMedia.designPhoto);
+        return;
+      }
+      const prevWithPhoto = orders.find(
+        (o) =>
+          o.id !== item.id &&
+          o.party === item.party &&
+          o.product === item.product &&
+          o.hasPhoto
+      );
+      if (prevWithPhoto) {
+        const prevMedia = await fetchOrderMedia(prevWithPhoto.id);
+        if (!cancelled && prevMedia?.designPhoto) {
+          setDesignPhoto(prevMedia.designPhoto);
+          return;
+        }
+      }
+      if (!cancelled) setDesignPhoto('');
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchOrderMedia, item, orders, products]);
+
+  const activeVendors = useMemo(() => vendors.filter((v) => v.active), [vendors]);
+
+  if (!item) return null;
+
+  const lateDays = getDesignDelayDays(item);
+
+  const handlePhotoPick = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const compressed = await compressImageFile(file, 800, 100_000, 150_000);
+      setDesignPhoto(compressed);
+    } catch {
+      showToast('Could not use this image. Try a smaller photo.', 'error');
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+
+    const chosen: MaterialChoiceInput[] = [];
+    for (const { key, label } of MATERIAL_TYPES) {
+      const st = matState[key];
+      if (!st.selected) continue;
+      chosen.push({
+        key,
+        label,
+        mode: st.mode,
+        vendorId: st.vendorId,
+        qty: Number(st.qty) || 0,
+        invAvailable: Number(st.invAvailable) || 0,
+        locked: st.mode === 'order' ? st.locked : false,
+      });
+    }
+
+    setSubmitting(true);
+    try {
+      await moveToAwaitingMaterials(item.id, chosen, designPhoto, delayReason);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to place packing material orders.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-60 flex items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-xs">
+      <div className="bg-white dark:bg-slate-900 w-full max-w-2xl h-full sm:h-auto sm:max-h-[92vh] sm:rounded-2xl border border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden">
+        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+              Order Packing Materials
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {item.product} · {item.id} · Order qty {item.qty.toLocaleString()} pcs
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            aria-label="Close"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-6">
+          {/* Design Delay Warning if > 7 days */}
+          {lateDays > 0 && (
+            <div className="p-4 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 space-y-2">
+              <div className="flex items-center gap-2 text-red-700 dark:text-red-400 font-semibold text-sm">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                Delay Risk: Design is {lateDays} day{lateDays > 1 ? 's' : ''} late
+              </div>
+              <p className="text-xs text-red-700/90 dark:text-red-300">
+                Design exceeded the 7-day target. Enter the reason before ordering materials:
+              </p>
+              <input
+                type="text"
+                value={delayReason}
+                onChange={(e) => setDelayReason(e.target.value)}
+                placeholder="Reason for design delay (required)"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-red-300 dark:border-red-800 bg-white dark:bg-slate-950"
+              />
+            </div>
+          )}
+
+          {/* Final Design Photo */}
+          <div className="space-y-2">
+            <label className="block text-sm font-semibold text-slate-900 dark:text-white">
+              Final Design Artwork Photo{' '}
+              {MATERIAL_TYPES.some(({ key }) => matState[key].selected && matState[key].mode === 'later')
+                ? '(Optional when ordering partially)'
+                : '*'}
+            </label>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Production floor will verify against this approved design. If only ordering Label early, you can upload the full artwork later.
+            </p>
+            <div className="flex items-center gap-4 pt-1">
+              <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 hover:border-sky-600 cursor-pointer text-xs font-semibold text-slate-700 dark:text-slate-200">
+                <ImagePlus className="w-4 h-4 text-sky-700 dark:text-sky-400" />
+                <span>{designPhoto ? 'Replace design photo' : 'Upload final design photo'}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => handlePhotoPick(e.target.files?.[0])}
+                />
+              </label>
+              {designPhoto && (
+                <img
+                  src={designPhoto}
+                  alt="Final design"
+                  className="w-16 h-16 rounded-lg object-cover border border-slate-200 dark:border-slate-700"
+                />
+              )}
+            </div>
+          </div>
+
+          {/* Packing Material Checklist */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-sm font-semibold text-slate-900 dark:text-white">
+                  Packing Materials Required
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Place one material now (e.g. Label) and set others to <span className="font-semibold">Order Later</span> — no need to wait for all materials together.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              {MATERIAL_TYPES.map(({ key, label }) => {
+                const checked = matState[key].selected;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() =>
+                      setMatState((prev) => ({
+                        ...prev,
+                        [key]: { ...prev[key], selected: !prev[key].selected },
+                      }))
+                    }
+                    className={`px-4 py-2 rounded-lg text-sm font-semibold border transition-colors ${
+                      checked
+                        ? 'bg-sky-700 text-white border-sky-700 dark:bg-sky-600 dark:border-sky-600'
+                        : 'bg-white dark:bg-slate-950 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    {checked ? `✓ ${label}` : label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Per-Material Details */}
+          <div className="space-y-4 divide-y divide-slate-100 dark:divide-slate-800">
+            {MATERIAL_TYPES.map(({ key, label }) => {
+              const st = matState[key];
+              if (!st.selected) return null;
+
+              const matchingVendors = activeVendors.filter((v) => vendorSupplies(v.mat, label));
+              const vendorList = matchingVendors.length ? matchingVendors : activeVendors;
+              const selectedVendor = activeVendors.find((v) => v.id === st.vendorId);
+              const leadDays = selectedVendor?.days || 15;
+              const expectedIso = isoDate(todayMidnightMs() + leadDays * DAY_MS);
+
+              return (
+                <div key={key} className="pt-4 first:pt-0 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-sm font-bold text-slate-900 dark:text-white">
+                      {label}
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setMatState((prev) => ({
+                            ...prev,
+                            [key]: { ...prev[key], mode: 'order' },
+                          }))
+                        }
+                        className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors ${
+                          st.mode === 'order'
+                            ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-400'
+                        }`}
+                      >
+                        Order Now
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setMatState((prev) => ({
+                            ...prev,
+                            [key]: { ...prev[key], mode: 'inv' },
+                          }))
+                        }
+                        className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors ${
+                          st.mode === 'inv'
+                            ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-400'
+                        }`}
+                      >
+                        Own Inventory
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setMatState((prev) => ({
+                            ...prev,
+                            [key]: { ...prev[key], mode: 'later', locked: false },
+                          }))
+                        }
+                        className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors ${
+                          st.mode === 'later'
+                            ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 shadow-xs'
+                            : 'text-slate-600 dark:text-slate-400'
+                        }`}
+                      >
+                        Order Later
+                      </button>
+                    </div>
+                  </div>
+
+                  {st.mode === 'order' ? (
+                    <div className="space-y-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
+                            Vendor *
+                          </label>
+                          <select
+                            value={st.vendorId}
+                            onChange={(e) =>
+                              setMatState((prev) => ({
+                                ...prev,
+                                [key]: { ...prev[key], vendorId: e.target.value },
+                              }))
+                            }
+                            className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                          >
+                            <option value="">Choose vendor</option>
+                            {vendorList.map((v) => (
+                              <option key={v.id} value={v.id}>
+                                {v.name} ({v.days}d)
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
+                            Quantity to Order *
+                          </label>
+                          <input
+                            type="number"
+                            min="1"
+                            inputMode="numeric"
+                            value={st.qty}
+                            onChange={(e) =>
+                              setMatState((prev) => ({
+                                ...prev,
+                                [key]: { ...prev[key], qty: e.target.value },
+                              }))
+                            }
+                            className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 tabular-nums"
+                          />
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          Order date: today · Expected delivery: {formatShortDate(expectedIso)} ({leadDays} days)
+                        </p>
+                        <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={st.locked}
+                            onChange={(e) =>
+                              setMatState((prev) => ({
+                                ...prev,
+                                [key]: { ...prev[key], locked: e.target.checked },
+                              }))
+                            }
+                            className="rounded border-slate-300 dark:border-slate-700"
+                          />
+                          <Lock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                          <span>Lock {label.toLowerCase()} order</span>
+                        </label>
+                      </div>
+                    </div>
+                  ) : st.mode === 'inv' ? (
+                    <div>
+                      <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
+                        Available Inventory (needed: {item.qty.toLocaleString()} pcs) *
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        inputMode="numeric"
+                        value={st.invAvailable}
+                        onChange={(e) =>
+                          setMatState((prev) => ({
+                            ...prev,
+                            [key]: { ...prev[key], invAvailable: e.target.value },
+                          }))
+                        }
+                        placeholder={`At least ${item.qty.toLocaleString()}`}
+                        className="w-full sm:w-64 px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 tabular-nums"
+                      />
+                    </div>
+                  ) : (
+                    <div className="p-3 rounded-lg bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-900/60 text-xs text-amber-800 dark:text-amber-300">
+                      Marked as <span className="font-semibold">Order Later</span> — required for production ({item.qty.toLocaleString()} pcs), you can place this vendor order anytime later without delaying today&apos;s orders.
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {error && (
+            <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 text-xs font-medium text-red-700 dark:text-red-300">
+              {error}
+            </div>
+          )}
+
+          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2.5">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-sm font-medium"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="px-5 py-2.5 rounded-lg bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 text-white text-sm font-semibold disabled:opacity-60"
+            >
+              {submitting ? 'Saving...' : 'Save & Order Materials'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

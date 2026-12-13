@@ -1,0 +1,380 @@
+import { useMemo, useState } from 'react';
+import { Check, Copy } from 'lucide-react';
+import { useFactory } from '../context/FactoryContext';
+import { MATERIAL_TYPES, MaterialKey, OrderItem, STAGES } from '../types/factory';
+import {
+  PRIORITY_RANK,
+  buildDailyReportText,
+  collectMaterialEntries,
+  computePriority,
+  daysUntilDispatch,
+  formatShortDate,
+  getDesignDelayDays,
+  getDesignElapsedDays,
+  getMaterialPendingQty,
+  getMaterialReceivedQty,
+  getMaterialStatusLabel,
+  isoDate,
+  todayMidnightMs,
+} from '../lib/factoryLogic';
+import { PriorityLabel } from '../components/PriorityLabel';
+
+export function ReportsView({
+  onSelectOrderItem,
+}: {
+  onSelectOrderItem: (item: OrderItem) => void;
+}) {
+  const { orders, showToast } = useFactory();
+  const [tab, setTab] = useState<'daily' | 'pending'>('daily');
+  const [reportDate, setReportDate] = useState(isoDate(todayMidnightMs()));
+  const [copied, setCopied] = useState(false);
+
+  const whatsappText = useMemo(
+    () => buildDailyReportText(orders, reportDate),
+    [orders, reportDate]
+  );
+
+  const dailyByParty = useMemo(() => {
+    const relevant = orders.filter(
+      (o) =>
+        !o.cancel &&
+        (o.stage < 6 || o.tl.some((t) => isoDate(t.t) === reportDate && t.to === STAGES[6]))
+    );
+    const map: Record<string, OrderItem[]> = {};
+    for (const o of relevant) {
+      (map[o.party] = map[o.party] || []).push(o);
+    }
+    return Object.keys(map)
+      .sort()
+      .map((party) => ({
+        party,
+        items: map[party].sort(
+          (a, b) =>
+            PRIORITY_RANK[computePriority(a)] - PRIORITY_RANK[computePriority(b)] ||
+            daysUntilDispatch(a) - daysUntilDispatch(b)
+        ),
+      }));
+  }, [orders, reportDate]);
+
+  const designPending = useMemo(
+    () =>
+      orders
+        .filter((o) => !o.cancel && o.stage <= 1 && !o.rep)
+        .sort((a, b) => getDesignElapsedDays(b) - getDesignElapsedDays(a)),
+    [orders]
+  );
+
+  const repeatPending = useMemo(
+    () =>
+      orders
+        .filter((o) => !o.cancel && o.stage <= 1 && o.rep)
+        .sort((a, b) => daysUntilDispatch(a) - daysUntilDispatch(b)),
+    [orders]
+  );
+
+  const matPendingByKey = useMemo(() => {
+    return MATERIAL_TYPES.filter((mt) => mt.key !== 's').map((mt) => ({
+      ...mt,
+      label: mt.key === 'l' ? 'Label & Sleeve' : mt.label,
+      entries: collectMaterialEntries(orders, mt.key === 'l' ? 'l+s' : mt.key).filter(
+        (e) => !e.item.cancel && e.item.stage < 6 && getMaterialPendingQty(e.mat) > 0
+      ),
+    }));
+  }, [orders]);
+
+  const handleCopyWhatsapp = async () => {
+    try {
+      await navigator.clipboard.writeText(whatsappText);
+      setCopied(true);
+      showToast('Daily report copied for WhatsApp', 'success');
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      showToast('Select the text box below and press Ctrl+C to copy.', 'info');
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900 dark:text-white">Reports</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            Generate shareable WhatsApp daily updates or review every pending design and material order.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg">
+          <button
+            type="button"
+            onClick={() => setTab('daily')}
+            className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+              tab === 'daily'
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            Daily Report
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('pending')}
+            className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+              tab === 'pending'
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            Total Pending Report
+          </button>
+        </div>
+      </div>
+
+      {tab === 'daily' ? (
+        <div className="space-y-5">
+          {/* WhatsApp Share Box */}
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  Report Date
+                </label>
+                <input
+                  type="date"
+                  value={reportDate}
+                  onChange={(e) => setReportDate(e.target.value)}
+                  className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 tabular-nums"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={handleCopyWhatsapp}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 text-white text-xs font-semibold transition-colors"
+              >
+                {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copied ? 'Copied!' : 'Copy WhatsApp Report'}
+              </button>
+            </div>
+
+            <textarea
+              readOnly
+              value={whatsappText}
+              rows={7}
+              className="w-full px-3.5 py-2.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200"
+            />
+          </section>
+
+          {/* Party-wise Breakdown */}
+          {dailyByParty.length === 0 ? (
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl py-12 text-center text-sm text-slate-500">
+              No active items or dispatches recorded for {formatShortDate(reportDate)}.
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {dailyByParty.map((grp) => (
+                <section
+                  key={grp.party}
+                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden"
+                >
+                  <div className="px-5 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/70 dark:bg-slate-950/30">
+                    <h2 className="font-bold text-sm text-slate-900 dark:text-white">{grp.party}</h2>
+                    <span className="text-xs text-slate-500 dark:text-slate-400">
+                      {grp.items.length} item(s)
+                    </span>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-sm">
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {grp.items.map((o) => (
+                          <tr
+                            key={o.id}
+                            onClick={() => onSelectOrderItem(o)}
+                            className="hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer"
+                          >
+                            <td className="py-2.5 px-4 w-28">
+                              <PriorityLabel priority={computePriority(o)} />
+                            </td>
+                            <td className="py-2.5 px-4">
+                              <div className="font-semibold text-slate-900 dark:text-white">
+                                {o.product}
+                              </div>
+                              <div className="text-xs text-slate-500 dark:text-slate-400">
+                                {o.id} · {o.sec} · {o.qty.toLocaleString()} pcs
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-4 text-xs text-slate-600 dark:text-slate-300">
+                              {o.stage === 6
+                                ? 'Dispatched'
+                                : o.stage <= 1
+                                  ? o.rep
+                                    ? 'Repeat: Place packing order'
+                                    : 'Design pending'
+                                  : o.stage === 2
+                                    ? (Object.keys(o.mat || {}) as MaterialKey[])
+                                        .map((k) => {
+                                          const list = o.mat?.[k] || [];
+                                          const pnd = list.reduce(
+                                            (s, m) => s + getMaterialPendingQty(m),
+                                            0
+                                          );
+                                          const name =
+                                            MATERIAL_TYPES.find((t) => t.key === k)?.label || k;
+                                          return pnd > 0 ? `${name} (${pnd} pending)` : `${name} ready`;
+                                        })
+                                        .join(' · ')
+                                    : STAGES[o.stage]}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-5">
+          {/* Design Pending */}
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+              <h2 className="font-bold text-sm text-slate-900 dark:text-white">
+                New Designs Pending ({designPending.length})
+              </h2>
+              <span className="text-xs text-slate-500">7-day SLA tracked</span>
+            </div>
+            {designPending.length === 0 ? (
+              <div className="py-8 text-center text-sm text-slate-500">All designs complete.</div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-500">
+                      <th className="py-2.5 px-4">Product & Party</th>
+                      <th className="py-2.5 px-4 text-right">Qty</th>
+                      <th className="py-2.5 px-4 text-right">Waiting</th>
+                      <th className="py-2.5 px-4">SLA Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {designPending.map((o) => {
+                      const late = getDesignDelayDays(o);
+                      const elapsed = getDesignElapsedDays(o);
+                      return (
+                        <tr
+                          key={o.id}
+                          onClick={() => onSelectOrderItem(o)}
+                          className="hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer"
+                        >
+                          <td className="py-2.5 px-4">
+                            <div className="font-semibold text-slate-900 dark:text-white">{o.product}</div>
+                            <div className="text-xs text-slate-500">
+                              {o.party} · {o.id}
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-4 text-right tabular-nums">
+                            {o.qty.toLocaleString()}
+                          </td>
+                          <td className="py-2.5 px-4 text-right tabular-nums">{elapsed}d</td>
+                          <td className="py-2.5 px-4 text-xs">
+                            {late > 0 ? (
+                              <span className="font-semibold text-red-600 dark:text-red-400">
+                                {late}d overdue{o.delayWhy ? ` (${o.delayWhy})` : ''}
+                              </span>
+                            ) : (
+                              <span className="text-slate-500">Within 7-day SLA</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          {/* Repeat Items Waiting */}
+          {repeatPending.length > 0 && (
+            <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800">
+                <h2 className="font-bold text-sm text-slate-900 dark:text-white">
+                  Repeat Items Waiting Packing Order ({repeatPending.length})
+                </h2>
+              </div>
+              <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                {repeatPending.map((o) => (
+                  <button
+                    key={o.id}
+                    type="button"
+                    onClick={() => onSelectOrderItem(o)}
+                    className="w-full px-5 py-3 flex items-center justify-between text-left hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                  >
+                    <div>
+                      <div className="font-semibold text-sm text-slate-900 dark:text-white">
+                        {o.product}
+                      </div>
+                      <div className="text-xs text-slate-500">
+                        {o.party} · {o.id} · {o.qty.toLocaleString()} pcs
+                      </div>
+                    </div>
+                    <PriorityLabel priority={computePriority(o)} />
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Material Pending Tables */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {matPendingByKey.map((group) => (
+              <section
+                key={group.key}
+                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden"
+              >
+                <div className="px-5 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                  <h3 className="font-bold text-sm text-slate-900 dark:text-white">
+                    {group.label} Pending ({group.entries.length})
+                  </h3>
+                </div>
+                {group.entries.length === 0 ? (
+                  <div className="py-6 text-center text-xs text-slate-500">None pending</div>
+                ) : (
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {group.entries.map((e, i) => (
+                      <button
+                        key={`${e.item.id}_${e.index}_${i}`}
+                        type="button"
+                        onClick={() => onSelectOrderItem(e.item)}
+                        className="w-full px-4 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-sm font-medium text-slate-900 dark:text-white truncate">
+                            {e.item.product}
+                          </div>
+                          <div className="text-xs text-slate-500 truncate">
+                            {e.mat.vendor} · Due {formatShortDate(e.mat.ed)}
+                          </div>
+                        </div>
+                        <div className="text-right tabular-nums shrink-0">
+                          <div className="text-xs font-semibold text-slate-900 dark:text-white">
+                            {getMaterialPendingQty(e.mat).toLocaleString()} left
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {getMaterialReceivedQty(e.mat).toLocaleString()} / {e.mat.qty.toLocaleString()} ·{' '}
+                            {getMaterialStatusLabel(e.mat)}
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </section>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

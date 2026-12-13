@@ -1,0 +1,269 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Factory team member profile and role-based permissions.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 150 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "role": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "active": { "type": "boolean" },
+        "perms": {
+          "type": "object",
+          "properties": {
+            "order": { "type": "boolean" },
+            "party": { "type": "boolean" },
+            "design": { "type": "boolean" },
+            "material": { "type": "boolean" },
+            "production": { "type": "boolean" },
+            "masters": { "type": "boolean" },
+            "values": { "type": "boolean" },
+            "admin": { "type": "boolean" }
+          }
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "name", "role", "active", "perms", "createdAt", "updatedAt"]
+    },
+    "TeamInvite": {
+      "title": "TeamInvite",
+      "description": "Pre-authorized factory team member invite keyed by lowercase email.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 150 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "role": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "perms": {
+          "type": "object",
+          "properties": {
+            "order": { "type": "boolean" },
+            "party": { "type": "boolean" },
+            "design": { "type": "boolean" },
+            "material": { "type": "boolean" },
+            "production": { "type": "boolean" },
+            "masters": { "type": "boolean" },
+            "values": { "type": "boolean" },
+            "admin": { "type": "boolean" }
+          }
+        },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "name", "role", "perms", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Party": {
+      "title": "Party",
+      "description": "Customer / party master record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "person": { "type": "string", "maxLength": 100 },
+        "mobile": { "type": "string", "maxLength": 30 },
+        "wa": { "type": "string", "maxLength": 30 },
+        "addr": { "type": "string", "maxLength": 300 },
+        "city": { "type": "string", "maxLength": 100 },
+        "state": { "type": "string", "maxLength": 100 },
+        "gst": { "type": "string", "maxLength": 30 },
+        "email": { "type": "string", "maxLength": 150 },
+        "rem": { "type": "string", "maxLength": 300 },
+        "active": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "active", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Factory product master record with default packing and pricing.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "brand": { "type": "string", "maxLength": 100 },
+        "sec": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "type": { "type": "string", "maxLength": 80 },
+        "pack": { "type": "string", "maxLength": 100 },
+        "cont": { "type": "string", "maxLength": 100 },
+        "lab": { "type": "string", "maxLength": 150 },
+        "out": { "type": "string", "maxLength": 150 },
+        "pk": { "type": "string", "maxLength": 150 },
+        "mrp": { "type": "number" },
+        "rate": { "type": "number" },
+        "active": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "sec", "active", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Section": {
+      "title": "Section",
+      "description": "Factory production section (e.g., Syrup, Capsule, Cream).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "desc": { "type": "string", "maxLength": 200 },
+        "code": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "active": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "code", "active", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Vendor": {
+      "title": "Vendor",
+      "description": "Packing material supplier master record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "person": { "type": "string", "maxLength": 100 },
+        "mobile": { "type": "string", "maxLength": 30 },
+        "wa": { "type": "string", "maxLength": 30 },
+        "addr": { "type": "string", "maxLength": 300 },
+        "city": { "type": "string", "maxLength": 100 },
+        "mat": { "type": "string", "maxLength": 150 },
+        "days": { "type": "number" },
+        "rem": { "type": "string", "maxLength": 300 },
+        "active": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "days", "active", "createdBy", "createdAt", "updatedAt"]
+    },
+    "OrderItem": {
+      "title": "OrderItem",
+      "description": "Individual production order item tracked through 7 factory stages.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ord": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "party": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "brand": { "type": "string", "maxLength": 100 },
+        "product": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "sec": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "pack": { "type": "string", "maxLength": 120 },
+        "qty": { "type": "number" },
+        "mrp": { "type": "number" },
+        "rate": { "type": "number" },
+        "d": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "stage": { "type": "number" },
+        "l": { "type": "boolean" },
+        "o": { "type": "boolean" },
+        "s": { "type": "boolean" },
+        "t": { "type": "boolean" },
+        "b": { "type": "boolean" },
+        "c": { "type": "boolean" },
+        "j": { "type": "boolean" },
+        "pr": { "type": "string", "maxLength": 20 },
+        "cancel": { "type": "boolean" },
+        "rep": { "type": "boolean" },
+        "delayWhy": { "type": "string", "maxLength": 300 },
+        "dDelay": { "type": "number" },
+        "delayLogged": { "type": "boolean" },
+        "hasRef": { "type": "boolean" },
+        "hasPhoto": { "type": "boolean" },
+        "mat": { "type": "object" },
+        "tl": { "type": "array" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ord", "party", "product", "sec", "qty", "d", "stage", "l", "o", "cancel", "tl", "createdBy", "createdAt", "updatedAt"]
+    },
+    "OrderMedia": {
+      "title": "OrderMedia",
+      "description": "Compressed reference and final design images for an order item.",
+      "type": "object",
+      "properties": {
+        "itemId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "refPhoto": { "type": "string", "maxLength": 250000 },
+        "designPhoto": { "type": "string", "maxLength": 250000 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["itemId", "updatedBy", "updatedAt"]
+    },
+    "SyncDevice": {
+      "title": "SyncDevice",
+      "description": "Authorized mobile phone number registered in the Main System for real-time 10-device sync under the shared factory account.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 10, "maxLength": 15, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "phone": { "type": "string", "minLength": 10, "maxLength": 20 },
+        "label": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "roleNote": { "type": "string", "maxLength": 80 },
+        "active": { "type": "boolean" },
+        "lastSeenAt": { "type": "number" },
+        "lastPlatform": { "type": "string", "maxLength": 100 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "phone", "label", "active", "createdBy", "createdAt", "updatedAt"]
+    },
+    "AppMeta": {
+      "title": "AppMeta",
+      "description": "Immutable one-time workspace lifecycle markers (e.g. initial clean-slate reset).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "wipedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "wipedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "wipedBy", "wipedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Team member profiles and RBAC permission flags."
+    },
+    "/teamInvites/{emailKey}": {
+      "schema": { "$ref": "#/entities/TeamInvite" },
+      "description": "Pre-authorized team member roles keyed by email."
+    },
+    "/parties/{partyId}": {
+      "schema": { "$ref": "#/entities/Party" },
+      "description": "Customer / party master collection."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Product master collection."
+    },
+    "/sections/{sectionId}": {
+      "schema": { "$ref": "#/entities/Section" },
+      "description": "Factory production section master collection."
+    },
+    "/vendors/{vendorId}": {
+      "schema": { "$ref": "#/entities/Vendor" },
+      "description": "Material vendor master collection."
+    },
+    "/orderItems/{itemId}": {
+      "schema": { "$ref": "#/entities/OrderItem" },
+      "description": "Production order items and material/timeline state."
+    },
+    "/orderMedia/{itemId}": {
+      "schema": { "$ref": "#/entities/OrderMedia" },
+      "description": "Design and sample images per order item."
+    },
+    "/syncDevices/{deviceId}": {
+      "schema": { "$ref": "#/entities/SyncDevice" },
+      "description": "Registered mobile numbers authorized to sync with the Main System."
+    },
+    "/appMeta/{metaId}": {
+      "schema": { "$ref": "#/entities/AppMeta" },
+      "description": "Immutable one-time clean-slate workspace markers."
+    }
+  }
+}

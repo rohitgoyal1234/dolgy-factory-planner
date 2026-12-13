@@ -1,0 +1,369 @@
+import { useMemo, useState } from 'react';
+import { ArrowLeft, ChevronRight, Search } from 'lucide-react';
+import { useFactory } from '../context/FactoryContext';
+import { OrderItem, STAGES } from '../types/factory';
+import {
+  PRIORITY_RANK,
+  computePriority,
+  daysUntilDispatch,
+  formatINR,
+  formatShortDate,
+  getItemStatusText,
+  getItemValue,
+  getOrderDateLabel,
+  getPendingActionText,
+  isActiveItem,
+} from '../lib/factoryLogic';
+import { PriorityLabel } from '../components/PriorityLabel';
+
+export function PendingOrdersView({
+  onSelectOrderItem,
+}: {
+  onSelectOrderItem: (item: OrderItem) => void;
+}) {
+  const { orders, canViewValues } = useFactory();
+  const [selectedParty, setSelectedParty] = useState<string | null>(null);
+  const [searchText, setSearchText] = useState('');
+  const [orderFilter, setOrderFilter] = useState<string>('ALL');
+  const [stageFilter, setStageFilter] = useState<string>('ALL');
+
+  const activeItems = useMemo(() => orders.filter(isActiveItem), [orders]);
+
+  const partySummaries = useMemo(() => {
+    const map: Record<string, OrderItem[]> = {};
+    for (const o of activeItems) {
+      (map[o.party] = map[o.party] || []).push(o);
+    }
+    const q = searchText.trim().toLowerCase();
+    return Object.keys(map)
+      .filter((p) => !q || p.toLowerCase().includes(q))
+      .map((party) => {
+        const items = map[party];
+        const ordSet = new Set(items.map((x) => x.ord));
+        const totalValue = items.reduce((s, x) => s + getItemValue(x), 0);
+        const readyValue = items.filter((x) => x.stage === 5).reduce((s, x) => s + getItemValue(x), 0);
+        const processValue = totalValue - readyValue;
+        const earliestDays = Math.min(...items.map(daysUntilDispatch));
+        const earliestDate = [...items].sort((a, b) => a.d.localeCompare(b.d))[0]?.d || '';
+        const topPriority = items
+          .map(computePriority)
+          .sort((a, b) => PRIORITY_RANK[a] - PRIORITY_RANK[b])[0];
+        return {
+          party,
+          orderCount: ordSet.size,
+          itemCount: items.length,
+          totalValue,
+          readyValue,
+          processValue,
+          earliestDays,
+          earliestDate,
+          topPriority,
+        };
+      })
+      .sort((a, b) => a.earliestDays - b.earliestDays || a.party.localeCompare(b.party));
+  }, [activeItems, searchText]);
+
+  const partyItems = useMemo(() => {
+    if (!selectedParty) return [];
+    return activeItems
+      .filter((o) => o.party === selectedParty)
+      .sort(
+        (a, b) =>
+          PRIORITY_RANK[computePriority(a)] - PRIORITY_RANK[computePriority(b)] ||
+          daysUntilDispatch(a) - daysUntilDispatch(b)
+      );
+  }, [activeItems, selectedParty]);
+
+  const partyOrderIds = useMemo(
+    () => [...new Set(partyItems.map((x) => x.ord))].sort(),
+    [partyItems]
+  );
+
+  const filteredPartyItems = useMemo(() => {
+    return partyItems.filter((o) => {
+      if (orderFilter !== 'ALL' && o.ord !== orderFilter) return false;
+      if (stageFilter !== 'ALL' && String(o.stage) !== stageFilter) return false;
+      return true;
+    });
+  }, [orderFilter, partyItems, stageFilter]);
+
+  const groupedByOrder = useMemo(() => {
+    const map: Record<string, OrderItem[]> = {};
+    for (const o of filteredPartyItems) {
+      (map[o.ord] = map[o.ord] || []).push(o);
+    }
+    return Object.entries(map).map(([ord, list]) => ({
+      ord,
+      items: list,
+      orderDate: getOrderDateLabel(list[0]),
+      totalVal: list.reduce((s, x) => s + getItemValue(x), 0),
+    }));
+  }, [filteredPartyItems]);
+
+  if (selectedParty) {
+    const readyVal = partyItems.filter((x) => x.stage === 5).reduce((s, x) => s + getItemValue(x), 0);
+    const totalVal = partyItems.reduce((s, x) => s + getItemValue(x), 0);
+
+    return (
+      <div className="space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedParty(null);
+                setOrderFilter('ALL');
+                setStageFilter('ALL');
+              }}
+              className="p-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+              aria-label="Back to party summary"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+            <div>
+              <h1 className="text-xl font-bold text-slate-900 dark:text-white">{selectedParty}</h1>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {partyOrderIds.length} active order(s) · {partyItems.length} pending item(s)
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={orderFilter}
+              onChange={(e) => setOrderFilter(e.target.value)}
+              className="px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+            >
+              <option value="ALL">All Orders ({partyOrderIds.length})</option>
+              {partyOrderIds.map((id) => (
+                <option key={id} value={id}>
+                  {id}
+                </option>
+              ))}
+            </select>
+            <select
+              value={stageFilter}
+              onChange={(e) => setStageFilter(e.target.value)}
+              className="px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+            >
+              <option value="ALL">All Stages</option>
+              {STAGES.slice(0, 6).map((st, idx) => (
+                <option key={st} value={String(idx)}>
+                  {st}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+            <div className="text-xs text-slate-500 dark:text-slate-400">Pending Items</div>
+            <div className="text-2xl font-bold tabular-nums mt-1">{partyItems.length}</div>
+          </div>
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+            <div className="text-xs text-slate-500 dark:text-slate-400">Ready to Dispatch</div>
+            <div className="text-2xl font-bold tabular-nums text-emerald-700 dark:text-emerald-400 mt-1">
+              {partyItems.filter((x) => x.stage === 5).length}
+            </div>
+          </div>
+          {canViewValues && (
+            <>
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+                <div className="text-xs text-slate-500 dark:text-slate-400">Pending Value</div>
+                <div className="text-2xl font-bold tabular-nums mt-1">{formatINR(totalVal, true)}</div>
+              </div>
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+                <div className="text-xs text-slate-500 dark:text-slate-400">Ready Value</div>
+                <div className="text-2xl font-bold tabular-nums text-emerald-700 dark:text-emerald-400 mt-1">
+                  {formatINR(readyVal, true)}
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+
+        <div className="space-y-4">
+          {groupedByOrder.map((grp) => (
+            <section
+              key={grp.ord}
+              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden"
+            >
+              <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70 dark:bg-slate-950/30">
+                <div>
+                  <span className="font-bold text-sm text-slate-900 dark:text-white">{grp.ord}</span>
+                  <span className="text-xs text-slate-500 dark:text-slate-400 ml-2">
+                    Ordered {grp.orderDate} · {grp.items.length} item(s)
+                  </span>
+                </div>
+                {canViewValues && (
+                  <div className="text-xs font-bold tabular-nums text-slate-900 dark:text-white">
+                    {formatINR(grp.totalVal, true)}
+                  </div>
+                )}
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400">
+                      <th className="py-2.5 px-4">Priority</th>
+                      <th className="py-2.5 px-4">Product</th>
+                      <th className="py-2.5 px-4">Section</th>
+                      <th className="py-2.5 px-4 text-right">Qty</th>
+                      {canViewValues && <th className="py-2.5 px-4 text-right">Value</th>}
+                      <th className="py-2.5 px-4">Dispatch</th>
+                      <th className="py-2.5 px-4">Status & Next Step</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {grp.items.map((o) => {
+                      const d = daysUntilDispatch(o);
+                      return (
+                        <tr
+                          key={o.id}
+                          onClick={() => onSelectOrderItem(o)}
+                          className="hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer"
+                        >
+                          <td className="py-3 px-4 align-top">
+                            <PriorityLabel priority={computePriority(o)} />
+                          </td>
+                          <td className="py-3 px-4 align-top">
+                            <div className="font-semibold text-slate-900 dark:text-white">{o.product}</div>
+                            <div className="text-xs text-slate-500 dark:text-slate-400">
+                              {o.id} {o.pack ? `· ${o.pack}` : ''}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 align-top">{o.sec}</td>
+                          <td className="py-3 px-4 align-top text-right tabular-nums">
+                            {o.qty.toLocaleString()}
+                          </td>
+                          {canViewValues && (
+                            <td className="py-3 px-4 align-top text-right tabular-nums">
+                              {formatINR(getItemValue(o), true)}
+                            </td>
+                          )}
+                          <td className="py-3 px-4 align-top tabular-nums">
+                            <div>{formatShortDate(o.d)}</div>
+                            <div className={`text-xs ${d < 0 ? 'text-red-600 dark:text-red-400 font-semibold' : 'text-slate-500'}`}>
+                              {d < 0 ? `${-d}d late` : `${d}d left`}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 align-top">
+                            <div className="font-medium text-slate-900 dark:text-white">
+                              {getItemStatusText(o)}
+                            </div>
+                            <div className="text-xs text-slate-500 dark:text-slate-400">
+                              {getPendingActionText(o)}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900 dark:text-white">Pending Orders by Party</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            Select any customer party to drill down into their active orders and stages.
+          </p>
+        </div>
+
+        <div className="relative w-full sm:w-72">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+            placeholder="Filter party name..."
+            className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 focus:border-sky-600 focus:outline-none"
+          />
+        </div>
+      </div>
+
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+        {partySummaries.length === 0 ? (
+          <div className="py-12 text-center text-sm text-slate-500 dark:text-slate-400">
+            No pending orders found.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-950/30">
+                  <th className="py-3 px-4">Priority</th>
+                  <th className="py-3 px-4">Party Name</th>
+                  <th className="py-3 px-4 text-right">Orders</th>
+                  <th className="py-3 px-4 text-right">Pending Items</th>
+                  <th className="py-3 px-4">Earliest Dispatch</th>
+                  {canViewValues && (
+                    <>
+                      <th className="py-3 px-4 text-right">Pending Value</th>
+                      <th className="py-3 px-4 text-right">Ready to Dispatch</th>
+                      <th className="py-3 px-4 text-right">In Process</th>
+                    </>
+                  )}
+                  <th className="py-3 px-4 w-8" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {partySummaries.map((p) => (
+                  <tr
+                    key={p.party}
+                    onClick={() => setSelectedParty(p.party)}
+                    className="hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer transition-colors"
+                  >
+                    <td className="py-3.5 px-4">
+                      <PriorityLabel priority={p.topPriority} />
+                    </td>
+                    <td className="py-3.5 px-4 font-semibold text-slate-900 dark:text-white">
+                      {p.party}
+                    </td>
+                    <td className="py-3.5 px-4 text-right tabular-nums">{p.orderCount}</td>
+                    <td className="py-3.5 px-4 text-right tabular-nums font-medium">{p.itemCount}</td>
+                    <td className="py-3.5 px-4 tabular-nums">
+                      <span>{formatShortDate(p.earliestDate)}</span>
+                      <span
+                        className={`ml-1.5 text-xs ${
+                          p.earliestDays < 0 ? 'text-red-600 dark:text-red-400 font-semibold' : 'text-slate-500'
+                        }`}
+                      >
+                        {p.earliestDays < 0 ? `(${-p.earliestDays}d late)` : `(${p.earliestDays}d)`}
+                      </span>
+                    </td>
+                    {canViewValues && (
+                      <>
+                        <td className="py-3.5 px-4 text-right tabular-nums font-semibold">
+                          {formatINR(p.totalValue, true)}
+                        </td>
+                        <td className="py-3.5 px-4 text-right tabular-nums text-emerald-700 dark:text-emerald-400">
+                          {formatINR(p.readyValue, true)}
+                        </td>
+                        <td className="py-3.5 px-4 text-right tabular-nums text-slate-600 dark:text-slate-400">
+                          {formatINR(p.processValue, true)}
+                        </td>
+                      </>
+                    )}
+                    <td className="py-3.5 px-4 text-right text-slate-400">
+                      <ChevronRight className="w-4 h-4 inline" />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

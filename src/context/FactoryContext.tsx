@@ -1,0 +1,2706 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { deleteApp, initializeApp } from 'firebase/app';
+import {
+  createUserWithEmailAndPassword,
+  getAuth,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  User,
+} from 'firebase/auth';
+import firebaseConfig from '../../firebase-applet-config.json';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  FieldValue,
+  getDoc,
+  getDocFromServer,
+  getDocs,
+  limit,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  updateDoc,
+  writeBatch,
+} from 'firebase/firestore';
+import {
+  EMPTY_PERMS,
+  MaterialKey,
+  MaterialOrder,
+  OrderItem,
+  OrderMedia,
+  Party,
+  PermissionKey,
+  Permissions,
+  Product,
+  Section,
+  STAGE_EVENTS,
+  STAGES,
+  SyncDevice,
+  TeamInvite,
+  UserProfile,
+  Vendor,
+} from '../types/factory';
+import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../lib/firebase';
+import {
+  canProduceQty,
+  formatShortDate,
+  getDesignDelayDays,
+  getMaterialDisplayName,
+  getMaterialPendingQty,
+  getMaterialReceivedQty,
+  getMissingMaterials,
+  getReceiptNote,
+  hasLockedMaterial,
+  isoDate,
+  isActiveItem,
+  isMaterialsComplete,
+  todayMidnightMs,
+  DAY_MS,
+  computePriority,
+} from '../lib/factoryLogic';
+
+export type MasterType = 'party' | 'product' | 'section' | 'vendor';
+
+export interface NewOrderItemInput {
+  productName: string;
+  sec: string;
+  qty: number;
+  mrp: number;
+  rate: number;
+  pack: string;
+  dispatchDate: string;
+  refPhoto?: string;
+}
+
+export interface MaterialChoiceInput {
+  key: MaterialKey;
+  label: string;
+  mode: 'order' | 'inv' | 'later';
+  vendorId?: string;
+  qty: number;
+  invAvailable?: number;
+  locked?: boolean;
+}
+
+export interface BillEntryInput {
+  item: OrderItem;
+  key: MaterialKey;
+  index: number;
+  qtyReceived: number;
+  closeShort: boolean;
+}
+
+interface ToastMessage {
+  id: number;
+  text: string;
+  tone: 'info' | 'success' | 'error';
+}
+
+interface FactoryContextValue {
+  authReady: boolean;
+  firebaseUser: User | null;
+  profile: UserProfile | null;
+  dataLoading: boolean;
+  darkMode: boolean;
+  toggleDarkMode: () => void;
+  signInWithGoogle: () => Promise<void>;
+  signInWithMobilePassword: (phone: string, password: string) => Promise<void>;
+  signOutUser: () => Promise<void>;
+  can: (perm: PermissionKey) => boolean;
+  canViewValues: boolean;
+
+  orders: OrderItem[];
+  parties: Party[];
+  products: Product[];
+  sections: Section[];
+  vendors: Vendor[];
+  activeSectionNames: string[];
+  teamUsers: UserProfile[];
+  teamInvites: TeamInvite[];
+  syncDevices: SyncDevice[];
+  linkedMobile: string;
+  linkedDevice: SyncDevice | null;
+  isMainSystemDevice: boolean;
+
+  toasts: ToastMessage[];
+  showToast: (text: string, tone?: 'info' | 'success' | 'error') => void;
+  dismissToast: (id: number) => void;
+
+  fetchOrderMedia: (itemId: string) => Promise<OrderMedia | null>;
+  mediaCache: Record<string, OrderMedia>;
+
+  createOrder: (partyName: string, masterDispatchDate: string, items: NewOrderItemInput[]) => Promise<string>;
+  quickAddParty: (name: string, mobile: string, city: string) => Promise<void>;
+  advanceOrderStage: (itemId: string, remark?: string) => Promise<void>;
+  moveToAwaitingMaterials: (
+    itemId: string,
+    choices: MaterialChoiceInput[],
+    designPhoto: string,
+    delayReason?: string
+  ) => Promise<void>;
+  addExtraMaterial: (itemId: string, choice: MaterialChoiceInput) => Promise<void>;
+  placePendingMaterialOrder: (itemId: string, key: MaterialKey, index: number, choice: MaterialChoiceInput) => Promise<void>;
+  recordMaterialReceipt: (itemId: string, key: MaterialKey, index: number, qty: number, note?: string) => Promise<void>;
+  closeMaterialShort: (itemId: string, key: MaterialKey, index: number) => Promise<void>;
+  toggleMaterialLock: (itemId: string, key: MaterialKey, index: number, lock: boolean) => Promise<void>;
+  submitVendorBill: (vendorName: string, billNo: string, billDate: string, entries: BillEntryInput[]) => Promise<void>;
+  saveDesignDelayReason: (itemId: string, reason: string) => Promise<void>;
+  replaceDesignPhoto: (itemId: string, photo: string) => Promise<void>;
+  updateOrderDetails: (
+    itemId: string,
+    updates: { product: string; sec: string; qty: number; mrp: number; rate: number; pack: string; d: string },
+    reason: string,
+    applyDateToAllOrderItems: boolean
+  ) => Promise<void>;
+  moveStageBack: (itemId: string, targetStage: number, reason: string) => Promise<void>;
+  setManualPriority: (itemId: string, pr: '' | 'Critical' | 'High' | 'Medium' | 'Low') => Promise<void>;
+  cancelOrReopenOrder: (itemId: string, cancel: boolean, reason?: string) => Promise<void>;
+
+  saveMaster: (type: MasterType, payload: Record<string, unknown>, editId?: string | null) => Promise<void>;
+  toggleMasterActive: (type: MasterType, id: string) => Promise<void>;
+
+  inviteTeamMember: (email: string, name: string, role: string, perms: Permissions) => Promise<void>;
+  createEmployeeMobileLogin: (input: {
+    phone: string;
+    name: string;
+    password: string;
+    role: string;
+    perms: Permissions;
+  }) => Promise<{ phone: string }>;
+  updateTeamUser: (uid: string, name: string, role: string, perms: Permissions, active: boolean) => Promise<void>;
+  toggleTeamUserActive: (uid: string) => Promise<void>;
+  removeTeamInvite: (email: string) => Promise<void>;
+  removeTeamUser: (uid: string) => Promise<void>;
+
+  registerSyncDevice: (phone: string, label: string, roleNote?: string) => Promise<void>;
+  toggleSyncDeviceActive: (deviceId: string) => Promise<void>;
+  removeSyncDevice: (deviceId: string) => Promise<void>;
+  connectThisMobile: (phone: string) => Promise<void>;
+  disconnectThisMobile: () => void;
+  setAsMainSystem: (val: boolean) => void;
+
+  exportBackupJson: () => string;
+  importBackupJson: (rawText: string) => Promise<{ ordersCount: number; mastersCount: number }>;
+}
+
+export function normalizeSyncMobile(raw: string): string {
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) return digits.slice(2);
+  if (digits.length === 11 && digits.startsWith('0')) return digits.slice(1);
+  return digits;
+}
+
+export function staffEmailFromMobile(raw: string): { digits: string; staffEmail: string } {
+  const digits = normalizeSyncMobile(raw);
+  if (!/^[0-9]{10}$/.test(digits)) {
+    throw new Error('Enter a valid 10-digit mobile number (e.g. 9876543210).');
+  }
+  return { digits, staffEmail: `emp_${digits}@staff.dolgy.app` };
+}
+
+function detectPlatformLabel(): string {
+  if (typeof navigator === 'undefined') return 'Web Device';
+  const ua = navigator.userAgent;
+  const standalone =
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    (navigator as unknown as { standalone?: boolean }).standalone === true;
+  const os = /android/i.test(ua)
+    ? 'Android'
+    : /iphone|ipad|ipod/i.test(ua)
+      ? 'iPhone/iPad'
+      : /windows/i.test(ua)
+        ? 'Windows PC'
+        : /mac/i.test(ua)
+          ? 'Mac'
+          : 'Web';
+  return `${os} · ${standalone ? 'Installed App' : 'Browser'}`;
+}
+
+const FactoryContext = createContext<FactoryContextValue | null>(null);
+
+const BOOTSTRAP_ADMIN_EMAIL = 'contact@encyclo.co.in';
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== 'object') return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function stripUndefined<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((v) => stripUndefined(v)) as unknown as T;
+  }
+  if (value instanceof FieldValue || value instanceof Timestamp || value instanceof Date) {
+    return value;
+  }
+  if (isPlainObject(value)) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (v !== undefined) {
+        out[k] = stripUndefined(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
+
+export function FactoryProvider({ children }: { children: React.ReactNode }) {
+  const [authReady, setAuthReady] = useState(false);
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [dataLoading, setDataLoading] = useState(true);
+
+  const [orders, setOrders] = useState<OrderItem[]>([]);
+  const [parties, setParties] = useState<Party[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [sections, setSections] = useState<Section[]>([]);
+  const [vendors, setVendors] = useState<Vendor[]>([]);
+  const [teamUsers, setTeamUsers] = useState<UserProfile[]>([]);
+  const [teamInvites, setTeamInvites] = useState<TeamInvite[]>([]);
+  const [syncDevices, setSyncDevices] = useState<SyncDevice[]>([]);
+  const [linkedMobile, setLinkedMobile] = useState<string>(() => {
+    try {
+      return localStorage.getItem('dolgy_sync_mobile') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [isMainSystemDevice, setIsMainSystemDevice] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('dolgy_main_system') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [mediaCache, setMediaCache] = useState<Record<string, OrderMedia>>({});
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('dolgy_theme') === 'dark';
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (darkMode) root.classList.add('dark');
+    else root.classList.remove('dark');
+    try {
+      localStorage.setItem('dolgy_theme', darkMode ? 'dark' : 'light');
+    } catch {
+      // Ignore storage error
+    }
+  }, [darkMode]);
+
+  const toastCounter = useRef(0);
+  const showToast = useCallback((text: string, tone: 'info' | 'success' | 'error' = 'info') => {
+    const id = ++toastCounter.current;
+    setToasts((prev) => [...prev, { id, text, tone }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3600);
+  }, []);
+
+  const dismissToast = useCallback((id: number) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const toggleDarkMode = useCallback(() => {
+    setDarkMode((prev) => !prev);
+  }, []);
+
+  // Auth + Profile Provisioning
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (user) => {
+      setFirebaseUser(user);
+      if (!user) {
+        setProfile(null);
+        setOrders([]);
+        setParties([]);
+        setProducts([]);
+        setSections([]);
+        setVendors([]);
+        setTeamUsers([]);
+        setTeamInvites([]);
+        setSyncDevices([]);
+        setAuthReady(true);
+        setDataLoading(false);
+        return;
+      }
+
+      const emailLower = (user.email || '').toLowerCase();
+      const userRef = doc(db, 'users', user.uid);
+
+      try {
+        const snap = await getDoc(userRef);
+        const isStaffPassword =
+          emailLower.endsWith('@staff.dolgy.app') ||
+          user.providerData.some((p) => p.providerId === 'password');
+
+        if (snap.exists()) {
+          const data = snap.data() as UserProfile;
+          setProfile(data);
+        } else if (isStaffPassword) {
+          // Staff password logins can only be provisioned by an Admin; never self-register
+          setProfile({
+            uid: user.uid,
+            email: emailLower,
+            name: 'Access Pending or Removed',
+            role: 'Pending',
+            active: false,
+            perms: { ...EMPTY_PERMS },
+          });
+        } else {
+          // Check if bootstrapped admin or invited
+          let role = 'Pending';
+          let active = false;
+          let perms: Permissions = { ...EMPTY_PERMS };
+
+          if (emailLower === BOOTSTRAP_ADMIN_EMAIL) {
+            role = 'Admin';
+            active = true;
+            perms = {
+              order: true,
+              party: true,
+              design: true,
+              material: true,
+              production: true,
+              masters: true,
+              values: true,
+              admin: true,
+            };
+          } else if (emailLower) {
+            try {
+              const inviteSnap = await getDoc(doc(db, 'teamInvites', emailLower));
+              if (inviteSnap.exists()) {
+                const inv = inviteSnap.data() as TeamInvite;
+                role = inv.role;
+                perms = inv.perms;
+                active = true;
+              }
+            } catch {
+              // No invite found or not permitted
+            }
+          }
+
+          const newProfile: UserProfile = {
+            uid: user.uid,
+            email: emailLower,
+            name: user.displayName || emailLower.split('@')[0] || 'Factory User',
+            role,
+            active,
+            perms,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          };
+          await setDoc(userRef, newProfile);
+          setProfile(newProfile);
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.GET, `users/${user.uid}`);
+      } finally {
+        setAuthReady(true);
+      }
+    });
+    return unsub;
+  }, []);
+
+  // Live snapshot of own user profile so Admin updates reflect immediately
+  useEffect(() => {
+    if (!authReady || !firebaseUser) return;
+    const uid = firebaseUser.uid;
+    const unsub = onSnapshot(
+      doc(db, 'users', uid),
+      (snap) => {
+        if (snap.exists()) {
+          setProfile(snap.data() as UserProfile);
+        } else {
+          setProfile({
+            uid,
+            email: (firebaseUser.email || '').toLowerCase(),
+            name: 'Account Removed',
+            role: 'Pending',
+            active: false,
+            perms: { ...EMPTY_PERMS },
+          });
+        }
+      },
+      (err) => handleFirestoreError(err, OperationType.GET, `users/${uid}`)
+    );
+    return unsub;
+  }, [authReady, firebaseUser]);
+
+  const can = useCallback(
+    (perm: PermissionKey) => {
+      if (!profile || !profile.active || profile.role === 'Pending') return false;
+      return Boolean(profile.perms?.admin || profile.perms?.[perm]);
+    },
+    [profile]
+  );
+
+  const canViewValues = useMemo(() => can('values'), [can]);
+  const isActiveMember = Boolean(profile && profile.active && profile.role !== 'Pending');
+  const isAdmin = can('admin');
+
+  // Attach factory workspace listeners when active member
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !isActiveMember) {
+      setDataLoading(false);
+      return;
+    }
+
+    setDataLoading(true);
+    const loadedCols = new Set<string>();
+    const markLoaded = (colKey: string) => {
+      loadedCols.add(colKey);
+      if (loadedCols.size >= 5) setDataLoading(false);
+    };
+
+    const unsubOrders = onSnapshot(
+      query(collection(db, 'orderItems'), limit(500)),
+      (snap) => {
+        setOrders(snap.docs.map((d) => d.data() as OrderItem));
+        markLoaded('orderItems');
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'orderItems')
+    );
+
+    const unsubParties = onSnapshot(
+      query(collection(db, 'parties'), limit(300)),
+      (snap) => {
+        setParties(snap.docs.map((d) => d.data() as Party));
+        markLoaded('parties');
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'parties')
+    );
+
+    const unsubProducts = onSnapshot(
+      query(collection(db, 'products'), limit(300)),
+      (snap) => {
+        setProducts(snap.docs.map((d) => d.data() as Product));
+        markLoaded('products');
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'products')
+    );
+
+    const unsubSections = onSnapshot(
+      query(collection(db, 'sections'), limit(100)),
+      (snap) => {
+        setSections(snap.docs.map((d) => d.data() as Section));
+        markLoaded('sections');
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'sections')
+    );
+
+    const unsubVendors = onSnapshot(
+      query(collection(db, 'vendors'), limit(300)),
+      (snap) => {
+        setVendors(snap.docs.map((d) => d.data() as Vendor));
+        markLoaded('vendors');
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'vendors')
+    );
+
+    const unsubSyncDevices = onSnapshot(
+      query(collection(db, 'syncDevices'), limit(50)),
+      (snap) => {
+        setSyncDevices(
+          snap.docs
+            .map((d) => d.data() as SyncDevice)
+            .sort((a, b) => a.label.localeCompare(b.label))
+        );
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'syncDevices')
+    );
+
+    return () => {
+      unsubOrders();
+      unsubParties();
+      unsubProducts();
+      unsubSections();
+      unsubVendors();
+      unsubSyncDevices();
+    };
+  }, [authReady, firebaseUser, isActiveMember]);
+
+  // Admin-only listeners for Users and Invites
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !isAdmin) return;
+    const unsubUsers = onSnapshot(
+      query(collection(db, 'users'), limit(150)),
+      (snap) => {
+        setTeamUsers(snap.docs.map((d) => d.data() as UserProfile));
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'users')
+    );
+    const unsubInvites = onSnapshot(
+      query(collection(db, 'teamInvites'), limit(150)),
+      (snap) => {
+        setTeamInvites(snap.docs.map((d) => d.data() as TeamInvite));
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'teamInvites')
+    );
+    return () => {
+      unsubUsers();
+      unsubInvites();
+    };
+  }, [authReady, firebaseUser, isAdmin]);
+
+  const activeSectionNames = useMemo(() => {
+    const fromDb = sections.filter((s) => s.active).map((s) => s.name);
+    if (fromDb.length > 0) return fromDb;
+    return ['Syrup', 'Capsule', 'Facewash', 'Shampoo', 'Cream', 'Tablet', 'Oil'];
+  }, [sections]);
+
+  const signInWithGoogle = useCallback(async () => {
+    await signInWithPopup(auth, googleProvider);
+  }, []);
+
+  const signInWithMobilePassword = useCallback(async (phoneRaw: string, password: string) => {
+    const { staffEmail } = staffEmailFromMobile(phoneRaw);
+    if (!password) {
+      throw new Error('Enter your password.');
+    }
+    try {
+      await signInWithEmailAndPassword(auth, staffEmail, password);
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/operation-not-allowed' || code === 'auth/admin-restricted-operation') {
+        throw new Error(
+          'Mobile + Password sign-in is not enabled yet in Firebase Console. Ask Admin to enable Email/Password under Authentication -> Sign-in method.'
+        );
+      }
+      if (
+        code === 'auth/invalid-credential' ||
+        code === 'auth/wrong-password' ||
+        code === 'auth/user-not-found'
+      ) {
+        throw new Error('Incorrect mobile number or password. Please check with your Admin.');
+      }
+      if (code === 'auth/too-many-requests') {
+        throw new Error('Too many wrong attempts. Please wait a few minutes and try again.');
+      }
+      if (code === 'auth/user-disabled') {
+        throw new Error('This login has been disabled by Admin.');
+      }
+      throw err;
+    }
+  }, []);
+
+  const signOutUser = useCallback(async () => {
+    await signOut(auth);
+  }, []);
+
+  const fetchOrderMedia = useCallback(
+    async (itemId: string): Promise<OrderMedia | null> => {
+      if (mediaCache[itemId]) return mediaCache[itemId];
+      try {
+        const snap = await getDoc(doc(db, 'orderMedia', itemId));
+        if (snap.exists()) {
+          const data = snap.data() as OrderMedia;
+          setMediaCache((prev) => ({ ...prev, [itemId]: data }));
+          return data;
+        }
+        return null;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.GET, `orderMedia/${itemId}`);
+      }
+    },
+    [mediaCache]
+  );
+
+  const linkedDevice = useMemo(
+    () => (linkedMobile ? syncDevices.find((d) => d.id === linkedMobile) || null : null),
+    [linkedMobile, syncDevices]
+  );
+
+  const lastHeartbeatRef = useRef(0);
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !isActiveMember || !linkedDevice || !linkedDevice.active) {
+      return;
+    }
+    const now = Date.now();
+    if (now - lastHeartbeatRef.current < 120_000) return;
+    lastHeartbeatRef.current = now;
+    updateDoc(doc(db, 'syncDevices', linkedDevice.id), {
+      lastSeenAt: now,
+      lastPlatform: detectPlatformLabel().slice(0, 100),
+      updatedAt: serverTimestamp(),
+    }).catch(() => {
+      // Non-fatal heartbeat failure when offline
+    });
+  }, [authReady, firebaseUser, isActiveMember, linkedDevice]);
+
+  const baseActorName = profile?.name || 'Admin';
+  const actorName =
+    linkedDevice && linkedDevice.active
+      ? `${linkedDevice.label} (${linkedDevice.phone})`
+      : profile?.phone
+        ? `${baseActorName} (${profile.phone})`
+        : baseActorName;
+  const actorUid = firebaseUser?.uid || '';
+
+  const quickAddParty = useCallback(
+    async (name: string, mobile: string, city: string) => {
+      if (!can('party') && !can('masters')) {
+        throw new Error('You do not have permission to add parties.');
+      }
+      const trimmed = name.trim();
+      if (!trimmed) throw new Error('Party name is required.');
+      const dup = parties.some(
+        (p) => p.name.toLowerCase() === trimmed.toLowerCase() && (p.mobile || '') === mobile.trim()
+      );
+      if (dup) throw new Error('This party already exists.');
+
+      const id = `pty_${Date.now()}`;
+      const payload = stripUndefined({
+        id,
+        name: trimmed,
+        mobile: mobile.trim(),
+        city: city.trim(),
+        active: true,
+        createdBy: actorUid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      try {
+        await setDoc(doc(db, 'parties', id), payload);
+        showToast(`Party "${trimmed}" saved`, 'success');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `parties/${id}`);
+      }
+    },
+    [actorUid, can, parties, showToast]
+  );
+
+  const createOrder = useCallback(
+    async (partyName: string, masterDispatchDate: string, items: NewOrderItemInput[]): Promise<string> => {
+      if (!can('order')) throw new Error('You do not have permission to create orders.');
+      const pr = parties.find((p) => p.name.toLowerCase() === partyName.trim().toLowerCase() && p.active);
+      if (!pr) throw new Error('Please choose an active saved party or add a new one.');
+      if (!items.length) throw new Error('Add at least one item.');
+
+      for (const it of items) {
+        if (!it.productName.trim() || !(it.qty > 0) || !(it.rate > 0) || !it.dispatchDate) {
+          throw new Error('Every item needs a name, quantity, rate, and dispatch date.');
+        }
+        if (!it.refPhoto) {
+          throw new Error(`Sample photo is required for "${it.productName}".`);
+        }
+        const duplicateInDb = orders.some(
+          (o) =>
+            !o.cancel &&
+            o.party === pr.name &&
+            o.product.toLowerCase() === it.productName.trim().toLowerCase() &&
+            o.qty === it.qty &&
+            o.d === it.dispatchDate
+        );
+        const duplicateInForm =
+          items.filter(
+            (j) =>
+              j.productName.trim().toLowerCase() === it.productName.trim().toLowerCase() &&
+              j.qty === it.qty &&
+              j.dispatchDate === it.dispatchDate
+          ).length > 1;
+        if (duplicateInDb || duplicateInForm) {
+          throw new Error(`Duplicate item found: ${it.productName}. Change quantity or dispatch date.`);
+        }
+      }
+
+      const maxNum = Math.max(
+        0,
+        ...orders.map((o) => {
+          const numPart = (o.ord || o.id).split('-')[1];
+          return Number(numPart) || 0;
+        })
+      );
+      const ord = `ORD-${String(maxNum + 1).padStart(3, '0')}`;
+      const prevPairs = new Set(orders.map((o) => `${o.party}||${o.product}`.toLowerCase()));
+      const now = Date.now();
+      const batch = writeBatch(db);
+      let repeatCount = 0;
+
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        const existingProd = products.find(
+          (p) => p.name.toLowerCase() === it.productName.trim().toLowerCase()
+        );
+
+        const prodId = existingProd ? existingProd.id : `prd_${now}_${i}`;
+        const prodPayload = stripUndefined({
+          id: prodId,
+          name: existingProd ? existingProd.name : it.productName.trim(),
+          brand: existingProd?.brand || '',
+          sec: it.sec,
+          pack: it.pack.trim() || existingProd?.pack || '',
+          rate: it.rate,
+          mrp: it.mrp || 0,
+          active: true,
+          createdBy: existingProd ? existingProd.createdBy : actorUid,
+          createdAt: existingProd ? existingProd.createdAt : serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+
+        if (!existingProd) {
+          batch.set(doc(db, 'products', prodId), prodPayload);
+        } else {
+          batch.update(
+            doc(db, 'products', prodId),
+            stripUndefined({
+              rate: it.rate,
+              mrp: it.mrp || 0,
+              sec: it.sec,
+              pack: it.pack.trim() || existingProd.pack || '',
+              updatedAt: serverTimestamp(),
+            })
+          );
+        }
+
+        const itemId = `${ord}-${i + 1}`;
+        const isRepeat = prevPairs.has(`${pr.name}||${prodPayload.name}`.toLowerCase());
+        if (isRepeat) repeatCount++;
+
+        const timeline = [
+          {
+            t: now,
+            act: STAGE_EVENTS[0],
+            by: actorName,
+            from: '—',
+            to: STAGES[0],
+            note: '',
+          },
+          {
+            t: now + 1,
+            act: isRepeat
+              ? 'Repeat item: design already done. Place packing material order only'
+              : STAGE_EVENTS[1],
+            by: actorName,
+            from: STAGES[0],
+            to: STAGES[1],
+            note: isRepeat ? 'No new design needed' : 'Moved to designing automatically',
+          },
+        ];
+
+        const orderDoc: OrderItem = {
+          id: itemId,
+          ord,
+          party: pr.name,
+          brand: prodPayload.brand || '',
+          product: prodPayload.name,
+          sec: it.sec,
+          pack: it.pack.trim(),
+          qty: it.qty,
+          mrp: it.mrp || 0,
+          rate: it.rate,
+          d: it.dispatchDate || masterDispatchDate,
+          stage: 1,
+          l: false,
+          o: false,
+          pr: '',
+          cancel: false,
+          rep: isRepeat,
+          hasRef: true,
+          hasPhoto: false,
+          tl: timeline,
+          createdBy: actorUid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        };
+
+        batch.set(doc(db, 'orderItems', itemId), stripUndefined(orderDoc));
+
+        const mediaDoc: OrderMedia = {
+          itemId,
+          refPhoto: it.refPhoto,
+          updatedBy: actorUid,
+          updatedAt: serverTimestamp(),
+        };
+        batch.set(doc(db, 'orderMedia', itemId), stripUndefined(mediaDoc));
+        setMediaCache((prev) => ({ ...prev, [itemId]: mediaDoc }));
+      }
+
+      try {
+        await batch.commit();
+        showToast(
+          repeatCount
+            ? `Order ${ord} saved (${repeatCount} repeat item — packing order only)`
+            : `Order ${ord} created with ${items.length} item(s)`,
+          'success'
+        );
+        return ord;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `orderItems/${ord}`);
+      }
+    },
+    [actorName, actorUid, can, orders, parties, products, showToast]
+  );
+
+  const advanceOrderStage = useCallback(
+    async (itemId: string, remark = '') => {
+      const o = orders.find((x) => x.id === itemId);
+      if (!o || o.cancel || o.stage >= 6) return;
+      const permNeeded: PermissionKey = o.stage <= 1 ? 'design' : 'production';
+      if (!can(permNeeded)) {
+        showToast('You do not have permission for this step.', 'error');
+        return;
+      }
+      if (o.stage === 2 && !isMaterialsComplete(o) && canProduceQty(o) <= 0) {
+        showToast('Cannot start production. Packing materials are not received yet.', 'error');
+        return;
+      }
+      const nextStage = o.stage + 1;
+      const fromText =
+        o.stage === 2
+          ? getMissingMaterials(o).length
+            ? `${getMissingMaterials(o).join(' + ')} Pending`
+            : 'Materials Ready'
+          : STAGES[o.stage];
+      const nextTl = [
+        ...o.tl,
+        {
+          t: Date.now(),
+          act: STAGE_EVENTS[nextStage],
+          by: actorName,
+          from: fromText,
+          to: STAGES[nextStage],
+          note: remark.trim(),
+        },
+      ].slice(-80);
+
+      try {
+        await updateDoc(doc(db, 'orderItems', itemId), {
+          stage: nextStage,
+          tl: nextTl,
+          updatedAt: serverTimestamp(),
+        });
+        showToast(`Moved to ${STAGES[nextStage]}`, 'success');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
+      }
+    },
+    [actorName, can, orders, showToast]
+  );
+
+  const moveToAwaitingMaterials = useCallback(
+    async (
+      itemId: string,
+      choices: MaterialChoiceInput[],
+      designPhoto: string,
+      delayReason?: string
+    ) => {
+      if (!can('design') && !can('material')) throw new Error('You do not have permission for packing material orders.');
+      const o = orders.find((x) => x.id === itemId);
+      if (!o) throw new Error('Order item not found.');
+      if (!choices.length) throw new Error('Select at least one packing material.');
+
+      const hasPlacedOrInv = choices.some((c) => c.mode === 'order' || c.mode === 'inv');
+      if (!hasPlacedOrInv) {
+        throw new Error('Place or mark inventory for at least one packing material now (others can be set to Order Later).');
+      }
+      const hasLater = choices.some((c) => c.mode === 'later');
+      if (!designPhoto && !hasLater && !o.hasPhoto) {
+        throw new Error('Upload the final design photo first (or set pending items to Order Later if ordering Label early).');
+      }
+
+      const lateDays = getDesignDelayDays(o);
+      if (lateDays > 0 && !(delayReason || '').trim() && !hasLater) {
+        throw new Error(`Design is ${lateDays} day(s) late. Please enter the delay reason.`);
+      }
+
+      const todayIso = isoDate(todayMidnightMs());
+      const matMap: Partial<Record<MaterialKey, MaterialOrder[]>> = {};
+      const selectedLabels: string[] = [];
+      const now = Date.now();
+      const extraEvents = [...o.tl];
+
+      if (lateDays > 0 && delayReason?.trim()) {
+        extraEvents.push({
+          t: now,
+          act: 'Design delay reason',
+          by: actorName,
+          from: STAGES[o.stage],
+          to: STAGES[o.stage],
+          note: `Design ${lateDays} day${lateDays > 1 ? 's' : ''} late because ${delayReason.trim()}`,
+        });
+      }
+
+      for (const ch of choices) {
+        selectedLabels.push(ch.label);
+        if (ch.mode === 'later') {
+          matMap[ch.key] = [
+            {
+              vid: '',
+              vendor: 'To be ordered later',
+              pendingOrder: true,
+              type: ch.label,
+              req: o.qty,
+              qty: 0,
+              od: todayIso,
+              ed: todayIso,
+              rem: 'To be ordered separately',
+              rc: [],
+            },
+          ];
+        } else if (ch.mode === 'inv') {
+          const av = ch.invAvailable || 0;
+          if (!(av > 0) || av < o.qty) {
+            throw new Error(
+              `${ch.label}: available inventory (${av.toLocaleString()}) must be at least ${o.qty.toLocaleString()}.`
+            );
+          }
+          matMap[ch.key] = [
+            {
+              vid: '',
+              vendor: 'Own inventory',
+              inv: true,
+              type: ch.label,
+              req: o.qty,
+              qty: o.qty,
+              od: todayIso,
+              ed: todayIso,
+              rem: '',
+              rc: [{ t: now, q: av, rem: 'From own inventory', by: actorName }],
+            },
+          ];
+        } else {
+          const v = vendors.find((x) => x.id === ch.vendorId);
+          if (!v || !(ch.qty > 0)) {
+            throw new Error(`${ch.label}: choose a vendor and enter order quantity.`);
+          }
+          const expIso = isoDate(todayMidnightMs() + (v.days || 15) * DAY_MS);
+          const lockedOrder = Boolean(ch.locked);
+          matMap[ch.key] = [
+            {
+              vid: v.id,
+              vendor: v.name,
+              type: ch.label,
+              ...(lockedOrder ? { locked: true, lockedBy: actorName, lockedAt: now } : {}),
+              req: o.qty,
+              qty: ch.qty,
+              od: todayIso,
+              ed: expIso,
+              rem: '',
+              rc: [],
+            },
+          ];
+        }
+      }
+
+      extraEvents.push({
+        t: now + 1,
+        act: STAGE_EVENTS[2],
+        by: actorName,
+        from: o.rep ? 'Repeat: Place Packing Order' : STAGES[o.stage],
+        to: STAGES[2],
+        note: `Packing: ${selectedLabels.join(', ')}`,
+      });
+
+      for (const ch of choices) {
+        const m = matMap[ch.key]?.[0];
+        if (!m) continue;
+        if (m.pendingOrder) {
+          extraEvents.push({
+            t: now + 2,
+            act: `${ch.label} marked to order later`,
+            by: actorName,
+            from: STAGES[2],
+            to: STAGES[2],
+            note: `Required: ${m.req.toLocaleString()} · Vendor PO will be placed separately`,
+          });
+        } else if (m.inv) {
+          extraEvents.push({
+            t: now + 2,
+            act: `${ch.label} taken from own inventory`,
+            by: actorName,
+            from: STAGES[2],
+            to: STAGES[2],
+            note: `Required: ${m.req.toLocaleString()} · Available: ${m.rc[0].q.toLocaleString()}`,
+          });
+        } else {
+          extraEvents.push({
+            t: now + 2,
+            act: `${ch.label} order placed${m.locked ? ' (Locked)' : ''}`,
+            by: actorName,
+            from: STAGES[2],
+            to: STAGES[2],
+            note: `Vendor: ${m.vendor} · Qty: ${m.qty.toLocaleString()} · Expected: ${formatShortDate(m.ed)}${m.locked ? ' · Order locked' : ''}`,
+          });
+        }
+      }
+
+      const lReady = !matMap.l || matMap.l.every((m) => getMaterialPendingQty(m) === 0);
+      const oReady = !matMap.o || matMap.o.every((m) => getMaterialPendingQty(m) === 0);
+      const sReady = !matMap.s || matMap.s.every((m) => getMaterialPendingQty(m) === 0);
+      const tReady = !matMap.t || matMap.t.every((m) => getMaterialPendingQty(m) === 0);
+      const bReady = !matMap.b || matMap.b.every((m) => getMaterialPendingQty(m) === 0);
+      const cReady = !matMap.c || matMap.c.every((m) => getMaterialPendingQty(m) === 0);
+      const jReady = !matMap.j || matMap.j.every((m) => getMaterialPendingQty(m) === 0);
+
+      const allReady = (Object.keys(matMap) as MaterialKey[]).every((k) =>
+        (matMap[k] || []).every((m) => getMaterialPendingQty(m) === 0)
+      );
+
+      let finalStage = 2;
+      if (allReady) {
+        finalStage = 3;
+        const cap = Math.min(
+          o.qty,
+          ...(Object.keys(matMap) as MaterialKey[]).map((k) =>
+            (matMap[k] || []).reduce((a, m) => a + getMaterialReceivedQty(m), 0)
+          )
+        );
+        extraEvents.push({
+          t: now + 3,
+          act: STAGE_EVENTS[3],
+          by: actorName,
+          from: 'Materials Ready',
+          to: STAGES[3],
+          note: `All materials ready from inventory. Can produce ${cap.toLocaleString()} of ${o.qty.toLocaleString()}.`,
+        });
+      }
+
+      const batch = writeBatch(db);
+      const itemUpdate: Record<string, unknown> = {
+        stage: finalStage,
+        mat: matMap,
+        l: lReady,
+        o: oReady,
+        s: sReady,
+        t: tReady,
+        b: bReady,
+        c: cReady,
+        j: jReady,
+        hasRef: designPhoto ? false : Boolean(o.hasRef),
+        hasPhoto: designPhoto ? true : Boolean(o.hasPhoto),
+        tl: extraEvents.slice(-80),
+        updatedAt: serverTimestamp(),
+      };
+      if (lateDays > 0 && delayReason?.trim()) {
+        itemUpdate.delayWhy = delayReason.trim();
+        itemUpdate.dDelay = lateDays;
+        itemUpdate.delayLogged = true;
+      }
+
+      batch.update(doc(db, 'orderItems', itemId), stripUndefined(itemUpdate));
+
+      let updatedMedia: OrderMedia | null = null;
+      if (designPhoto) {
+        const existingMedia = mediaCache[itemId];
+        updatedMedia = {
+          itemId,
+          refPhoto: existingMedia?.refPhoto || '',
+          designPhoto,
+          updatedBy: actorUid,
+          updatedAt: serverTimestamp(),
+        };
+        batch.set(doc(db, 'orderMedia', itemId), updatedMedia);
+      }
+
+      // Save packing preference on product master
+      const prod = products.find((p) => p.name.toLowerCase() === o.product.toLowerCase());
+      if (prod) {
+        batch.update(doc(db, 'products', prod.id), {
+          pk: selectedLabels.join(', '),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      try {
+        await batch.commit();
+        if (updatedMedia) {
+          setMediaCache((prev) => ({ ...prev, [itemId]: updatedMedia! }));
+        }
+        showToast(
+          allReady
+            ? 'Materials ready from inventory — moved to Ready for Production'
+            : hasLater
+              ? 'Placed selected material orders (remaining marked Order Later)'
+              : 'Design saved & packing material ordered',
+          'success'
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `orderItems/${itemId}`);
+      }
+    },
+    [actorName, actorUid, can, mediaCache, orders, products, showToast, vendors]
+  );
+
+  const addExtraMaterial = useCallback(
+    async (itemId: string, ch: MaterialChoiceInput) => {
+      const o = orders.find((x) => x.id === itemId);
+      if (!o) throw new Error('Order item not found.');
+      if (!can('material') && !(can('design') && o.stage <= 2)) {
+        throw new Error('You do not have permission to add packing materials.');
+      }
+      if ((o.mat?.[ch.key] || []).some((m) => m.locked)) {
+        throw new Error(`${ch.label} order is locked. Unlock it first to place another ${ch.label.toLowerCase()} order.`);
+      }
+      const todayIso = isoDate(todayMidnightMs());
+      const now = Date.now();
+
+      let matOrder: MaterialOrder;
+      if (ch.mode === 'inv') {
+        const av = ch.invAvailable || 0;
+        if (!(av > 0) || av < o.qty) {
+          throw new Error(`${ch.label}: inventory must be at least ${o.qty.toLocaleString()}.`);
+        }
+        matOrder = {
+          vid: '',
+          vendor: 'Own inventory',
+          inv: true,
+          type: ch.label,
+          req: o.qty,
+          qty: o.qty,
+          od: todayIso,
+          ed: todayIso,
+          rc: [{ t: now, q: av, rem: 'From own inventory', by: actorName }],
+        };
+      } else {
+        const v = vendors.find((x) => x.id === ch.vendorId);
+        if (!v || !(ch.qty > 0)) {
+          throw new Error(`${ch.label}: select vendor and enter quantity.`);
+        }
+        matOrder = {
+          vid: v.id,
+          vendor: v.name,
+          type: ch.label,
+          ...(ch.locked ? { locked: true, lockedBy: actorName, lockedAt: now } : {}),
+          req: o.qty,
+          qty: ch.qty,
+          od: todayIso,
+          ed: isoDate(todayMidnightMs() + (v.days || 15) * DAY_MS),
+          rc: [],
+        };
+      }
+
+      const nextMat = { ...(o.mat || {}) };
+      nextMat[ch.key] = [...(nextMat[ch.key] || []), matOrder];
+      const flagReady = (nextMat[ch.key] || []).every((m) => getMaterialPendingQty(m) === 0);
+
+      const nextTl = [
+        ...o.tl,
+        {
+          t: now,
+          act: matOrder.inv ? `${ch.label} taken from own inventory` : `${ch.label} order placed${matOrder.locked ? ' (Locked)' : ''}`,
+          by: actorName,
+          from: STAGES[o.stage],
+          to: STAGES[o.stage],
+          note: matOrder.inv
+            ? `Available: ${matOrder.rc[0].q.toLocaleString()}`
+            : `Vendor: ${matOrder.vendor} · Qty: ${matOrder.qty.toLocaleString()}${matOrder.locked ? ' · Order locked' : ''}`,
+        },
+      ].slice(-80);
+
+      try {
+        await updateDoc(doc(db, 'orderItems', itemId), {
+          mat: nextMat,
+          [ch.key]: flagReady,
+          tl: nextTl,
+          updatedAt: serverTimestamp(),
+        });
+        showToast(`${ch.label} added`, 'success');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
+      }
+    },
+    [actorName, can, orders, showToast, vendors]
+  );
+
+  const placePendingMaterialOrder = useCallback(
+    async (itemId: string, key: MaterialKey, index: number, ch: MaterialChoiceInput) => {
+      const o = orders.find((x) => x.id === itemId);
+      if (!o || !o.mat?.[key]?.[index]) throw new Error('Pending material entry not found.');
+      if (!can('material') && !(can('design') && o.stage <= 2)) {
+        throw new Error('You do not have permission to place material orders.');
+      }
+      const todayIso = isoDate(todayMidnightMs());
+      const now = Date.now();
+      const matName = getMaterialDisplayName(o, key);
+
+      let matOrder: MaterialOrder;
+      if (ch.mode === 'inv') {
+        const av = ch.invAvailable || 0;
+        if (!(av > 0) || av < o.qty) {
+          throw new Error(`${matName}: inventory must be at least ${o.qty.toLocaleString()}.`);
+        }
+        matOrder = {
+          vid: '',
+          vendor: 'Own inventory',
+          inv: true,
+          type: matName,
+          req: o.qty,
+          qty: o.qty,
+          od: todayIso,
+          ed: todayIso,
+          rc: [{ t: now, q: av, rem: 'From own inventory', by: actorName }],
+        };
+      } else {
+        const v = vendors.find((x) => x.id === ch.vendorId);
+        if (!v || !(ch.qty > 0)) {
+          throw new Error(`${matName}: choose a vendor and enter order quantity.`);
+        }
+        matOrder = {
+          vid: v.id,
+          vendor: v.name,
+          type: matName,
+          ...(ch.locked ? { locked: true, lockedBy: actorName, lockedAt: now } : {}),
+          req: o.qty,
+          qty: ch.qty,
+          od: todayIso,
+          ed: isoDate(todayMidnightMs() + (v.days || 15) * DAY_MS),
+          rc: [],
+        };
+      }
+
+      const matCopy: Partial<Record<MaterialKey, MaterialOrder[]>> = JSON.parse(JSON.stringify(o.mat));
+      matCopy[key]![index] = matOrder;
+      const keyDone = matCopy[key]!.every((x) => getMaterialPendingQty(x) === 0);
+      const updatedO: OrderItem = { ...o, mat: matCopy, [key]: keyDone };
+      const allDone = isMaterialsComplete(updatedO);
+      const nextStage = o.stage === 2 && allDone && !o.cancel ? 3 : o.stage;
+
+      const tl = [
+        ...o.tl,
+        {
+          t: now,
+          act: matOrder.inv ? `${matName} taken from own inventory` : `${matName} order placed${matOrder.locked ? ' (Locked)' : ''}`,
+          by: actorName,
+          from: STAGES[o.stage],
+          to: STAGES[o.stage],
+          note: matOrder.inv
+            ? `Available: ${matOrder.rc[0].q.toLocaleString()}`
+            : `Vendor: ${matOrder.vendor} · Qty: ${matOrder.qty.toLocaleString()} · Expected: ${formatShortDate(matOrder.ed)}${matOrder.locked ? ' · Order locked' : ''}`,
+        },
+      ];
+      if (nextStage === 3 && o.stage === 2) {
+        tl.push({
+          t: now + 1,
+          act: STAGE_EVENTS[3],
+          by: actorName,
+          from: 'Materials Ready',
+          to: STAGES[3],
+          note: `All materials ready. Can produce ${canProduceQty(updatedO).toLocaleString()} of ${o.qty.toLocaleString()}.`,
+        });
+      }
+
+      try {
+        await updateDoc(doc(db, 'orderItems', itemId), {
+          mat: matCopy,
+          [key]: keyDone,
+          stage: nextStage,
+          tl: tl.slice(-80),
+          updatedAt: serverTimestamp(),
+        });
+        showToast(
+          nextStage === 3 && o.stage === 2
+            ? `${matName} ready — moved to Ready for Production!`
+            : `${matName} order placed`,
+          'success'
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
+      }
+    },
+    [actorName, can, orders, showToast, vendors]
+  );
+
+  const recordMaterialReceipt = useCallback(
+    async (itemId: string, key: MaterialKey, index: number, qty: number, note = '') => {
+      if (!can('material')) {
+        showToast('You do not have permission to record receipts.', 'error');
+        return;
+      }
+      if (!(qty > 0)) {
+        showToast('Enter a valid received quantity.', 'error');
+        return;
+      }
+      const o = orders.find((x) => x.id === itemId);
+      if (!o || !o.mat?.[key]?.[index]) return;
+
+      const matCopy: Partial<Record<MaterialKey, MaterialOrder[]>> = JSON.parse(JSON.stringify(o.mat));
+      const m = matCopy[key]![index];
+      const now = Date.now();
+      m.rc.push({ t: now, q: qty, rem: note.trim(), by: actorName });
+
+      const matName = getMaterialDisplayName(o, key);
+      const pending = getMaterialPendingQty(m);
+      const totalRcv = getMaterialReceivedQty(m);
+      const keyDone = matCopy[key]!.every((x) => getMaterialPendingQty(x) === 0);
+
+      const updatedO: OrderItem = { ...o, mat: matCopy, [key]: keyDone };
+      const allDone = isMaterialsComplete(updatedO);
+      const nextStage = o.stage === 2 && allDone && !o.cancel ? 3 : o.stage;
+
+      const tl = [
+        ...o.tl,
+        {
+          t: now,
+          act: `${matName} ${pending === 0 ? 'fully received' : 'partially received'}`,
+          by: actorName,
+          from: STAGES[o.stage],
+          to: STAGES[o.stage],
+          note: `Received: ${qty.toLocaleString()} · Total: ${totalRcv.toLocaleString()} of ${m.qty.toLocaleString()}${getReceiptNote(m)}${pending > 0 ? ` · Pending: ${pending.toLocaleString()}` : ''}`,
+        },
+      ];
+
+      if (nextStage === 3 && o.stage === 2) {
+        tl.push({
+          t: now + 1,
+          act: STAGE_EVENTS[3],
+          by: actorName,
+          from: 'Materials Ready',
+          to: STAGES[3],
+          note: `All materials received. Can produce ${canProduceQty(updatedO).toLocaleString()} of ${o.qty.toLocaleString()}.`,
+        });
+      }
+
+      try {
+        await updateDoc(doc(db, 'orderItems', itemId), {
+          mat: matCopy,
+          [key]: keyDone,
+          stage: nextStage,
+          tl: tl.slice(-80),
+          updatedAt: serverTimestamp(),
+        });
+        showToast(
+          nextStage === 3 && o.stage === 2
+            ? `${qty.toLocaleString()} ${matName.toLowerCase()} received — moved to Ready for Production!`
+            : `${qty.toLocaleString()} ${matName.toLowerCase()} receipt recorded`,
+          'success'
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
+      }
+    },
+    [actorName, can, orders, showToast]
+  );
+
+  const closeMaterialShort = useCallback(
+    async (itemId: string, key: MaterialKey, index: number) => {
+      if (!can('material')) {
+        showToast('You do not have permission to close material orders.', 'error');
+        return;
+      }
+      const o = orders.find((x) => x.id === itemId);
+      if (!o || !o.mat?.[key]?.[index]) return;
+      if (o.mat[key]![index].locked) {
+        showToast(`${getMaterialDisplayName(o, key)} order is locked. Unlock it first.`, 'error');
+        return;
+      }
+
+      const matCopy: Partial<Record<MaterialKey, MaterialOrder[]>> = JSON.parse(JSON.stringify(o.mat));
+      const m = matCopy[key]![index];
+      m.closed = true;
+      const now = Date.now();
+      const matName = getMaterialDisplayName(o, key);
+      const keyDone = matCopy[key]!.every((x) => getMaterialPendingQty(x) === 0);
+      const updatedO: OrderItem = { ...o, mat: matCopy, [key]: keyDone };
+      const allDone = isMaterialsComplete(updatedO);
+      const nextStage = o.stage === 2 && allDone && !o.cancel ? 3 : o.stage;
+
+      const tl = [
+        ...o.tl,
+        {
+          t: now,
+          act: `${matName} order closed short`,
+          by: actorName,
+          from: STAGES[o.stage],
+          to: STAGES[o.stage],
+          note: `Received ${getMaterialReceivedQty(m).toLocaleString()} of ${m.qty.toLocaleString()}. No more expected.`,
+        },
+      ];
+      if (nextStage === 3 && o.stage === 2) {
+        tl.push({
+          t: now + 1,
+          act: STAGE_EVENTS[3],
+          by: actorName,
+          from: 'Materials Ready',
+          to: STAGES[3],
+          note: `All materials complete. Can produce ${canProduceQty(updatedO).toLocaleString()} of ${o.qty.toLocaleString()}.`,
+        });
+      }
+
+      try {
+        await updateDoc(doc(db, 'orderItems', itemId), {
+          mat: matCopy,
+          [key]: keyDone,
+          stage: nextStage,
+          tl: tl.slice(-80),
+          updatedAt: serverTimestamp(),
+        });
+        showToast(`${matName} closed short`, 'success');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
+      }
+    },
+    [actorName, can, orders, showToast]
+  );
+
+  const toggleMaterialLock = useCallback(
+    async (itemId: string, key: MaterialKey, index: number, lock: boolean) => {
+      if (lock && !can('material') && !can('design') && !can('admin')) {
+        showToast('You do not have permission to lock material orders.', 'error');
+        return;
+      }
+      if (!lock && !can('material') && !can('admin')) {
+        showToast('Only Purchase/Material or Admin can unlock a material order.', 'error');
+        return;
+      }
+      const o = orders.find((x) => x.id === itemId);
+      if (!o || !o.mat?.[key]?.[index]) return;
+
+      const matCopy: Partial<Record<MaterialKey, MaterialOrder[]>> = JSON.parse(JSON.stringify(o.mat));
+      const m = matCopy[key]![index];
+      const now = Date.now();
+      const matName = getMaterialDisplayName(o, key);
+
+      if (lock) {
+        m.locked = true;
+        m.lockedBy = actorName;
+        m.lockedAt = now;
+      } else {
+        m.locked = false;
+        delete m.lockedBy;
+        delete m.lockedAt;
+      }
+
+      const tl = [
+        ...o.tl,
+        {
+          t: now,
+          act: `${matName} order ${lock ? 'locked' : 'unlocked'}`,
+          by: actorName,
+          from: STAGES[o.stage],
+          to: STAGES[o.stage],
+          note: lock
+            ? `Vendor: ${m.vendor} · Qty: ${m.qty.toLocaleString()} locked against changes`
+            : `Vendor: ${m.vendor} · Qty: ${m.qty.toLocaleString()} unlocked`,
+        },
+      ].slice(-80);
+
+      try {
+        await updateDoc(doc(db, 'orderItems', itemId), {
+          mat: matCopy,
+          tl,
+          updatedAt: serverTimestamp(),
+        });
+        showToast(`${matName} order ${lock ? 'locked' : 'unlocked'}`, lock ? 'success' : 'info');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
+      }
+    },
+    [actorName, can, orders, showToast]
+  );
+
+  const submitVendorBill = useCallback(
+    async (_vendorName: string, billNo: string, billDate: string, entries: BillEntryInput[]) => {
+      if (!can('material')) throw new Error('You do not have permission to enter vendor bills.');
+      if (!billNo.trim()) throw new Error('Bill number is required.');
+      if (!entries.length) throw new Error('Enter quantity or close-short for at least one item.');
+
+      // Group entries by itemId so multiple materials on the same order item update atomically
+      const grouped: Record<string, BillEntryInput[]> = {};
+      for (const entry of entries) {
+        if (entry.qtyReceived < 0) throw new Error('Quantity cannot be negative.');
+        if (entry.closeShort && entry.item.mat?.[entry.key]?.[entry.index]?.locked) {
+          throw new Error(`${getMaterialDisplayName(entry.item, entry.key)} (${entry.item.product}) is locked and cannot be closed short.`);
+        }
+        (grouped[entry.item.id] = grouped[entry.item.id] || []).push(entry);
+      }
+
+      const batch = writeBatch(db);
+      const now = Date.now();
+      let movedToProd = 0;
+
+      for (const [itemId, itemEntries] of Object.entries(grouped)) {
+        const o = orders.find((x) => x.id === itemId);
+        if (!o || !o.mat) continue;
+
+        const matCopy: Partial<Record<MaterialKey, MaterialOrder[]>> = JSON.parse(JSON.stringify(o.mat));
+        const tl = [...o.tl];
+        const flagUpdates: Record<string, boolean> = {};
+
+        for (let idx = 0; idx < itemEntries.length; idx++) {
+          const { key, index, qtyReceived, closeShort } = itemEntries[idx];
+          const m = matCopy[key]?.[index];
+          if (!m) continue;
+          if (qtyReceived > 0) {
+            m.rc.push({
+              t: now + idx,
+              q: qtyReceived,
+              rem: `Bill ${billNo.trim()} (${billDate})`,
+              by: actorName,
+            });
+          }
+          if (closeShort) m.closed = true;
+          flagUpdates[key] = matCopy[key]!.every((z) => getMaterialPendingQty(z) === 0);
+
+          const matName = getMaterialDisplayName(o, key);
+          tl.push({
+            t: now + idx,
+            act: `${matName} ${
+              closeShort && getMaterialReceivedQty(m) < m.qty
+                ? 'order closed short'
+                : getMaterialPendingQty(m) === 0
+                  ? 'fully received'
+                  : 'partially received'
+            }`,
+            by: actorName,
+            from: STAGES[o.stage],
+            to: STAGES[o.stage],
+            note: `Bill ${billNo.trim()} · Received: ${qtyReceived.toLocaleString()} · Total: ${getMaterialReceivedQty(m).toLocaleString()} of ${m.qty.toLocaleString()}${getReceiptNote(m)}`,
+          });
+        }
+
+        const mergedItem: OrderItem = { ...o, ...flagUpdates, mat: matCopy };
+        const allDone = isMaterialsComplete(mergedItem);
+        const nextStage = o.stage === 2 && allDone && !o.cancel ? 3 : o.stage;
+        if (nextStage === 3 && o.stage === 2) {
+          movedToProd++;
+          tl.push({
+            t: now + itemEntries.length + 1,
+            act: STAGE_EVENTS[3],
+            by: actorName,
+            from: 'Materials Ready',
+            to: STAGES[3],
+            note: `Bill ${billNo.trim()} completed all materials. Can produce ${canProduceQty(mergedItem).toLocaleString()} of ${o.qty.toLocaleString()}.`,
+          });
+        }
+
+        batch.update(doc(db, 'orderItems', itemId), {
+          ...flagUpdates,
+          mat: matCopy,
+          stage: nextStage,
+          tl: tl.slice(-80),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      try {
+        await batch.commit();
+        showToast(
+          `Bill ${billNo.trim()} saved (${entries.length} item${entries.length > 1 ? 's' : ''}${movedToProd ? `, ${movedToProd} moved to Ready for Production` : ''})`,
+          'success'
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, 'orderItems');
+      }
+    },
+    [actorName, can, orders, showToast]
+  );
+
+  const saveDesignDelayReason = useCallback(
+    async (itemId: string, reason: string) => {
+      if (!can('design')) throw new Error('You do not have permission for design actions.');
+      const o = orders.find((x) => x.id === itemId);
+      if (!o) return;
+      const trimmed = reason.trim();
+      if (!trimmed) throw new Error('Write the delay reason first.');
+      const late = getDesignDelayDays(o);
+      const tl = [
+        ...o.tl,
+        {
+          t: Date.now(),
+          act: 'Design delay reason',
+          by: actorName,
+          from: STAGES[o.stage],
+          to: STAGES[o.stage],
+          note: `Design ${late} day${late > 1 ? 's' : ''} late because ${trimmed}`,
+        },
+      ].slice(-80);
+
+      try {
+        await updateDoc(doc(db, 'orderItems', itemId), {
+          delayWhy: trimmed,
+          dDelay: late,
+          delayLogged: true,
+          tl,
+          updatedAt: serverTimestamp(),
+        });
+        showToast('Delay reason logged', 'success');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
+      }
+    },
+    [actorName, can, orders, showToast]
+  );
+
+  const replaceDesignPhoto = useCallback(
+    async (itemId: string, photo: string) => {
+      if (!can('design')) throw new Error('You do not have permission to replace design photos.');
+      const o = orders.find((x) => x.id === itemId);
+      if (!o) return;
+      const batch = writeBatch(db);
+      const tl = [
+        ...o.tl,
+        {
+          t: Date.now(),
+          act: 'Product design photo updated',
+          by: actorName,
+          from: STAGES[o.stage],
+          to: STAGES[o.stage],
+          note: '',
+        },
+      ].slice(-80);
+
+      batch.update(doc(db, 'orderItems', itemId), {
+        hasPhoto: true,
+        tl,
+        updatedAt: serverTimestamp(),
+      });
+      const existingMedia = mediaCache[itemId];
+      const mediaDoc: OrderMedia = {
+        itemId,
+        refPhoto: existingMedia?.refPhoto || '',
+        designPhoto: photo,
+        updatedBy: actorUid,
+        updatedAt: serverTimestamp(),
+      };
+      batch.set(doc(db, 'orderMedia', itemId), mediaDoc);
+
+      try {
+        await batch.commit();
+        setMediaCache((prev) => ({ ...prev, [itemId]: mediaDoc }));
+        showToast('Design photo updated', 'success');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `orderMedia/${itemId}`);
+      }
+    },
+    [actorName, actorUid, can, mediaCache, orders, showToast]
+  );
+
+  const updateOrderDetails = useCallback(
+    async (
+      itemId: string,
+      updates: { product: string; sec: string; qty: number; mrp: number; rate: number; pack: string; d: string },
+      reason: string,
+      applyDateToAllOrderItems: boolean
+    ) => {
+      if (!can('order')) throw new Error('You do not have permission to edit orders.');
+      const o = orders.find((x) => x.id === itemId);
+      if (!o) return;
+
+      const changes: string[] = [];
+      if (o.product !== updates.product) changes.push(`Product: ${o.product} -> ${updates.product}`);
+      if (o.sec !== updates.sec) changes.push(`Section: ${o.sec} -> ${updates.sec}`);
+      if (o.qty !== updates.qty) changes.push(`Qty: ${o.qty} -> ${updates.qty}`);
+      if ((o.mrp || 0) !== (updates.mrp || 0)) changes.push('MRP updated');
+      if ((o.rate || 0) !== (updates.rate || 0)) changes.push('Rate updated');
+      if ((o.pack || '') !== (updates.pack || '')) changes.push(`Packing: ${o.pack || '-'} -> ${updates.pack}`);
+      if (o.d !== updates.d) changes.push(`Dispatch: ${formatShortDate(o.d)} -> ${formatShortDate(updates.d)}`);
+
+      if (!changes.length) {
+        showToast('No changes to save.', 'info');
+        return;
+      }
+
+      const batch = writeBatch(db);
+      const now = Date.now();
+      const tl = [
+        ...o.tl,
+        {
+          t: now,
+          act: 'Order edited',
+          by: actorName,
+          from: STAGES[o.stage],
+          to: STAGES[o.stage],
+          note: `${changes.join(' · ')}${reason.trim() ? ` · Reason: ${reason.trim()}` : ''}`,
+        },
+      ].slice(-80);
+
+      batch.update(doc(db, 'orderItems', itemId), {
+        product: updates.product.trim(),
+        sec: updates.sec,
+        qty: updates.qty,
+        mrp: updates.mrp || 0,
+        rate: updates.rate || 0,
+        pack: updates.pack.trim(),
+        d: updates.d,
+        tl,
+        updatedAt: serverTimestamp(),
+      });
+
+      if (applyDateToAllOrderItems) {
+        const siblings = orders.filter(
+          (x) => x.ord === o.ord && x.id !== o.id && isActiveItem(x) && x.d !== updates.d
+        );
+        for (const sib of siblings) {
+          const sibTl = [
+            ...sib.tl,
+            {
+              t: now,
+              act: 'Order edited',
+              by: actorName,
+              from: STAGES[sib.stage],
+              to: STAGES[sib.stage],
+              note: `Dispatch: ${formatShortDate(sib.d)} -> ${formatShortDate(updates.d)} (applied to whole order)${reason.trim() ? ` · Reason: ${reason.trim()}` : ''}`,
+            },
+          ].slice(-80);
+          batch.update(doc(db, 'orderItems', sib.id), {
+            d: updates.d,
+            tl: sibTl,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+
+      try {
+        await batch.commit();
+        showToast('Order details updated', 'success');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `orderItems/${itemId}`);
+      }
+    },
+    [actorName, can, orders, showToast]
+  );
+
+  const moveStageBack = useCallback(
+    async (itemId: string, targetStage: number, reason: string) => {
+      if (!can('admin') && !can('design') && !can('production')) {
+        throw new Error('You do not have permission to move stages backward.');
+      }
+      const o = orders.find((x) => x.id === itemId);
+      if (!o || targetStage >= o.stage || targetStage < 0) {
+        throw new Error('Choose an earlier stage.');
+      }
+      if (!reason.trim()) throw new Error('Reason is required when moving backward.');
+      const hasAnyReceipts =
+        o.mat &&
+        (Object.keys(o.mat) as MaterialKey[]).some((k) =>
+          (o.mat?.[k] || []).some((m) => !m.inv && m.rc.length > 0)
+        );
+      if (targetStage < 2 && hasAnyReceipts) {
+        throw new Error('Material receipts already exist; cannot revert before Awaiting Materials.');
+      }
+      if (targetStage < 2 && hasLockedMaterial(o)) {
+        throw new Error('A packing material order is locked. Unlock it first before moving back to Design.');
+      }
+
+      const tl = [
+        ...o.tl,
+        {
+          t: Date.now(),
+          act: `Moved back to ${STAGES[targetStage]}`,
+          by: actorName,
+          from: STAGES[o.stage],
+          to: STAGES[targetStage],
+          note: `Reason: ${reason.trim()}`,
+        },
+      ].slice(-80);
+
+      const updatePayload: Record<string, unknown> = {
+        stage: targetStage,
+        tl,
+        updatedAt: serverTimestamp(),
+      };
+      if (targetStage < 2) {
+        updatePayload.l = false;
+        updatePayload.o = false;
+        updatePayload.s = false;
+        updatePayload.t = false;
+        updatePayload.b = false;
+        updatePayload.c = false;
+        updatePayload.j = false;
+      }
+
+      try {
+        await updateDoc(doc(db, 'orderItems', itemId), updatePayload);
+        showToast(`Reverted to ${STAGES[targetStage]}`, 'success');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
+      }
+    },
+    [actorName, can, orders, showToast]
+  );
+
+  const setManualPriority = useCallback(
+    async (itemId: string, pr: '' | 'Critical' | 'High' | 'Medium' | 'Low') => {
+      if (!can('admin')) {
+        showToast('Only Admin can override priority.', 'error');
+        return;
+      }
+      const o = orders.find((x) => x.id === itemId);
+      if (!o) return;
+      const oldPr = computePriority(o);
+      const nextPr = computePriority({ ...o, pr });
+      const tl = [
+        ...o.tl,
+        {
+          t: Date.now(),
+          act: 'Priority changed manually',
+          by: actorName,
+          from: oldPr,
+          to: nextPr,
+          note: pr ? `Manual override to ${pr}` : 'Reset to Auto',
+        },
+      ].slice(-80);
+
+      try {
+        await updateDoc(doc(db, 'orderItems', itemId), {
+          pr,
+          tl,
+          updatedAt: serverTimestamp(),
+        });
+        showToast(`Priority set to ${nextPr}`, 'success');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
+      }
+    },
+    [actorName, can, orders, showToast]
+  );
+
+  const cancelOrReopenOrder = useCallback(
+    async (itemId: string, cancel: boolean, reason = '') => {
+      if (!can('admin')) {
+        showToast('Only Admin can cancel or reopen orders.', 'error');
+        return;
+      }
+      if (cancel && !reason.trim()) {
+        throw new Error('Please write the reason for cancelling.');
+      }
+      const o = orders.find((x) => x.id === itemId);
+      if (!o) return;
+      const tl = [
+        ...o.tl,
+        {
+          t: Date.now(),
+          act: cancel ? 'Order cancelled' : 'Order reopened',
+          by: actorName,
+          from: cancel ? STAGES[o.stage] : 'Cancelled',
+          to: cancel ? 'Cancelled' : STAGES[o.stage],
+          note: reason.trim(),
+        },
+      ].slice(-80);
+
+      try {
+        await updateDoc(doc(db, 'orderItems', itemId), {
+          cancel,
+          tl,
+          updatedAt: serverTimestamp(),
+        });
+        showToast(cancel ? 'Order cancelled' : 'Order reopened', 'success');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
+      }
+    },
+    [actorName, can, orders, showToast]
+  );
+
+  const saveMaster = useCallback(
+    async (type: MasterType, payload: Record<string, unknown>, editId?: string | null) => {
+      const allowed = type === 'party' ? can('party') || can('masters') : can('masters');
+      if (!allowed) throw new Error('You do not have permission to edit Masters.');
+
+      const name = String(payload.name || '').trim();
+      if (!name) throw new Error('Name is required.');
+
+      const colName =
+        type === 'party'
+          ? 'parties'
+          : type === 'product'
+            ? 'products'
+            : type === 'section'
+              ? 'sections'
+              : 'vendors';
+
+      const list =
+        type === 'party'
+          ? parties
+          : type === 'product'
+            ? products
+            : type === 'section'
+              ? sections
+              : vendors;
+
+      const dup = list.some(
+        (x) =>
+          x.id !== editId &&
+          x.name.toLowerCase() === name.toLowerCase() &&
+          (type !== 'party' || ((x as Party).mobile || '') === String(payload.mobile || '').trim())
+      );
+      if (dup) throw new Error(`This ${type} already exists.`);
+
+      const cleanPayload: Record<string, unknown> = { ...payload, name };
+      if (type === 'vendor') {
+        const d = Number(payload.days);
+        cleanPayload.days = d > 0 ? d : 15;
+      }
+      if (type === 'section') {
+        cleanPayload.code = String(payload.code || '').trim() || name.slice(0, 3).toUpperCase();
+      }
+
+      if (editId) {
+        try {
+          await updateDoc(
+            doc(db, colName, editId),
+            stripUndefined({
+              ...cleanPayload,
+              updatedAt: serverTimestamp(),
+            })
+          );
+          showToast('Saved changes', 'success');
+        } catch (err) {
+          handleFirestoreError(err, OperationType.UPDATE, `${colName}/${editId}`);
+        }
+      } else {
+        const id = `${type.slice(0, 3)}_${Date.now()}`;
+        try {
+          await setDoc(
+            doc(db, colName, id),
+            stripUndefined({
+              ...cleanPayload,
+              id,
+              active: true,
+              createdBy: actorUid,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            })
+          );
+          showToast(`${name} added`, 'success');
+        } catch (err) {
+          handleFirestoreError(err, OperationType.CREATE, `${colName}/${id}`);
+        }
+      }
+    },
+    [actorUid, can, parties, products, sections, showToast, vendors]
+  );
+
+  const toggleMasterActive = useCallback(
+    async (type: MasterType, id: string) => {
+      const allowed = type === 'party' ? can('party') || can('masters') : can('masters');
+      if (!allowed) {
+        showToast('You do not have permission to modify Masters.', 'error');
+        return;
+      }
+      const colName =
+        type === 'party'
+          ? 'parties'
+          : type === 'product'
+            ? 'products'
+            : type === 'section'
+              ? 'sections'
+              : 'vendors';
+      const list =
+        type === 'party'
+          ? parties
+          : type === 'product'
+            ? products
+            : type === 'section'
+              ? sections
+              : vendors;
+      const target = list.find((x) => x.id === id);
+      if (!target) return;
+
+      try {
+        await updateDoc(doc(db, colName, id), {
+          active: !target.active,
+          updatedAt: serverTimestamp(),
+        });
+        showToast(target.active ? `${target.name} deactivated` : `${target.name} activated`, 'info');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `${colName}/${id}`);
+      }
+    },
+    [can, parties, products, sections, showToast, vendors]
+  );
+
+  const inviteTeamMember = useCallback(
+    async (email: string, name: string, role: string, perms: Permissions) => {
+      if (!can('admin')) throw new Error('Only Admin can invite team members.');
+      const cleanEmail = email.trim().toLowerCase();
+      if (!/^[^/]+@[^/]+\.[^/]+$/.test(cleanEmail)) throw new Error('Enter a valid email address.');
+      if (!name.trim()) throw new Error('Enter the team member name.');
+
+      const ref = doc(db, 'teamInvites', cleanEmail);
+      try {
+        const existingSnap = await getDoc(ref);
+        if (existingSnap.exists()) {
+          await updateDoc(ref, {
+            name: name.trim(),
+            role,
+            perms,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          const payload: TeamInvite = {
+            email: cleanEmail,
+            name: name.trim(),
+            role,
+            perms,
+            createdBy: actorUid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          };
+          await setDoc(ref, payload);
+        }
+        showToast(`Invite saved for ${cleanEmail}`, 'success');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `teamInvites/${cleanEmail}`);
+      }
+    },
+    [actorUid, can, showToast]
+  );
+
+  const createEmployeeMobileLogin = useCallback(
+    async (input: {
+      phone: string;
+      name: string;
+      password: string;
+      role: string;
+      perms: Permissions;
+    }): Promise<{ phone: string }> => {
+      if (!can('admin')) throw new Error('Only Admin can generate employee logins.');
+      const { digits, staffEmail } = staffEmailFromMobile(input.phone);
+      const cleanName = input.name.trim();
+      if (!cleanName) throw new Error('Enter the employee name.');
+      if (input.password.length < 6) {
+        throw new Error('Password must be at least 6 characters.');
+      }
+
+      const duplicateUser = teamUsers.find(
+        (u) => u.phone === digits || u.email.toLowerCase() === staffEmail
+      );
+      if (duplicateUser) {
+        throw new Error(
+          `Mobile ${digits} already belongs to ${duplicateUser.name}. Edit their Role or Activate them in the Team list below.`
+        );
+      }
+
+      // Use an isolated secondary Firebase App so creating an employee login never signs out the Admin
+      const helperAppName = `staff_provision_${Date.now()}`;
+      const helperApp = initializeApp(firebaseConfig, helperAppName);
+      const helperAuth = getAuth(helperApp);
+
+      try {
+        let newUid = '';
+        try {
+          const cred = await createUserWithEmailAndPassword(helperAuth, staffEmail, input.password);
+          newUid = cred.user.uid;
+        } catch (authErr: unknown) {
+          const code = (authErr as { code?: string })?.code || '';
+          const msg = authErr instanceof Error ? authErr.message : String(authErr);
+          if (
+            code === 'auth/email-already-in-use' ||
+            msg.includes('email-already-in-use')
+          ) {
+            // Recover if Auth account was previously created with same password but /users doc was deleted
+            try {
+              const recovered = await signInWithEmailAndPassword(helperAuth, staffEmail, input.password);
+              newUid = recovered.user.uid;
+            } catch {
+              throw new Error(
+                `Mobile ${digits} already has a password account registered. Use "Pause / Re-Activate" in the Team list, or enter the original password to restore it.`
+              );
+            }
+          } else {
+            throw authErr;
+          }
+        }
+
+        await signOut(helperAuth);
+
+        const newProfile: UserProfile = {
+          uid: newUid,
+          email: staffEmail,
+          phone: digits,
+          name: cleanName.slice(0, 100),
+          role: input.role,
+          active: true,
+          perms: input.perms,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        };
+
+        await setDoc(doc(db, 'users', newUid), newProfile);
+        showToast(`Login generated for ${cleanName} (${digits})`, 'success');
+        return { phone: digits };
+      } catch (err: unknown) {
+        const code = (err as { code?: string })?.code || '';
+        const msg = err instanceof Error ? err.message : String(err);
+        if (
+          code === 'auth/operation-not-allowed' ||
+          code === 'auth/admin-restricted-operation' ||
+          msg.includes('operation-not-allowed') ||
+          msg.includes('admin-restricted-operation')
+        ) {
+          throw new Error(
+            'Email/Password sign-in is OFF in Firebase Console. Open Firebase Console -> Authentication -> Sign-in method -> Enable "Email/Password" -> Save.'
+          );
+        }
+        if (code === 'auth/weak-password' || msg.includes('weak-password')) {
+          throw new Error('Password is too weak. Use at least 6 characters.');
+        }
+        throw new Error(msg || 'Could not create employee login.');
+      } finally {
+        await deleteApp(helperApp).catch(() => {
+          // Ignore cleanup errors
+        });
+      }
+    },
+    [can, showToast, teamUsers]
+  );
+
+  const updateTeamUser = useCallback(
+    async (uid: string, name: string, role: string, perms: Permissions, active: boolean) => {
+      if (!can('admin')) throw new Error('Only Admin can update team permissions.');
+      if (
+        (!perms.admin || !active) &&
+        !teamUsers.some((u) => u.uid !== uid && u.perms?.admin && u.active)
+      ) {
+        throw new Error('At least one active user must keep Admin permission.');
+      }
+      try {
+        await updateDoc(doc(db, 'users', uid), {
+          name: name.trim(),
+          role,
+          perms,
+          active,
+          updatedAt: serverTimestamp(),
+        });
+        showToast('User permissions updated', 'success');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
+      }
+    },
+    [can, showToast, teamUsers]
+  );
+
+  const toggleTeamUserActive = useCallback(
+    async (uid: string) => {
+      if (!can('admin')) throw new Error('Only Admin can pause or activate employees.');
+      const target = teamUsers.find((u) => u.uid === uid);
+      if (!target) return;
+      if (uid === actorUid) {
+        showToast('You cannot pause your own Admin account.', 'error');
+        return;
+      }
+      if (
+        target.active &&
+        target.perms?.admin &&
+        !teamUsers.some((u) => u.uid !== uid && u.perms?.admin && u.active)
+      ) {
+        showToast('At least one active Admin must remain.', 'error');
+        return;
+      }
+      try {
+        await updateDoc(doc(db, 'users', uid), {
+          active: !target.active,
+          updatedAt: serverTimestamp(),
+        });
+        showToast(
+          target.active ? `${target.name} paused — access blocked` : `${target.name} activated`,
+          'info'
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
+      }
+    },
+    [actorUid, can, showToast, teamUsers]
+  );
+
+  const registerSyncDevice = useCallback(
+    async (phoneRaw: string, labelRaw: string, roleNoteRaw = '') => {
+      if (!can('admin')) throw new Error('Only Admin can add mobile numbers in Main System.');
+      const id = normalizeSyncMobile(phoneRaw);
+      if (id.length < 10 || id.length > 15) {
+        throw new Error('Enter a valid 10-digit mobile number.');
+      }
+      const label = labelRaw.trim() || `Mobile ${id.slice(-4)}`;
+      if (syncDevices.some((d) => d.id === id)) {
+        throw new Error(`Mobile number ${id} is already connected.`);
+      }
+      try {
+        await setDoc(
+          doc(db, 'syncDevices', id),
+          stripUndefined({
+            id,
+            phone: id,
+            label: label.slice(0, 80),
+            roleNote: roleNoteRaw.trim().slice(0, 80),
+            active: true,
+            createdBy: actorUid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          })
+        );
+        if (!linkedMobile && !isMainSystemDevice) {
+          try {
+            localStorage.setItem('dolgy_main_system', '1');
+          } catch {
+            // Ignore storage errors
+          }
+          setIsMainSystemDevice(true);
+        }
+        showToast(`Mobile ${id} added for sync`, 'success');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `syncDevices/${id}`);
+      }
+    },
+    [actorUid, can, isMainSystemDevice, linkedMobile, showToast, syncDevices]
+  );
+
+  const toggleSyncDeviceActive = useCallback(
+    async (deviceId: string) => {
+      if (!can('admin')) throw new Error('Only Admin can pause or resume mobile devices.');
+      const target = syncDevices.find((d) => d.id === deviceId);
+      if (!target) return;
+      try {
+        await updateDoc(doc(db, 'syncDevices', deviceId), {
+          active: !target.active,
+          updatedAt: serverTimestamp(),
+        });
+        showToast(
+          target.active ? `${target.label} (${target.phone}) paused` : `${target.label} resumed`,
+          'info'
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `syncDevices/${deviceId}`);
+      }
+    },
+    [can, showToast, syncDevices]
+  );
+
+  const removeSyncDevice = useCallback(
+    async (deviceId: string) => {
+      if (!can('admin')) throw new Error('Only Admin can remove mobile devices.');
+      try {
+        await deleteDoc(doc(db, 'syncDevices', deviceId));
+        showToast('Mobile number removed from sync list', 'info');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `syncDevices/${deviceId}`);
+      }
+    },
+    [can, showToast]
+  );
+
+  const connectThisMobile = useCallback(
+    async (phoneRaw: string) => {
+      const id = normalizeSyncMobile(phoneRaw);
+      if (id.length < 10 || id.length > 15) {
+        throw new Error('Enter a valid 10-digit mobile number.');
+      }
+      let target = syncDevices.find((d) => d.id === id) || null;
+      if (!target) {
+        try {
+          const snap = await getDoc(doc(db, 'syncDevices', id));
+          if (snap.exists()) target = snap.data() as SyncDevice;
+        } catch (err) {
+          handleFirestoreError(err, OperationType.GET, `syncDevices/${id}`);
+        }
+      }
+      if (!target) {
+        throw new Error(
+          `Mobile ${id} is not added in Main System yet. Add it first in Mobile Sync on your Main System.`
+        );
+      }
+      if (!target.active) {
+        throw new Error(`Mobile ${id} is currently paused by Main System Admin.`);
+      }
+
+      const now = Date.now();
+      try {
+        await updateDoc(doc(db, 'syncDevices', id), {
+          lastSeenAt: now,
+          lastPlatform: detectPlatformLabel().slice(0, 100),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `syncDevices/${id}`);
+      }
+
+      try {
+        localStorage.setItem('dolgy_sync_mobile', id);
+        localStorage.removeItem('dolgy_main_system');
+      } catch {
+        // Ignore storage errors
+      }
+      setIsMainSystemDevice(false);
+      setLinkedMobile(id);
+      lastHeartbeatRef.current = now;
+      showToast(`Connected as ${target.label} (${id})`, 'success');
+    },
+    [showToast, syncDevices]
+  );
+
+  const disconnectThisMobile = useCallback(() => {
+    try {
+      localStorage.removeItem('dolgy_sync_mobile');
+    } catch {
+      // Ignore storage errors
+    }
+    setLinkedMobile('');
+    showToast('Mobile number unlinked from this device', 'info');
+  }, [showToast]);
+
+  const setAsMainSystem = useCallback(
+    (val: boolean) => {
+      try {
+        if (val) {
+          localStorage.setItem('dolgy_main_system', '1');
+          localStorage.removeItem('dolgy_sync_mobile');
+          setLinkedMobile('');
+        } else {
+          localStorage.removeItem('dolgy_main_system');
+        }
+      } catch {
+        // Ignore storage errors
+      }
+      setIsMainSystemDevice(val);
+      if (val) showToast('This device is set as Main System', 'success');
+    },
+    [showToast]
+  );
+
+  const removeTeamInvite = useCallback(
+    async (email: string) => {
+      if (!can('admin')) return;
+      try {
+        await deleteDoc(doc(db, 'teamInvites', email));
+        showToast('Invite removed', 'info');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `teamInvites/${email}`);
+      }
+    },
+    [can, showToast]
+  );
+
+  const removeTeamUser = useCallback(
+    async (uid: string) => {
+      if (!can('admin')) return;
+      if (uid === actorUid) {
+        showToast('You cannot remove yourself.', 'error');
+        return;
+      }
+      const target = teamUsers.find((u) => u.uid === uid);
+      if (
+        target?.active &&
+        target.perms?.admin &&
+        !teamUsers.some((u) => u.uid !== uid && u.perms?.admin && u.active)
+      ) {
+        showToast('At least one active Admin must remain.', 'error');
+        return;
+      }
+      try {
+        await deleteDoc(doc(db, 'users', uid));
+        showToast(
+          target ? `${target.name} login access removed` : 'Login access removed',
+          'info'
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `users/${uid}`);
+      }
+    },
+    [actorUid, can, showToast, teamUsers]
+  );
+
+  const wipeCheckedRef = useRef(false);
+
+  // One-time automatic clean-slate wipe of all pre-existing test/sample data across factory collections.
+  // Writes an immutable appMeta/wipe_20261213 server marker so it runs only once and never touches newly entered data.
+  useEffect(() => {
+    if (wipeCheckedRef.current || !authReady || !firebaseUser || !isAdmin) return;
+    const uid = firebaseUser.uid;
+    wipeCheckedRef.current = true;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const markerRef = doc(db, 'appMeta', 'wipe_20261213');
+        const markerSnap = await getDocFromServer(markerRef);
+        if (cancelled || markerSnap.exists()) return;
+
+        const collectionsToClear = ['orderItems', 'orderMedia', 'parties', 'products', 'sections', 'vendors'];
+        const refsToDelete: ReturnType<typeof doc>[] = [];
+
+        for (const colName of collectionsToClear) {
+          const snap = await getDocs(collection(db, colName));
+          snap.docs.forEach((d) => refsToDelete.push(d.ref));
+        }
+
+        for (let i = 0; i < refsToDelete.length; i += 400) {
+          const batch = writeBatch(db);
+          for (const ref of refsToDelete.slice(i, i + 400)) {
+            batch.delete(ref);
+          }
+          await batch.commit();
+        }
+
+        await setDoc(markerRef, {
+          id: 'wipe_20261213',
+          wipedBy: uid,
+          wipedAt: serverTimestamp(),
+        });
+
+        if (!cancelled) {
+          setMediaCache({});
+          if (refsToDelete.length > 0) {
+            showToast('Workspace cleared — ready for your own data.', 'success');
+          }
+        }
+      } catch (err) {
+        // Allow retry on next online render if network/server was temporarily unavailable
+        wipeCheckedRef.current = false;
+        console.warn('Workspace reset check deferred:', err);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, firebaseUser, isAdmin, showToast]);
+
+  const exportBackupJson = useCallback(() => {
+    return JSON.stringify(
+      {
+        app: 'factory-planner',
+        v: 2,
+        at: new Date().toISOString(),
+        orders,
+        masters: {
+          party: parties,
+          product: products,
+          section: sections,
+          vendor: vendors,
+        },
+      },
+      null,
+      2
+    );
+  }, [orders, parties, products, sections, vendors]);
+
+  const importBackupJson = useCallback(
+    async (rawText: string) => {
+      if (!can('admin')) throw new Error('Only Admin can restore backups.');
+      const uid = auth.currentUser?.uid || actorUid;
+      const parsed = JSON.parse(rawText);
+      if (parsed?.app !== 'factory-planner' || !Array.isArray(parsed.orders) || !parsed.masters) {
+        throw new Error('Invalid factory planner backup JSON file.');
+      }
+
+      const sanitizeId = (id: string) => id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
+      const ops: { col: string; id: string; data: Record<string, unknown>; preserveCreated: boolean }[] = [];
+      let mastersCount = 0;
+      let ordersCount = 0;
+
+      for (const p of (parsed.masters.party || []) as Party[]) {
+        if (!p?.id || !p?.name) continue;
+        const id = sanitizeId(p.id);
+        ops.push({
+          col: 'parties',
+          id,
+          preserveCreated: true,
+          data: stripUndefined({ ...p, id, active: p.active !== false }),
+        });
+        mastersCount++;
+      }
+
+      for (const pr of (parsed.masters.product || []) as Product[]) {
+        if (!pr?.id || !pr?.name) continue;
+        const id = sanitizeId(pr.id);
+        ops.push({
+          col: 'products',
+          id,
+          preserveCreated: true,
+          data: stripUndefined({ ...pr, id, sec: pr.sec || 'Syrup', active: pr.active !== false }),
+        });
+        mastersCount++;
+      }
+
+      for (const s of (parsed.masters.section || []) as Section[]) {
+        if (!s?.id || !s?.name) continue;
+        const id = sanitizeId(s.id);
+        ops.push({
+          col: 'sections',
+          id,
+          preserveCreated: true,
+          data: stripUndefined({
+            ...s,
+            id,
+            code: s.code || s.name.slice(0, 3).toUpperCase(),
+            active: s.active !== false,
+          }),
+        });
+        mastersCount++;
+      }
+
+      for (const v of (parsed.masters.vendor || []) as Vendor[]) {
+        if (!v?.id || !v?.name) continue;
+        const id = sanitizeId(v.id);
+        ops.push({
+          col: 'vendors',
+          id,
+          preserveCreated: true,
+          data: stripUndefined({
+            ...v,
+            id,
+            days: Math.min(365, Math.max(1, Number(v.days) || 15)),
+            active: v.active !== false,
+          }),
+        });
+        mastersCount++;
+      }
+
+      for (const rawOrder of parsed.orders as (OrderItem & { ref?: string; photo?: string })[]) {
+        if (!rawOrder?.id || !rawOrder?.product || !Array.isArray(rawOrder.tl)) continue;
+        const id = sanitizeId(rawOrder.id);
+        const { ref, photo, ...rest } = rawOrder;
+        const cleanOrder = stripUndefined({
+          ...rest,
+          id,
+          ord: rest.ord || id,
+          party: rest.party || 'Unknown Party',
+          sec: rest.sec || 'Syrup',
+          qty: Number(rest.qty) > 0 ? Number(rest.qty) : 1,
+          d: rest.d || isoDate(todayMidnightMs() + 30 * DAY_MS),
+          stage: typeof rest.stage === 'number' ? rest.stage : 1,
+          l: Boolean(rest.l),
+          o: Boolean(rest.o),
+          pr: rest.pr || '',
+          cancel: Boolean(rest.cancel),
+          hasRef: Boolean(ref || rest.hasRef),
+          hasPhoto: Boolean(photo || rest.hasPhoto),
+          tl: rest.tl.slice(-80),
+        });
+        ops.push({
+          col: 'orderItems',
+          id,
+          preserveCreated: true,
+          data: cleanOrder as unknown as Record<string, unknown>,
+        });
+        if (ref || photo) {
+          ops.push({
+            col: 'orderMedia',
+            id,
+            preserveCreated: false,
+            data: stripUndefined({
+              itemId: id,
+              refPhoto: ref || '',
+              designPhoto: photo || '',
+              updatedBy: uid,
+            }),
+          });
+        }
+        ordersCount++;
+      }
+
+      try {
+        // Chunk in groups of 200 to stay well within Firestore batch limits
+        for (let i = 0; i < ops.length; i += 200) {
+          const chunk = ops.slice(i, i + 200);
+          const snaps = await Promise.all(
+            chunk.map((op) =>
+              op.preserveCreated ? getDoc(doc(db, op.col, op.id)) : Promise.resolve(null)
+            )
+          );
+          const batch = writeBatch(db);
+          chunk.forEach((op, idx) => {
+            const ref = doc(db, op.col, op.id);
+            const snap = snaps[idx];
+            if (op.preserveCreated && snap && snap.exists()) {
+              const { createdBy: _cb, createdAt: _ca, ...updatable } = op.data;
+              batch.update(ref, stripUndefined({ ...updatable, updatedAt: serverTimestamp() }));
+            } else if (op.preserveCreated) {
+              batch.set(
+                ref,
+                stripUndefined({
+                  ...op.data,
+                  createdBy: uid,
+                  createdAt: serverTimestamp(),
+                  updatedAt: serverTimestamp(),
+                })
+              );
+            } else {
+              batch.set(ref, stripUndefined({ ...op.data, updatedAt: serverTimestamp() }));
+            }
+          });
+          await batch.commit();
+        }
+        showToast(`Restored ${ordersCount} orders & ${mastersCount} master records`, 'success');
+        return { ordersCount, mastersCount };
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, 'backupRestore');
+      }
+    },
+    [actorUid, can, showToast]
+  );
+
+  const value: FactoryContextValue = {
+    authReady,
+    firebaseUser,
+    profile,
+    dataLoading,
+    darkMode,
+    toggleDarkMode,
+    signInWithGoogle,
+    signInWithMobilePassword,
+    signOutUser,
+    can,
+    canViewValues,
+    orders,
+    parties,
+    products,
+    sections,
+    vendors,
+    activeSectionNames,
+    teamUsers,
+    teamInvites,
+    syncDevices,
+    linkedMobile,
+    linkedDevice,
+    isMainSystemDevice,
+    toasts,
+    showToast,
+    dismissToast,
+    fetchOrderMedia,
+    mediaCache,
+    createOrder,
+    quickAddParty,
+    advanceOrderStage,
+    moveToAwaitingMaterials,
+    addExtraMaterial,
+    placePendingMaterialOrder,
+    recordMaterialReceipt,
+    closeMaterialShort,
+    toggleMaterialLock,
+    submitVendorBill,
+    saveDesignDelayReason,
+    replaceDesignPhoto,
+    updateOrderDetails,
+    moveStageBack,
+    setManualPriority,
+    cancelOrReopenOrder,
+    saveMaster,
+    toggleMasterActive,
+    inviteTeamMember,
+    createEmployeeMobileLogin,
+    updateTeamUser,
+    toggleTeamUserActive,
+    removeTeamInvite,
+    removeTeamUser,
+    registerSyncDevice,
+    toggleSyncDeviceActive,
+    removeSyncDevice,
+    connectThisMobile,
+    disconnectThisMobile,
+    setAsMainSystem,
+    exportBackupJson,
+    importBackupJson,
+  };
+
+  return <FactoryContext.Provider value={value}>{children}</FactoryContext.Provider>;
+}
+
+export function useFactory() {
+  const ctx = useContext(FactoryContext);
+  if (!ctx) throw new Error('useFactory must be used inside FactoryProvider');
+  return ctx;
+}

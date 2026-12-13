@@ -1,0 +1,296 @@
+export type MaterialKey = 'l' | 'o' | 's' | 't' | 'b' | 'c' | 'j';
+
+export type PriorityLevel = 'Critical' | 'High' | 'Medium' | 'Low' | 'Done' | 'Cancelled';
+
+export type PermissionKey =
+  | 'order'
+  | 'party'
+  | 'design'
+  | 'material'
+  | 'production'
+  | 'masters'
+  | 'values'
+  | 'admin';
+
+export type Permissions = Record<PermissionKey, boolean>;
+
+export interface UserProfile {
+  uid: string;
+  email: string;
+  phone?: string;
+  name: string;
+  role: string;
+  active: boolean;
+  perms: Permissions;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface TeamInvite {
+  email: string;
+  name: string;
+  role: string;
+  perms: Permissions;
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface Party {
+  id: string;
+  name: string;
+  person?: string;
+  mobile?: string;
+  wa?: string;
+  addr?: string;
+  city?: string;
+  state?: string;
+  gst?: string;
+  email?: string;
+  rem?: string;
+  active: boolean;
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface Product {
+  id: string;
+  name: string;
+  brand?: string;
+  sec: string;
+  type?: string;
+  pack?: string;
+  cont?: string;
+  lab?: string;
+  out?: string;
+  pk?: string;
+  mrp?: number;
+  rate?: number;
+  active: boolean;
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface Section {
+  id: string;
+  name: string;
+  desc?: string;
+  code: string;
+  active: boolean;
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface Vendor {
+  id: string;
+  name: string;
+  person?: string;
+  mobile?: string;
+  wa?: string;
+  addr?: string;
+  city?: string;
+  mat?: string;
+  days: number;
+  rem?: string;
+  active: boolean;
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface MaterialReceipt {
+  t: number;
+  q: number;
+  rem?: string;
+  by: string;
+}
+
+export interface MaterialOrder {
+  vid: string;
+  vendor: string;
+  type?: string;
+  inv?: boolean;
+  pendingOrder?: boolean;
+  closed?: boolean;
+  locked?: boolean;
+  lockedBy?: string;
+  lockedAt?: number;
+  req: number;
+  qty: number;
+  od: string; // YYYY-MM-DD
+  ed: string; // YYYY-MM-DD
+  rem?: string;
+  rc: MaterialReceipt[];
+}
+
+export interface TimelineEvent {
+  t: number;
+  act: string;
+  by: string;
+  from: string;
+  to: string;
+  note?: string;
+}
+
+export interface OrderItem {
+  id: string;
+  ord: string;
+  party: string;
+  brand?: string;
+  product: string;
+  sec: string;
+  pack?: string;
+  qty: number;
+  mrp?: number;
+  rate?: number;
+  d: string; // YYYY-MM-DD dispatch date
+  stage: number; // 0..6
+  l: boolean;
+  o: boolean;
+  s?: boolean;
+  t?: boolean;
+  b?: boolean;
+  c?: boolean;
+  j?: boolean;
+  pr?: '' | 'Critical' | 'High' | 'Medium' | 'Low';
+  cancel: boolean;
+  rep?: boolean;
+  delayWhy?: string;
+  dDelay?: number;
+  delayLogged?: boolean;
+  hasRef?: boolean;
+  hasPhoto?: boolean;
+  mat?: Partial<Record<MaterialKey, MaterialOrder[]>>;
+  tl: TimelineEvent[];
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface OrderMedia {
+  itemId: string;
+  refPhoto?: string;
+  designPhoto?: string;
+  updatedBy: string;
+  updatedAt?: unknown;
+}
+
+export interface SyncDevice {
+  id: string;
+  phone: string;
+  label: string;
+  roleNote?: string;
+  active: boolean;
+  lastSeenAt?: number;
+  lastPlatform?: string;
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type NavPage =
+  | 'dashboard'
+  | 'pending'
+  | 'parties'
+  | 'planning'
+  | 'mat-l'
+  | 'mat-o'
+  | 'mat-s'
+  | 'mat-t'
+  | 'mat-b'
+  | 'mat-c'
+  | 'mat-j'
+  | 'mat-all'
+  | 'bills'
+  | 'vendor-history'
+  | 'reports'
+  | 'work-log'
+  | 'sales'
+  | 'masters'
+  | 'team'
+  | 'backup';
+
+export interface DrilldownState {
+  title: string;
+  items: OrderItem[];
+  hideValues?: boolean;
+  materialKeys?: MaterialKey[];
+  enableMaterialBreakdown?: boolean;
+}
+
+export const STAGES = [
+  'New Order',
+  'Designing',
+  'Awaiting Materials',
+  'Ready for Production',
+  'In Production',
+  'Ready to Dispatch',
+  'Dispatched',
+] as const;
+
+export const STAGE_EVENTS = [
+  'New order received',
+  'Designing started',
+  'Final design received, packing materials ordered',
+  'Materials complete, ready for production',
+  'Production started',
+  'Production completed, ready to dispatch',
+  'Dispatched to customer',
+] as const;
+
+export const MATERIAL_TYPES: { key: MaterialKey; label: string }[] = [
+  { key: 'l', label: 'Label' },
+  { key: 'o', label: 'Outer' },
+  { key: 's', label: 'Sleeve' },
+  { key: 't', label: 'Tube' },
+  { key: 'b', label: 'Bottle' },
+  { key: 'c', label: 'Cap' },
+  { key: 'j', label: 'Jar' },
+];
+
+export const DEFAULT_SECTIONS = [
+  'Syrup',
+  'Capsule',
+  'Facewash',
+  'Shampoo',
+  'Cream',
+  'Tablet',
+  'Oil',
+];
+
+export const DESIGN_SLA_DAYS = 7;
+
+export const PERMISSION_LABELS: Record<PermissionKey, string> = {
+  order: 'Create & edit orders',
+  party: 'Create & edit parties',
+  design: 'Design & move to Awaiting Materials',
+  material: 'Material orders, receipts & vendor bills',
+  production: 'Production & dispatch steps',
+  masters: 'Edit Masters (products, sections, vendors)',
+  values: 'View rates, MRP, order values & sales',
+  admin: 'Admin: team, cancel orders & priority override',
+};
+
+export const ROLE_PRESETS: Record<string, PermissionKey[]> = {
+  Admin: ['order', 'party', 'design', 'material', 'production', 'masters', 'values', 'admin'],
+  'Order Entry': ['order', 'party'],
+  Designer: ['design'],
+  Purchase: ['material'],
+  'Production Planner': ['production'],
+  Management: ['values'],
+  Viewer: [],
+};
+
+export const EMPTY_PERMS: Permissions = {
+  order: false,
+  party: false,
+  design: false,
+  material: false,
+  production: false,
+  masters: false,
+  values: false,
+  admin: false,
+};

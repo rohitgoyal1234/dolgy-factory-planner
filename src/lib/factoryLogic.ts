@@ -1,0 +1,526 @@
+import {
+  DESIGN_SLA_DAYS,
+  MATERIAL_TYPES,
+  MaterialKey,
+  MaterialOrder,
+  OrderItem,
+  PriorityLevel,
+  STAGES,
+} from '../types/factory';
+
+export const DAY_MS = 86_400_000;
+
+export function todayMidnightMs(): number {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+export function isoDate(ms: number): string {
+  const d = new Date(ms);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function formatShortDate(input: number | string): string {
+  const d = typeof input === 'number' ? new Date(input) : new Date(`${input}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+}
+
+export function formatFullDate(input: number | string): string {
+  const d = typeof input === 'number' ? new Date(input) : new Date(`${input}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+export function formatTime(ms: number): string {
+  return new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+}
+
+export function daysUntilDispatch(o: OrderItem): number {
+  const target = new Date(`${o.d}T00:00:00`).getTime();
+  return Math.round((target - todayMidnightMs()) / DAY_MS);
+}
+
+export function isActiveItem(o: OrderItem): boolean {
+  return !o.cancel && o.stage < 6;
+}
+
+export function getMaterialReceivedQty(m: MaterialOrder): number {
+  return (m.rc || []).reduce((sum, r) => sum + (r.q || 0), 0);
+}
+
+export function getMaterialPendingQty(m: MaterialOrder): number {
+  if (m.closed) return 0;
+  if (m.pendingOrder) return Math.max(1, m.req || m.qty || 1);
+  return Math.max(0, (m.qty || 0) - getMaterialReceivedQty(m));
+}
+
+export function isMaterialOverdue(m: MaterialOrder): boolean {
+  if (m.pendingOrder) return false;
+  return getMaterialPendingQty(m) > 0 && m.ed < isoDate(todayMidnightMs());
+}
+
+export function getMaterialStatusLabel(m: MaterialOrder): string {
+  if (m.pendingOrder) return 'Order Pending';
+  if (m.inv) return 'From Inventory';
+  const rcv = getMaterialReceivedQty(m);
+  if (m.closed && rcv < m.qty) return 'Closed Short';
+  if (getMaterialPendingQty(m) === 0) return 'Fully Received';
+  if (isMaterialOverdue(m)) return 'Delayed';
+  if (rcv > 0) return 'Partially Received';
+  return 'Order Placed';
+}
+
+export function isMaterialLocked(m: MaterialOrder): boolean {
+  return Boolean(m.locked);
+}
+
+export function hasLockedMaterial(o: OrderItem): boolean {
+  if (!o.mat) return false;
+  return (Object.keys(o.mat) as MaterialKey[]).some((k) =>
+    (o.mat?.[k] || []).some((m) => Boolean(m.locked))
+  );
+}
+
+export function getMaterialDisplayName(o: OrderItem, k: MaterialKey | string): string {
+  if (k === 'l') return 'Label';
+  if (k === 'o') return 'Outer';
+  if (k === 's') return 'Sleeve';
+  if (k === 't') return 'Tube';
+  if (k === 'b') return 'Bottle';
+  if (k === 'c') return 'Cap';
+  if (k === 'j') return 'Jar';
+  const list = o.mat?.[k as MaterialKey];
+  return list?.[0]?.type || k.toUpperCase();
+}
+
+export function getMissingMaterials(o: OrderItem): string[] {
+  if (o.mat) {
+    return (Object.keys(o.mat) as MaterialKey[])
+      .filter((k) => {
+        const list = o.mat?.[k] || [];
+        return list.length > 0 && !list.every((m) => getMaterialPendingQty(m) === 0);
+      })
+      .map((k) => getMaterialDisplayName(o, k));
+  }
+  const missing: string[] = [];
+  if (!o.l) missing.push('Label');
+  if (!o.o) missing.push('Outer');
+  return missing;
+}
+
+export function isMaterialKeyPending(o: OrderItem, key: MaterialKey): boolean {
+  if (o.mat) {
+    const list = o.mat[key] || [];
+    return list.some((m) => getMaterialPendingQty(m) > 0);
+  }
+  if (key === 'l') return !o.l;
+  if (key === 'o') return !o.o;
+  return false;
+}
+
+export function getItemMaterialVendors(o: OrderItem, keys?: MaterialKey[]): string[] {
+  if (!o.mat) return [];
+  const targetKeys = keys && keys.length ? keys : (Object.keys(o.mat) as MaterialKey[]);
+  const pendingVendors: string[] = [];
+  const allVendors: string[] = [];
+
+  for (const k of targetKeys) {
+    for (const m of o.mat[k] || []) {
+      if (m.inv) continue;
+      const vName = m.pendingOrder ? 'To be ordered later' : m.vendor?.trim();
+      if (!vName) continue;
+      if (!allVendors.includes(vName)) allVendors.push(vName);
+      if (getMaterialPendingQty(m) > 0 && !pendingVendors.includes(vName)) {
+        pendingVendors.push(vName);
+      }
+    }
+  }
+
+  return pendingVendors.length ? pendingVendors : allVendors;
+}
+
+export function getItemVendorSortKey(o: OrderItem, keys?: MaterialKey[]): string {
+  const vendors = getItemMaterialVendors(o, keys);
+  if (!vendors.length) return '~~~~';
+  const named = vendors
+    .filter((v) => v !== 'To be ordered later')
+    .sort((a, b) => a.localeCompare(b));
+  if (named.length) return named[0].toLowerCase();
+  return '~~~pending';
+}
+
+export function isMaterialsComplete(o: OrderItem): boolean {
+  if (o.mat) {
+    const keys = Object.keys(o.mat) as MaterialKey[];
+    if (keys.length === 0) return false;
+    return keys.every((k) => {
+      const list = o.mat?.[k] || [];
+      return list.length > 0 && list.every((m) => getMaterialPendingQty(m) === 0);
+    });
+  }
+  return Boolean(o.l && o.o);
+}
+
+export const PRIORITY_RANK: Record<PriorityLevel, number> = {
+  Critical: 0,
+  High: 1,
+  Medium: 2,
+  Low: 3,
+  Done: 4,
+  Cancelled: 5,
+};
+
+export function computePriority(o: OrderItem): PriorityLevel {
+  if (o.cancel) return 'Cancelled';
+  if (o.stage === 6) return 'Done';
+  if (o.pr) return o.pr;
+
+  const d = daysUntilDispatch(o);
+  let p: PriorityLevel = d <= 7 ? 'Critical' : d <= 15 ? 'High' : d <= 30 ? 'Medium' : 'Low';
+
+  const matReady = isMaterialsComplete(o);
+  if (o.stage < 3 && !matReady && d <= 20 && (p === 'Medium' || p === 'Low')) {
+    p = 'High';
+  }
+  if (o.stage >= 3 && d <= 10 && p === 'Medium') {
+    p = 'High';
+  }
+  return p;
+}
+
+export function isUrgentItem(o: OrderItem): boolean {
+  return isActiveItem(o) && computePriority(o) === 'Critical' && o.stage < 3 && !isMaterialsComplete(o);
+}
+
+export function getDesignElapsedDays(o: OrderItem): number {
+  if (!o.tl?.length) return 0;
+  const start = new Date(o.tl[0].t);
+  start.setHours(0, 0, 0, 0);
+  return Math.max(0, Math.round((todayMidnightMs() - start.getTime()) / DAY_MS));
+}
+
+export function getDesignDelayDays(o: OrderItem): number {
+  if (!o || !o.tl?.length || o.cancel || o.stage > 1) return 0;
+  return Math.max(0, getDesignElapsedDays(o) - DESIGN_SLA_DAYS);
+}
+
+export function getItemStatusText(o: OrderItem): string {
+  if (o.cancel) {
+    const base = getStageStatusWithoutCancel(o);
+    return `Cancelled at ${base}`;
+  }
+  return getStageStatusWithoutCancel(o);
+}
+
+function getStageStatusWithoutCancel(o: OrderItem): string {
+  if (o.rep && o.stage === 1) return 'Repeat: Place Packing Order';
+  if (o.stage === 2) {
+    const miss = getMissingMaterials(o);
+    return miss.length ? `${miss.join(' + ')} Pending` : 'Materials Ready';
+  }
+  return STAGES[o.stage] || 'Unknown';
+}
+
+export function getPendingActionText(o: OrderItem): string {
+  if (o.cancel) return '—';
+  if (o.rep && o.stage === 1) return 'Place packing material order';
+  if (o.stage === 2) {
+    return isMaterialsComplete(o)
+      ? 'Move to Ready for Production'
+      : getMissingMaterials(o).join(' + ') || 'Order packing material';
+  }
+  return (
+    [
+      'Start design',
+      'Finish design',
+      'Awaiting materials',
+      'Start production',
+      'Finish production',
+      'Dispatch',
+      'Completed',
+    ][o.stage] || '—'
+  );
+}
+
+export function getNextStepGuidance(o: OrderItem): string {
+  const miss = getMissingMaterials(o);
+  if (o.rep && o.stage === 1) {
+    return 'Repeat item — no new artwork needed. Upload the approved design photo and place the packing material order.';
+  }
+  if (o.stage <= 1) {
+    return 'Complete artwork design within 7 days, then upload the final design photo and order required packing materials.';
+  }
+  if (o.stage === 2) {
+    const toPlace = (Object.keys(o.mat || {}) as MaterialKey[])
+      .filter((k) => (o.mat?.[k] || []).some((m) => m.pendingOrder))
+      .map((k) => getMaterialDisplayName(o, k));
+    if (isMaterialsComplete(o)) {
+      return 'All packing materials are received. Move this item to Ready for Production.';
+    }
+    if (toPlace.length) {
+      return `Place pending vendor orders for ${toPlace.join(', ')}. Already placed orders are tracked below.`;
+    }
+    return `Waiting on ${miss.join(', ')}. Record arrivals inline or via Vendor Bill Entry once delivered.`;
+  }
+  if (o.stage === 3) return 'Materials are complete. Move to In Production when the batch begins.';
+  if (o.stage === 4) return 'Currently on the production floor. Mark finished when ready for dispatch.';
+  return 'Finished goods ready. Mark as Dispatched once handed over for delivery.';
+}
+
+export function canProduceQty(o: OrderItem): number {
+  if (!o.mat) return 0;
+  const keys = Object.keys(o.mat) as MaterialKey[];
+  if (!keys.length) return 0;
+  const sums = keys.map((k) =>
+    (o.mat?.[k] || []).reduce((acc, m) => acc + getMaterialReceivedQty(m), 0)
+  );
+  return Math.min(o.qty, ...sums);
+}
+
+export function getItemValue(o: OrderItem): number {
+  return (o.qty || 0) * (o.rate || 0);
+}
+
+export function formatINR(amount: number | undefined, canViewValues: boolean): string {
+  if (!canViewValues) return '••••';
+  return '₹' + Math.round(amount || 0).toLocaleString('en-IN');
+}
+
+export function getOrderDateLabel(o: OrderItem): string {
+  const t = o.tl?.[0]?.t;
+  if (!t) return '—';
+  return formatFullDate(t);
+}
+
+export function getMonthKey(o: OrderItem): string {
+  const t = o.tl?.[0]?.t || Date.now();
+  return isoDate(t).slice(0, 7);
+}
+
+export function formatMonthLabel(ym: string): string {
+  const d = new Date(`${ym}-01T00:00:00`);
+  if (Number.isNaN(d.getTime())) return ym;
+  return d.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+}
+
+export interface TodayActionItem {
+  item: OrderItem;
+  action: string;
+  urgency: PriorityLevel;
+}
+
+export function getTodayActionItems(orders: OrderItem[]): TodayActionItem[] {
+  const list: TodayActionItem[] = [];
+  for (const o of orders) {
+    if (!isActiveItem(o)) continue;
+    const d = daysUntilDispatch(o);
+    const p = computePriority(o);
+    let action: string | null = null;
+
+    if (d < 0) action = 'Dispatch date missed — reschedule or expedite';
+    else if (o.stage === 5) action = 'Ready to dispatch today';
+    else if (o.stage === 3) action = 'Start production batch';
+    else if (o.stage === 2 && !isMaterialsComplete(o) && (p === 'Critical' || p === 'High')) {
+      action = `Vendor follow-up: ${getMissingMaterials(o).join(' + ')}`;
+    } else if (o.stage === 1 && (p === 'Critical' || p === 'High' || getDesignDelayDays(o) > 0)) {
+      action = o.rep ? 'Place repeat packing order' : 'Design approval pending';
+    } else if (o.stage === 4 && d <= 7) {
+      action = 'Finish production — dispatch due soon';
+    }
+
+    if (action) {
+      list.push({ item: o, action, urgency: p });
+    }
+  }
+  return list.sort((a, b) => PRIORITY_RANK[a.urgency] - PRIORITY_RANK[b.urgency] || daysUntilDispatch(a.item) - daysUntilDispatch(b.item));
+}
+
+export interface MaterialEntryRef {
+  item: OrderItem;
+  mat: MaterialOrder;
+  index: number;
+  key: MaterialKey;
+}
+
+export function collectMaterialEntries(
+  orders: OrderItem[],
+  filterKey: MaterialKey | 'l+s' | 'all' | 'std'
+): MaterialEntryRef[] {
+  const out: MaterialEntryRef[] = [];
+  for (const item of orders) {
+    if (!item.mat) continue;
+    for (const k of Object.keys(item.mat) as MaterialKey[]) {
+      const isStd = k === 'l' || k === 'o';
+      if (filterKey === 'std' && !isStd) continue;
+      if (filterKey === 'l+s' && k !== 'l' && k !== 's') continue;
+      if (filterKey !== 'all' && filterKey !== 'std' && filterKey !== 'l+s' && filterKey !== k) {
+        continue;
+      }
+      const list = item.mat[k] || [];
+      list.forEach((mat, index) => {
+        if (!mat.inv) {
+          out.push({ item, mat, index, key: k });
+        }
+      });
+    }
+  }
+  return out;
+}
+
+export function toTitleCase(val: string): string {
+  return val
+    .toLowerCase()
+    .replace(/(^|[\s\-\/(])(\p{L})/gu, (_m, a: string, b: string) => a + b.toUpperCase());
+}
+
+export function vendorSupplies(vendorMat: string | undefined, materialLabel: string): boolean {
+  const parts = (vendorMat || '')
+    .toLowerCase()
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (!parts.length) return true;
+  const target = materialLabel.toLowerCase();
+  const isStd = target === 'label' || target === 'outer';
+  return parts.includes(target) || (isStd && parts.includes('both')) || (!isStd && parts.includes('other'));
+}
+
+export function getReceiptNote(m: MaterialOrder): string {
+  const r = getMaterialReceivedQty(m);
+  if (r > m.qty) return ` (+${(r - m.qty).toLocaleString()} extra)`;
+  if (m.closed && r < m.qty) return ` (-${(m.qty - r).toLocaleString()} short, closed)`;
+  return '';
+}
+
+export async function compressImageFile(
+  file: File,
+  maxDim = 760,
+  targetLen = 95_000,
+  maxLen = 145_000
+): Promise<string> {
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error('Could not read file'));
+    reader.readAsDataURL(file);
+  });
+
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const im = new Image();
+    im.onload = () => resolve(im);
+    im.onerror = () => reject(new Error('Invalid image file'));
+    im.src = dataUrl;
+  });
+
+  let dim = maxDim;
+  let result = '';
+  for (const quality of [0.7, 0.58, 0.45, 0.35, 0.25]) {
+    const scale = Math.min(1, dim / Math.max(img.width, img.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(img.width * scale));
+    canvas.height = Math.max(1, Math.round(img.height * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas unavailable');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    result = canvas.toDataURL('image/jpeg', quality);
+    if (result.length < targetLen) break;
+    dim = Math.round(dim * 0.8);
+  }
+
+  if (result.length > maxLen) {
+    throw new Error('Image is still too large after compression. Please pick a smaller image.');
+  }
+  return result;
+}
+
+export function buildDailyReportText(orders: OrderItem[], dateIso: string): string {
+  const activeOrDispatchedToday = orders.filter(
+    (o) =>
+      !o.cancel &&
+      (o.stage < 6 || o.tl.some((t) => isoDate(t.t) === dateIso && t.to === STAGES[6]))
+  );
+  const byParty: Record<string, OrderItem[]> = {};
+  for (const o of activeOrDispatchedToday) {
+    (byParty[o.party] = byParty[o.party] || []).push(o);
+  }
+
+  const whenLabel =
+    dateIso === isoDate(todayMidnightMs()) ? 'today' : `on ${formatShortDate(dateIso)}`;
+
+  const lines: string[] = [`*Dolgy Factory Daily Report — ${formatShortDate(dateIso)}*`];
+  for (const party of Object.keys(byParty).sort()) {
+    const list = byParty[party].sort(
+      (a, b) => PRIORITY_RANK[computePriority(a)] - PRIORITY_RANK[computePriority(b)] || daysUntilDispatch(a) - daysUntilDispatch(b)
+    );
+    lines.push(`\n*${party}* (${list.length} ${list.length === 1 ? 'item' : 'items'})`);
+    for (const o of list) {
+      let summary = '';
+      if (o.stage === 6) summary = 'Dispatched';
+      else if (o.stage <= 1) summary = o.rep ? 'Repeat: Place packing order' : 'Design pending';
+      else if (o.stage === 2) {
+        const parts: string[] = [];
+        for (const k of Object.keys(o.mat || {}) as MaterialKey[]) {
+          const name = getMaterialDisplayName(o, k);
+          for (const m of o.mat?.[k] || []) {
+            const recOnDate = (m.rc || [])
+              .filter((r) => isoDate(r.t) === dateIso)
+              .reduce((s, r) => s + r.q, 0);
+            if (m.pendingOrder) parts.push(`${name} order pending`);
+            else if (m.inv) parts.push(`${name} from inventory`);
+            else if (getMaterialPendingQty(m) > 0) {
+              parts.push(
+                `${recOnDate ? `${name} received ${whenLabel} (${recOnDate.toLocaleString()}), ` : ''}${name} pending (${getMaterialPendingQty(m).toLocaleString()})`
+              );
+            } else {
+              parts.push(`${name}${recOnDate ? ` received ${whenLabel} (${recOnDate.toLocaleString()})` : ' received'}`);
+            }
+          }
+        }
+        summary = parts.join(' | ') || 'Packing order pending';
+      } else {
+        summary = STAGES[o.stage];
+      }
+      lines.push(`• ${o.product} (${o.qty.toLocaleString()} pcs): ${summary}`);
+    }
+  }
+  return lines.join('\n');
+}
+
+export const PACKING_MATERIAL_GROUPS: {
+  id: 'l+s' | 'o' | 'b' | 'c' | 't' | 'j';
+  label: string;
+  shortLabel: string;
+  keys: MaterialKey[];
+}[] = [
+  { id: 'l+s', label: 'Label (incl. Sleeve)', shortLabel: 'Label', keys: ['l', 's'] },
+  { id: 'o', label: 'Outer', shortLabel: 'Outer', keys: ['o'] },
+  { id: 'b', label: 'Bottle', shortLabel: 'Bottle', keys: ['b'] },
+  { id: 'c', label: 'Cap', shortLabel: 'Cap', keys: ['c'] },
+  { id: 't', label: 'Tube', shortLabel: 'Tube', keys: ['t'] },
+  { id: 'j', label: 'Jar', shortLabel: 'Jar', keys: ['j'] },
+];
+
+export function getMaterialSortRank(k: MaterialKey): number {
+  const idx = PACKING_MATERIAL_GROUPS.findIndex((g) => g.keys.includes(k));
+  return idx === -1 ? 99 : idx;
+}
+
+export function getItemMaterialSortRank(o: OrderItem): number {
+  const pendingIdx = PACKING_MATERIAL_GROUPS.findIndex((g) =>
+    g.keys.some((k) => isMaterialKeyPending(o, k))
+  );
+  if (pendingIdx !== -1) return pendingIdx;
+  const anyIdx = PACKING_MATERIAL_GROUPS.findIndex((g) =>
+    g.keys.some((k) => (o.mat?.[k]?.length || 0) > 0)
+  );
+  return anyIdx === -1 ? 99 : anyIdx;
+}
+
+export { MATERIAL_TYPES };
