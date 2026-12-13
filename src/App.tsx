@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { FactoryProvider, useFactory } from './context/FactoryContext';
 import { DrilldownState, NavPage, OrderItem } from './types/factory';
 import { getTodayActionItems } from './lib/factoryLogic';
@@ -26,11 +26,100 @@ import { BackupView } from './pages/BackupView';
 
 function FactoryWorkspace() {
   const { orders, can, canViewValues } = useFactory();
-  const [activePage, setActivePage] = useState<NavPage>('dashboard');
+  const [pageHistory, setPageHistory] = useState<NavPage[]>(['dashboard']);
   const [selectedOrderItem, setSelectedOrderItem] = useState<OrderItem | null>(null);
   const [drilldown, setDrilldown] = useState<DrilldownState | null>(null);
-  const [newOrderOpen, setNewOrderOpen] = useState(false);
+  const [orderModalMode, setOrderModalMode] = useState<'new' | 'repeat' | null>(null);
   const [materialModalItem, setMaterialModalItem] = useState<OrderItem | null>(null);
+
+  const activePage = pageHistory[pageHistory.length - 1] || 'dashboard';
+  const previousPage: NavPage | null =
+    pageHistory.length > 1
+      ? pageHistory[pageHistory.length - 2]
+      : activePage !== 'dashboard'
+        ? 'dashboard'
+        : null;
+  const canGoBack = pageHistory.length > 1 || activePage !== 'dashboard';
+
+  const navigateTo = useCallback((nextPage: NavPage) => {
+    setPageHistory((prev) => {
+      const current = prev[prev.length - 1] || 'dashboard';
+      if (current === nextPage) return prev;
+      try {
+        window.history.pushState({ page: nextPage }, '');
+      } catch {
+        // Ignore history restrictions in embedded frames
+      }
+      return [...prev.slice(-29), nextPage];
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const goBack = useCallback(() => {
+    setPageHistory((prev) => {
+      if (prev.length > 1) return prev.slice(0, -1);
+      return ['dashboard'];
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const overlaysRef = useRef({
+    material: false,
+    drawer: false,
+    drilldown: false,
+    orderModal: false,
+  });
+  overlaysRef.current = {
+    material: Boolean(materialModalItem),
+    drawer: Boolean(selectedOrderItem),
+    drilldown: Boolean(drilldown),
+    orderModal: orderModalMode !== null,
+  };
+
+  useEffect(() => {
+    const onPopState = () => {
+      const ov = overlaysRef.current;
+      if (ov.material) {
+        setMaterialModalItem(null);
+        try {
+          window.history.pushState({ overlay: 'kept' }, '');
+        } catch {
+          // Ignore
+        }
+        return;
+      }
+      if (ov.orderModal) {
+        setOrderModalMode(null);
+        try {
+          window.history.pushState({ overlay: 'kept' }, '');
+        } catch {
+          // Ignore
+        }
+        return;
+      }
+      if (ov.drawer) {
+        setSelectedOrderItem(null);
+        try {
+          window.history.pushState({ overlay: 'kept' }, '');
+        } catch {
+          // Ignore
+        }
+        return;
+      }
+      if (ov.drilldown) {
+        setDrilldown(null);
+        try {
+          window.history.pushState({ overlay: 'kept' }, '');
+        } catch {
+          // Ignore
+        }
+        return;
+      }
+      setPageHistory((prev) => (prev.length > 1 ? prev.slice(0, -1) : ['dashboard']));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   const handleOpenFullOrder = (ord: string) => {
     const items = orders.filter((x) => x.ord === ord && !x.cancel);
@@ -54,8 +143,9 @@ function FactoryWorkspace() {
       case 'dashboard':
         return (
           <DashboardView
-            onNavigate={setActivePage}
-            onOpenNewOrder={() => setNewOrderOpen(true)}
+            onNavigate={navigateTo}
+            onOpenNewOrder={() => setOrderModalMode('new')}
+            onOpenRepeatOrder={() => setOrderModalMode('repeat')}
             onSelectOrderItem={setSelectedOrderItem}
             onOpenDrilldown={setDrilldown}
           />
@@ -86,8 +176,9 @@ function FactoryWorkspace() {
           <VendorBillView />
         ) : (
           <DashboardView
-            onNavigate={setActivePage}
-            onOpenNewOrder={() => setNewOrderOpen(true)}
+            onNavigate={navigateTo}
+            onOpenNewOrder={() => setOrderModalMode('new')}
+            onOpenRepeatOrder={() => setOrderModalMode('repeat')}
             onSelectOrderItem={setSelectedOrderItem}
             onOpenDrilldown={setDrilldown}
           />
@@ -97,8 +188,9 @@ function FactoryWorkspace() {
           <VendorHistoryView />
         ) : (
           <DashboardView
-            onNavigate={setActivePage}
-            onOpenNewOrder={() => setNewOrderOpen(true)}
+            onNavigate={navigateTo}
+            onOpenNewOrder={() => setOrderModalMode('new')}
+            onOpenRepeatOrder={() => setOrderModalMode('repeat')}
             onSelectOrderItem={setSelectedOrderItem}
             onOpenDrilldown={setDrilldown}
           />
@@ -110,7 +202,7 @@ function FactoryWorkspace() {
       case 'sales':
         return <SalesView onOpenDrilldown={setDrilldown} />;
       case 'masters':
-        return <MastersView onOpenDrilldown={setDrilldown} onNavigate={setActivePage} />;
+        return <MastersView onOpenDrilldown={setDrilldown} onNavigate={navigateTo} />;
       case 'team':
         return <TeamAccessView />;
       case 'backup':
@@ -121,22 +213,30 @@ function FactoryWorkspace() {
   return (
     <AppShell
       activePage={activePage}
-      onNavigate={setActivePage}
-      onOpenNewOrder={() => setNewOrderOpen(true)}
+      canGoBack={canGoBack}
+      previousPage={previousPage}
+      onGoBack={goBack}
+      onNavigate={navigateTo}
+      onOpenNewOrder={() => setOrderModalMode('new')}
+      onOpenRepeatOrder={() => setOrderModalMode('repeat')}
       onOpenOrderItem={setSelectedOrderItem}
       onOpenTodayQueue={handleOpenTodayQueue}
     >
       {renderPage()}
 
       <NewOrderModal
-        open={newOrderOpen}
-        onClose={() => setNewOrderOpen(false)}
-        onOrderCreated={(ordId) => {
-          setNewOrderOpen(false);
-          setActivePage('dashboard');
-          const created = orders.filter((x) => x.ord === ordId);
-          if (created.length === 1) {
-            setSelectedOrderItem(created[0]);
+        open={orderModalMode !== null}
+        initialMode={orderModalMode || 'new'}
+        onClose={() => setOrderModalMode(null)}
+        onOrderCreated={(_ordId, createdItems, isRepeatMode) => {
+          setOrderModalMode(null);
+          navigateTo('dashboard');
+          if (createdItems.length === 1) {
+            setSelectedOrderItem(createdItems[0]);
+          }
+          if (isRepeatMode && createdItems.length > 0) {
+            setSelectedOrderItem(createdItems[0]);
+            setMaterialModalItem(createdItems[0]);
           }
         }}
       />

@@ -75,6 +75,9 @@ export interface NewOrderItemInput {
   pack: string;
   dispatchDate: string;
   refPhoto?: string;
+  reusedDesignPhoto?: string;
+  reusedRefPhoto?: string;
+  materialKeys?: MaterialKey[];
 }
 
 export interface MaterialChoiceInput {
@@ -134,7 +137,12 @@ interface FactoryContextValue {
   fetchOrderMedia: (itemId: string) => Promise<OrderMedia | null>;
   mediaCache: Record<string, OrderMedia>;
 
-  createOrder: (partyName: string, masterDispatchDate: string, items: NewOrderItemInput[]) => Promise<string>;
+  createOrder: (
+    partyName: string,
+    masterDispatchDate: string,
+    items: NewOrderItemInput[],
+    options?: { isRepeatMode?: boolean }
+  ) => Promise<{ ordId: string; items: OrderItem[] }>;
   quickAddParty: (name: string, mobile: string, city: string) => Promise<void>;
   advanceOrderStage: (itemId: string, remark?: string) => Promise<void>;
   moveToAwaitingMaterials: (
@@ -683,8 +691,14 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
   );
 
   const createOrder = useCallback(
-    async (partyName: string, masterDispatchDate: string, items: NewOrderItemInput[]): Promise<string> => {
+    async (
+      partyName: string,
+      masterDispatchDate: string,
+      items: NewOrderItemInput[],
+      options?: { isRepeatMode?: boolean }
+    ): Promise<{ ordId: string; items: OrderItem[] }> => {
       if (!can('order')) throw new Error('You do not have permission to create orders.');
+      const isRepeatMode = Boolean(options?.isRepeatMode);
       const pr = parties.find((p) => p.name.toLowerCase() === partyName.trim().toLowerCase() && p.active);
       if (!pr) throw new Error('Please choose an active saved party or add a new one.');
       if (!items.length) throw new Error('Add at least one item.');
@@ -693,7 +707,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         if (!it.productName.trim() || !(it.qty > 0) || !(it.rate > 0) || !it.dispatchDate) {
           throw new Error('Every item needs a name, quantity, rate, and dispatch date.');
         }
-        if (!it.refPhoto) {
+        if (!isRepeatMode && !it.refPhoto) {
           throw new Error(`Sample photo is required for "${it.productName}".`);
         }
         const duplicateInDb = orders.some(
@@ -726,8 +740,29 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       const ord = `ORD-${String(maxNum + 1).padStart(3, '0')}`;
       const prevPairs = new Set(orders.map((o) => `${o.party}||${o.product}`.toLowerCase()));
       const now = Date.now();
+      const todayIso = isoDate(todayMidnightMs());
       const batch = writeBatch(db);
       let repeatCount = 0;
+      const createdItems: OrderItem[] = [];
+
+      const labelToKey: Record<string, MaterialKey> = {
+        label: 'l',
+        outer: 'o',
+        sleeve: 's',
+        tube: 't',
+        bottle: 'b',
+        cap: 'c',
+        jar: 'j',
+      };
+      const keyToLabel: Record<MaterialKey, string> = {
+        l: 'Label',
+        o: 'Outer',
+        s: 'Sleeve',
+        t: 'Tube',
+        b: 'Bottle',
+        c: 'Cap',
+        j: 'Jar',
+      };
 
       for (let i = 0; i < items.length; i++) {
         const it = items[i];
@@ -766,77 +801,180 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         }
 
         const itemId = `${ord}-${i + 1}`;
-        const isRepeat = prevPairs.has(`${pr.name}||${prodPayload.name}`.toLowerCase());
+        const isRepeat = isRepeatMode || prevPairs.has(`${pr.name}||${prodPayload.name}`.toLowerCase());
         if (isRepeat) repeatCount++;
 
-        const timeline = [
-          {
-            t: now,
-            act: STAGE_EVENTS[0],
-            by: actorName,
-            from: '—',
-            to: STAGES[0],
-            note: '',
-          },
-          {
-            t: now + 1,
-            act: isRepeat
-              ? 'Repeat item: design already done. Place packing material order only'
-              : STAGE_EVENTS[1],
-            by: actorName,
-            from: STAGES[0],
-            to: STAGES[1],
-            note: isRepeat ? 'No new design needed' : 'Moved to designing automatically',
-          },
-        ];
+        if (isRepeatMode) {
+          const prevOrderForProd = orders.find(
+            (o) => o.product.toLowerCase() === prodPayload.name.toLowerCase() && o.mat && Object.keys(o.mat).length > 0
+          );
+          let seedKeys: MaterialKey[] = it.materialKeys && it.materialKeys.length ? it.materialKeys : [];
+          if (!seedKeys.length && prevOrderForProd?.mat) {
+            seedKeys = Object.keys(prevOrderForProd.mat) as MaterialKey[];
+          }
+          if (!seedKeys.length && existingProd?.pk) {
+            seedKeys = existingProd.pk
+              .toLowerCase()
+              .split(',')
+              .map((s) => labelToKey[s.trim()])
+              .filter((k): k is MaterialKey => Boolean(k));
+          }
+          if (!seedKeys.length) {
+            seedKeys = ['l', 'o'];
+          }
 
-        const orderDoc: OrderItem = {
-          id: itemId,
-          ord,
-          party: pr.name,
-          brand: prodPayload.brand || '',
-          product: prodPayload.name,
-          sec: it.sec,
-          pack: it.pack.trim(),
-          qty: it.qty,
-          mrp: it.mrp || 0,
-          rate: it.rate,
-          d: it.dispatchDate || masterDispatchDate,
-          stage: 1,
-          l: false,
-          o: false,
-          pr: '',
-          cancel: false,
-          rep: isRepeat,
-          hasRef: true,
-          hasPhoto: false,
-          tl: timeline,
-          createdBy: actorUid,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        };
+          const seededMat: Partial<Record<MaterialKey, MaterialOrder[]>> = {};
+          for (const mk of seedKeys) {
+            seededMat[mk] = [
+              {
+                vid: '',
+                vendor: 'To be ordered later',
+                pendingOrder: true,
+                type: keyToLabel[mk],
+                req: it.qty,
+                qty: 0,
+                od: todayIso,
+                ed: todayIso,
+                rem: 'Repeat order — check inventory or order from vendor',
+                rc: [],
+              },
+            ];
+          }
 
-        batch.set(doc(db, 'orderItems', itemId), stripUndefined(orderDoc));
+          const hasDesignImg = Boolean(it.reusedDesignPhoto);
+          const hasRefImg = Boolean(it.refPhoto || it.reusedRefPhoto);
+          const timeline = [
+            {
+              t: now,
+              act: 'Repeat order received',
+              by: actorName,
+              from: '—',
+              to: STAGES[2],
+              note: `Design skipped — moved directly to Awaiting Materials (${seedKeys.map((k) => keyToLabel[k]).join(', ')})`,
+            },
+          ];
 
-        const mediaDoc: OrderMedia = {
-          itemId,
-          refPhoto: it.refPhoto,
-          updatedBy: actorUid,
-          updatedAt: serverTimestamp(),
-        };
-        batch.set(doc(db, 'orderMedia', itemId), stripUndefined(mediaDoc));
-        setMediaCache((prev) => ({ ...prev, [itemId]: mediaDoc }));
+          const orderDoc: OrderItem = {
+            id: itemId,
+            ord,
+            party: pr.name,
+            brand: prodPayload.brand || '',
+            product: prodPayload.name,
+            sec: it.sec,
+            pack: it.pack.trim(),
+            qty: it.qty,
+            mrp: it.mrp || 0,
+            rate: it.rate,
+            d: it.dispatchDate || masterDispatchDate,
+            stage: 2,
+            l: false,
+            o: false,
+            ...(seededMat.s ? { s: false } : {}),
+            ...(seededMat.t ? { t: false } : {}),
+            ...(seededMat.b ? { b: false } : {}),
+            ...(seededMat.c ? { c: false } : {}),
+            ...(seededMat.j ? { j: false } : {}),
+            pr: '',
+            cancel: false,
+            rep: true,
+            hasRef: hasRefImg,
+            hasPhoto: hasDesignImg,
+            mat: seededMat,
+            tl: timeline,
+            createdBy: actorUid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          };
+
+          batch.set(doc(db, 'orderItems', itemId), stripUndefined(orderDoc));
+          createdItems.push(orderDoc);
+
+          const refPhotoVal = it.refPhoto || it.reusedRefPhoto || '';
+          const designPhotoVal = it.reusedDesignPhoto || '';
+          if (refPhotoVal || designPhotoVal) {
+            const mediaDoc: OrderMedia = {
+              itemId,
+              ...(refPhotoVal ? { refPhoto: refPhotoVal } : {}),
+              ...(designPhotoVal ? { designPhoto: designPhotoVal } : {}),
+              updatedBy: actorUid,
+              updatedAt: serverTimestamp(),
+            };
+            batch.set(doc(db, 'orderMedia', itemId), stripUndefined(mediaDoc));
+            setMediaCache((prev) => ({ ...prev, [itemId]: mediaDoc }));
+          }
+        } else {
+          const timeline = [
+            {
+              t: now,
+              act: STAGE_EVENTS[0],
+              by: actorName,
+              from: '—',
+              to: STAGES[0],
+              note: '',
+            },
+            {
+              t: now + 1,
+              act: isRepeat
+                ? 'Repeat item: design already done. Place packing material order only'
+                : STAGE_EVENTS[1],
+              by: actorName,
+              from: STAGES[0],
+              to: STAGES[1],
+              note: isRepeat ? 'No new design needed' : 'Moved to designing automatically',
+            },
+          ];
+
+          const orderDoc: OrderItem = {
+            id: itemId,
+            ord,
+            party: pr.name,
+            brand: prodPayload.brand || '',
+            product: prodPayload.name,
+            sec: it.sec,
+            pack: it.pack.trim(),
+            qty: it.qty,
+            mrp: it.mrp || 0,
+            rate: it.rate,
+            d: it.dispatchDate || masterDispatchDate,
+            stage: 1,
+            l: false,
+            o: false,
+            pr: '',
+            cancel: false,
+            rep: isRepeat,
+            hasRef: true,
+            hasPhoto: false,
+            tl: timeline,
+            createdBy: actorUid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          };
+
+          batch.set(doc(db, 'orderItems', itemId), stripUndefined(orderDoc));
+          createdItems.push(orderDoc);
+
+          const mediaDoc: OrderMedia = {
+            itemId,
+            refPhoto: it.refPhoto,
+            updatedBy: actorUid,
+            updatedAt: serverTimestamp(),
+          };
+          batch.set(doc(db, 'orderMedia', itemId), stripUndefined(mediaDoc));
+          setMediaCache((prev) => ({ ...prev, [itemId]: mediaDoc }));
+        }
       }
 
       try {
         await batch.commit();
         showToast(
-          repeatCount
-            ? `Order ${ord} saved (${repeatCount} repeat item — packing order only)`
-            : `Order ${ord} created with ${items.length} item(s)`,
+          isRepeatMode
+            ? `Repeat order ${ord} moved directly to Awaiting Materials`
+            : repeatCount
+              ? `Order ${ord} saved (${repeatCount} repeat item — packing order only)`
+              : `Order ${ord} created with ${items.length} item(s)`,
           'success'
         );
-        return ord;
+        return { ordId: ord, items: createdItems };
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, `orderItems/${ord}`);
       }
@@ -897,9 +1035,11 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       designPhoto: string,
       delayReason?: string
     ) => {
-      if (!can('design') && !can('material')) throw new Error('You do not have permission for packing material orders.');
       const o = orders.find((x) => x.id === itemId);
       if (!o) throw new Error('Order item not found.');
+      if (!can('design') && !can('material') && !(can('order') && Boolean(o.rep))) {
+        throw new Error('You do not have permission for packing material orders.');
+      }
       if (!choices.length) throw new Error('Select at least one packing material.');
 
       const hasPlacedOrInv = choices.some((c) => c.mode === 'order' || c.mode === 'inv');
@@ -907,12 +1047,12 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         throw new Error('Place or mark inventory for at least one packing material now (others can be set to Order Later).');
       }
       const hasLater = choices.some((c) => c.mode === 'later');
-      if (!designPhoto && !hasLater && !o.hasPhoto) {
+      if (!designPhoto && !hasLater && !o.hasPhoto && !o.rep) {
         throw new Error('Upload the final design photo first (or set pending items to Order Later if ordering Label early).');
       }
 
       const lateDays = getDesignDelayDays(o);
-      if (lateDays > 0 && !(delayReason || '').trim() && !hasLater) {
+      if (lateDays > 0 && !(delayReason || '').trim() && !hasLater && !o.rep) {
         throw new Error(`Design is ${lateDays} day(s) late. Please enter the delay reason.`);
       }
 
@@ -1069,6 +1209,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       }
 
       const batch = writeBatch(db);
+      const canSetDesignMeta = can('design') || can('admin');
       const itemUpdate: Record<string, unknown> = {
         stage: finalStage,
         mat: matMap,
@@ -1079,12 +1220,16 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         b: bReady,
         c: cReady,
         j: jReady,
-        hasRef: designPhoto ? false : Boolean(o.hasRef),
-        hasPhoto: designPhoto ? true : Boolean(o.hasPhoto),
+        ...(canSetDesignMeta
+          ? {
+              hasRef: designPhoto ? false : Boolean(o.hasRef),
+              hasPhoto: designPhoto ? true : Boolean(o.hasPhoto),
+            }
+          : {}),
         tl: extraEvents.slice(-80),
         updatedAt: serverTimestamp(),
       };
-      if (lateDays > 0 && delayReason?.trim()) {
+      if (canSetDesignMeta && lateDays > 0 && delayReason?.trim()) {
         itemUpdate.delayWhy = delayReason.trim();
         itemUpdate.dDelay = lateDays;
         itemUpdate.delayLogged = true;
@@ -1138,7 +1283,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     async (itemId: string, ch: MaterialChoiceInput) => {
       const o = orders.find((x) => x.id === itemId);
       if (!o) throw new Error('Order item not found.');
-      if (!can('material') && !(can('design') && o.stage <= 2)) {
+      if (!can('material') && !(can('design') && o.stage <= 2) && !(can('order') && Boolean(o.rep) && o.stage <= 2)) {
         throw new Error('You do not have permission to add packing materials.');
       }
       if ((o.mat?.[ch.key] || []).some((m) => m.locked)) {
@@ -1219,7 +1364,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     async (itemId: string, key: MaterialKey, index: number, ch: MaterialChoiceInput) => {
       const o = orders.find((x) => x.id === itemId);
       if (!o || !o.mat?.[key]?.[index]) throw new Error('Pending material entry not found.');
-      if (!can('material') && !(can('design') && o.stage <= 2)) {
+      if (!can('material') && !(can('design') && o.stage <= 2) && !(can('order') && Boolean(o.rep) && o.stage <= 2)) {
         throw new Error('You do not have permission to place material orders.');
       }
       const todayIso = isoDate(todayMidnightMs());

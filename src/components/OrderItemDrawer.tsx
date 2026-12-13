@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   ArrowRight,
   Check,
   ChevronDown,
@@ -160,7 +161,10 @@ export function OrderItemDrawer({
   const activeSiblingsCount = orderSiblings.filter(isActiveItem).length;
 
   const canAdvanceCurrent = can(liveItem.stage <= 1 ? 'design' : 'production');
-  const canManageMats = can('material') || (can('design') && liveItem.stage <= 2);
+  const canManageMats =
+    can('material') ||
+    (can('design') && liveItem.stage <= 2) ||
+    (can('order') && Boolean(liveItem.rep) && liveItem.stage <= 2);
   const advanceButtonLabel = [
     'Start Designing',
     'Design Done: Order Packing Material',
@@ -277,17 +281,28 @@ export function OrderItemDrawer({
       <div className="flex-1 hidden sm:block" onClick={onClose} />
       <aside className="w-full sm:max-w-xl bg-white dark:bg-slate-900 h-full border-l border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden">
         {/* Top Header */}
-        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-4 shrink-0">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white truncate">
-                {liveItem.product}
-              </h2>
-              <PriorityLabel priority={priority} />
+        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3 shrink-0">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={onClose}
+              className="mt-0.5 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+              aria-label="Back"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back</span>
+            </button>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h2 className="text-lg font-bold text-slate-900 dark:text-white truncate">
+                  {liveItem.product}
+                </h2>
+                <PriorityLabel priority={priority} />
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                {liveItem.party} · {liveItem.id} · Ordered {getOrderDateLabel(liveItem)}
+              </p>
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              {liveItem.party} · {liveItem.id} · Ordered {getOrderDateLabel(liveItem)}
-            </p>
           </div>
           <button
             type="button"
@@ -511,15 +526,29 @@ export function OrderItemDrawer({
           {/* Packing Material Orders */}
           {matKeys.length > 0 && (
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                   Packing Materials
                 </h3>
-                {liveItem.stage >= 2 && liveItem.stage <= 4 && (
-                  <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
-                    Can make now: {canProduceQty(liveItem).toLocaleString()} / {liveItem.qty.toLocaleString()}
-                  </span>
-                )}
+                <div className="flex items-center gap-3">
+                  {active &&
+                    liveItem.stage === 2 &&
+                    canManageMats &&
+                    matKeys.some((k) => (liveItem.mat?.[k] || []).some((m) => m.pendingOrder)) && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenMaterialModal(liveItem)}
+                        className="text-xs font-semibold text-sky-700 dark:text-sky-400 hover:underline"
+                      >
+                        Check Inventory / Order All
+                      </button>
+                    )}
+                  {liveItem.stage >= 2 && liveItem.stage <= 4 && (
+                    <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
+                      Can make now: {canProduceQty(liveItem).toLocaleString()} / {liveItem.qty.toLocaleString()}
+                    </span>
+                  )}
+                </div>
               </div>
 
               <div className="space-y-3">

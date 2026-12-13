@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
-import { ImagePlus, Plus, Trash2, UserPlus, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Check, ChevronDown, ImagePlus, Plus, RotateCcw, Search, Trash2, UserPlus, X } from 'lucide-react';
 import { NewOrderItemInput, useFactory } from '../context/FactoryContext';
+import { MaterialKey, OrderItem } from '../types/factory';
 import { DAY_MS, compressImageFile, formatINR, isoDate, todayMidnightMs, toTitleCase } from '../lib/factoryLogic';
 
 interface DraftItem {
@@ -13,16 +14,59 @@ interface DraftItem {
   pack: string;
   dispatchDate: string;
   refPhoto: string;
+  reusedDesignPhoto?: string;
+  reusedRefPhoto?: string;
+  materialKeys?: MaterialKey[];
+}
+
+interface RepeatProductEntry {
+  key: string;
+  name: string;
+  sec: string;
+  party: string;
+  qty: number;
+  rate: number;
+  mrp: number;
+  pack: string;
+  photoOrderId: string;
+  materialKeys: MaterialKey[];
+  lastOrderedAt: number;
+}
+
+const LABEL_TO_KEY: Record<string, MaterialKey> = {
+  label: 'l',
+  outer: 'o',
+  sleeve: 's',
+  tube: 't',
+  bottle: 'b',
+  cap: 'c',
+  jar: 'j',
+};
+
+function makeEmptyItem(key: number, defaultSec: string, dispatchDate: string): DraftItem {
+  return {
+    key,
+    productName: '',
+    sec: defaultSec,
+    qty: '',
+    rate: '',
+    mrp: '',
+    pack: '',
+    dispatchDate,
+    refPhoto: '',
+  };
 }
 
 export function NewOrderModal({
   open,
+  initialMode = 'new',
   onClose,
   onOrderCreated,
 }: {
   open: boolean;
+  initialMode?: 'new' | 'repeat';
   onClose: () => void;
-  onOrderCreated: (ordId: string) => void;
+  onOrderCreated: (ordId: string, createdItems: OrderItem[], isRepeatMode: boolean) => void;
 }) {
   const {
     parties,
@@ -32,10 +76,14 @@ export function NewOrderModal({
     canViewValues,
     createOrder,
     quickAddParty,
+    fetchOrderMedia,
     showToast,
   } = useFactory();
 
   const defaultDispatch = useMemo(() => isoDate(todayMidnightMs() + 45 * DAY_MS), []);
+  const defaultSec = activeSectionNames[0] || 'Syrup';
+
+  const [mode, setMode] = useState<'new' | 'repeat'>(initialMode);
   const [partyInput, setPartyInput] = useState('');
   const [masterDate, setMasterDate] = useState(defaultDispatch);
   const [showQuickParty, setShowQuickParty] = useState(false);
@@ -44,26 +92,141 @@ export function NewOrderModal({
   const [qpCity, setQpCity] = useState('');
   const [qpSaving, setQpSaving] = useState(false);
 
+  const [repeatSearch, setRepeatSearch] = useState('');
+  const [repeatDropdownOpen, setRepeatDropdownOpen] = useState(false);
+  const [activeRowSearchKey, setActiveRowSearchKey] = useState<number | null>(null);
+  const [autoFillSource, setAutoFillSource] = useState('');
+  const repeatBoxRef = useRef<HTMLDivElement>(null);
+
   const [counter, setCounter] = useState(1);
   const [items, setItems] = useState<DraftItem[]>([
-    {
-      key: 1,
-      productName: '',
-      sec: activeSectionNames[0] || 'Syrup',
-      qty: '',
-      rate: '',
-      mrp: '',
-      pack: '',
-      dispatchDate: defaultDispatch,
-      refPhoto: '',
-    },
+    makeEmptyItem(1, defaultSec, defaultDispatch),
   ]);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    if (!open) return;
+    setMode(initialMode);
+    setPartyInput('');
+    setMasterDate(defaultDispatch);
+    setShowQuickParty(false);
+    setQpName('');
+    setQpMobile('');
+    setQpCity('');
+    setRepeatSearch('');
+    setRepeatDropdownOpen(false);
+    setActiveRowSearchKey(null);
+    setAutoFillSource('');
+    setCounter(1);
+    setItems([makeEmptyItem(1, defaultSec, defaultDispatch)]);
+    setError('');
+  }, [open, initialMode, defaultDispatch, defaultSec]);
+
+  useEffect(() => {
+    const onDocMouseDown = (e: MouseEvent) => {
+      if (repeatBoxRef.current && !repeatBoxRef.current.contains(e.target as Node)) {
+        setRepeatDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocMouseDown);
+    return () => document.removeEventListener('mousedown', onDocMouseDown);
+  }, []);
+
   const activeParties = useMemo(() => parties.filter((p) => p.active), [parties]);
   const activeProducts = useMemo(() => products.filter((p) => p.active), [products]);
+
+  const repeatCatalog = useMemo<RepeatProductEntry[]>(() => {
+    const map = new Map<string, RepeatProductEntry>();
+
+    // Seed from active Product Master first
+    for (const p of activeProducts) {
+      const k = p.name.trim().toLowerCase();
+      if (!k) continue;
+      const pkKeys = (p.pk || '')
+        .toLowerCase()
+        .split(',')
+        .map((s) => LABEL_TO_KEY[s.trim()])
+        .filter((mk): mk is MaterialKey => Boolean(mk));
+      map.set(k, {
+        key: k,
+        name: p.name.trim(),
+        sec: p.sec || defaultSec,
+        party: '',
+        qty: 0,
+        rate: p.rate || 0,
+        mrp: p.mrp || 0,
+        pack: [p.pack, p.cont].filter(Boolean).join(' ').trim(),
+        photoOrderId: '',
+        materialKeys: pkKeys,
+        lastOrderedAt: 0,
+      });
+    }
+
+    // Enrich with latest historical order data (non-cancelled preferred, sorted newest first)
+    const sortedOrders = [...orders].sort((a, b) => {
+      if (a.cancel !== b.cancel) return a.cancel ? 1 : -1;
+      return (b.tl?.[0]?.t || 0) - (a.tl?.[0]?.t || 0);
+    });
+
+    for (const o of sortedOrders) {
+      const k = o.product.trim().toLowerCase();
+      if (!k) continue;
+      const ordTime = o.tl?.[0]?.t || 0;
+      const existing = map.get(k);
+      const ordMatKeys = o.mat ? (Object.keys(o.mat) as MaterialKey[]) : [];
+      const hasAnyPhoto = Boolean(o.hasPhoto || o.hasRef);
+
+      if (!existing) {
+        map.set(k, {
+          key: k,
+          name: o.product.trim(),
+          sec: o.sec || defaultSec,
+          party: o.party || '',
+          qty: o.qty || 0,
+          rate: o.rate || 0,
+          mrp: o.mrp || 0,
+          pack: o.pack || '',
+          photoOrderId: hasAnyPhoto ? o.id : '',
+          materialKeys: ordMatKeys,
+          lastOrderedAt: ordTime,
+        });
+      } else {
+        if (!existing.party && o.party) existing.party = o.party;
+        if (!existing.qty && o.qty) existing.qty = o.qty;
+        if (o.rate && (!existing.lastOrderedAt || ordTime >= existing.lastOrderedAt)) {
+          existing.rate = o.rate;
+        }
+        if (o.mrp && (!existing.lastOrderedAt || ordTime >= existing.lastOrderedAt)) {
+          existing.mrp = o.mrp;
+        }
+        if (o.pack && !existing.pack) existing.pack = o.pack;
+        if (o.sec && (!existing.lastOrderedAt || ordTime >= existing.lastOrderedAt)) {
+          existing.sec = o.sec;
+        }
+        if (!existing.photoOrderId && hasAnyPhoto) {
+          existing.photoOrderId = o.id;
+        }
+        if (!existing.materialKeys.length && ordMatKeys.length) {
+          existing.materialKeys = ordMatKeys;
+        }
+        if (ordTime > existing.lastOrderedAt) {
+          existing.lastOrderedAt = ordTime;
+        }
+      }
+    }
+
+    return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }, [activeProducts, defaultSec, orders]);
+
+  const filteredRepeatCatalog = useMemo(() => {
+    const q = repeatSearch.trim().toLowerCase();
+    if (!q) return repeatCatalog;
+    return repeatCatalog.filter((entry) =>
+      `${entry.name} ${entry.party} ${entry.sec} ${entry.pack}`.toLowerCase().includes(q)
+    );
+  }, [repeatCatalog, repeatSearch]);
 
   const prevPartyProducts = useMemo(() => {
     const set = new Set<string>();
@@ -75,6 +238,74 @@ export function NewOrderModal({
 
   if (!open) return null;
 
+  const handleSelectRepeatProduct = (
+    entry: RepeatProductEntry,
+    targetRowKey?: number,
+    autoFillParty = true
+  ) => {
+    const rowKey = targetRowKey ?? items[0]?.key;
+    if (!rowKey) return;
+
+    if (autoFillParty && entry.party) {
+      const matchedActiveParty = activeParties.find(
+        (p) => p.name.toLowerCase() === entry.party.toLowerCase()
+      );
+      setPartyInput(matchedActiveParty ? matchedActiveParty.name : entry.party);
+    }
+
+    const nextSec = activeSectionNames.includes(entry.sec) ? entry.sec : defaultSec;
+
+    setItems((prev) =>
+      prev.map((it) => {
+        if (it.key !== rowKey) return it;
+        return {
+          ...it,
+          productName: entry.name,
+          sec: nextSec,
+          qty: entry.qty > 0 ? String(entry.qty) : it.qty,
+          rate: entry.rate > 0 ? String(entry.rate) : it.rate,
+          mrp: entry.mrp > 0 ? String(entry.mrp) : it.mrp,
+          pack: entry.pack || it.pack,
+          materialKeys: entry.materialKeys.length ? entry.materialKeys : undefined,
+        };
+      })
+    );
+
+    if (targetRowKey == null) {
+      setRepeatSearch(entry.name);
+      setRepeatDropdownOpen(false);
+    } else {
+      setActiveRowSearchKey(null);
+    }
+
+    setAutoFillSource(
+      entry.party
+        ? `${entry.name} (${entry.party}${entry.qty > 0 ? ` · Last qty ${entry.qty.toLocaleString()}` : ''})`
+        : entry.name
+    );
+
+    if (entry.photoOrderId) {
+      fetchOrderMedia(entry.photoOrderId)
+        .then((media) => {
+          if (!media) return;
+          setItems((prev) =>
+            prev.map((it) =>
+              it.key === rowKey
+                ? {
+                    ...it,
+                    reusedDesignPhoto: media.designPhoto || it.reusedDesignPhoto,
+                    reusedRefPhoto: media.refPhoto || it.reusedRefPhoto,
+                  }
+                : it
+            )
+          );
+        })
+        .catch(() => {
+          // Non-fatal if historical media fails to preload
+        });
+    }
+  };
+
   const handleMasterDateChange = (nextDate: string) => {
     setMasterDate(nextDate);
     setItems((prev) => prev.map((it) => ({ ...it, dispatchDate: nextDate })));
@@ -83,20 +314,7 @@ export function NewOrderModal({
   const addItemRow = () => {
     const nextKey = counter + 1;
     setCounter(nextKey);
-    setItems((prev) => [
-      ...prev,
-      {
-        key: nextKey,
-        productName: '',
-        sec: activeSectionNames[0] || 'Syrup',
-        qty: '',
-        rate: '',
-        mrp: '',
-        pack: '',
-        dispatchDate: masterDate,
-        refPhoto: '',
-      },
-    ]);
+    setItems((prev) => [...prev, makeEmptyItem(nextKey, defaultSec, masterDate)]);
   };
 
   const removeItemRow = (key: number) => {
@@ -172,6 +390,7 @@ export function NewOrderModal({
     setError('');
     setSubmitting(true);
     try {
+      const isRepeatMode = mode === 'repeat';
       const parsed: NewOrderItemInput[] = items.map((it) => ({
         productName: it.productName.trim(),
         sec: it.sec,
@@ -181,10 +400,13 @@ export function NewOrderModal({
         pack: it.pack.trim(),
         dispatchDate: it.dispatchDate || masterDate,
         refPhoto: it.refPhoto,
+        reusedDesignPhoto: isRepeatMode ? it.reusedDesignPhoto : undefined,
+        reusedRefPhoto: isRepeatMode ? it.reusedRefPhoto : undefined,
+        materialKeys: isRepeatMode ? it.materialKeys : undefined,
       }));
-      const ordId = await createOrder(partyInput, masterDate, parsed);
+      const res = await createOrder(partyInput, masterDate, parsed, { isRepeatMode });
       onClose();
-      onOrderCreated(ordId);
+      onOrderCreated(res.ordId, res.items, isRepeatMode);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save order.');
     } finally {
@@ -195,26 +417,171 @@ export function NewOrderModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-xs">
       <div className="bg-white dark:bg-slate-900 w-full max-w-3xl h-full sm:h-auto sm:max-h-[92vh] sm:rounded-2xl border border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden">
-        {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
-          <div>
-            <h2 className="text-lg font-bold text-slate-900 dark:text-white">Create New Order</h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Select party, dispatch date, and add one or more products
-            </p>
+        {/* Header + Mode Switch */}
+        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+              aria-label="Back"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back</span>
+            </button>
+            <div>
+              <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                {mode === 'repeat' ? 'Create Repeat Order' : 'Create New Order'}
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {mode === 'repeat'
+                  ? 'Search a product to auto-fill details, edit if needed, and go straight to Awaiting Materials'
+                  : 'Select party, dispatch date, and add one or more products'}
+              </p>
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-            aria-label="Close"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            <div className="inline-flex p-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('new');
+                  setError('');
+                }}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${
+                  mode === 'new'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                New Order
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('repeat');
+                  setError('');
+                  setRepeatDropdownOpen(true);
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${
+                  mode === 'repeat'
+                    ? 'bg-sky-700 text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Repeat Order
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              aria-label="Close"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-6">
+          {/* Repeat Order Quick Product Search */}
+          {mode === 'repeat' && (
+            <div
+              ref={repeatBoxRef}
+              className="p-4 rounded-xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-900 space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-bold text-sky-900 dark:text-sky-200 flex items-center gap-1.5">
+                  <Search className="w-3.5 h-3.5" />
+                  Search Product to Auto-Fill ({repeatCatalog.length} products)
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setRepeatDropdownOpen((v) => !v)}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 dark:text-sky-400 hover:underline"
+                >
+                  {repeatDropdownOpen ? 'Hide list' : 'Show all products'}
+                  <ChevronDown className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={repeatSearch}
+                  onFocus={() => setRepeatDropdownOpen(true)}
+                  onChange={(e) => {
+                    setRepeatSearch(e.target.value);
+                    setRepeatDropdownOpen(true);
+                  }}
+                  placeholder="Type to search product name or party..."
+                  className="w-full pl-9 pr-9 py-2.5 text-sm rounded-lg border border-sky-300 dark:border-sky-800 bg-white dark:bg-slate-950 focus:border-sky-600 focus:outline-none text-slate-900 dark:text-white"
+                />
+                {repeatSearch && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRepeatSearch('');
+                      setRepeatDropdownOpen(true);
+                    }}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                    aria-label="Clear search"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+
+                {repeatDropdownOpen && (
+                  <div className="mt-1.5 max-h-60 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg divide-y divide-slate-100 dark:divide-slate-800">
+                    {filteredRepeatCatalog.length > 0 ? (
+                      filteredRepeatCatalog.map((entry) => (
+                        <button
+                          key={entry.key}
+                          type="button"
+                          onClick={() => handleSelectRepeatProduct(entry, items[0]?.key, true)}
+                          className="w-full px-3.5 py-2.5 text-left hover:bg-sky-50 dark:hover:bg-sky-950/40 flex items-center justify-between gap-3 transition-colors"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                              {entry.name}
+                            </div>
+                            <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                              {entry.party ? `${entry.party} · ` : ''}
+                              {entry.sec}
+                              {entry.qty > 0 ? ` · Last qty: ${entry.qty.toLocaleString()}` : ''}
+                              {entry.pack ? ` · ${entry.pack}` : ''}
+                            </div>
+                          </div>
+                          {canViewValues && entry.rate > 0 && (
+                            <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 tabular-nums shrink-0">
+                              {formatINR(entry.rate, true)}/pc
+                            </span>
+                          )}
+                        </button>
+                      ))
+                    ) : (
+                      <div className="px-4 py-4 text-xs text-center text-slate-500 dark:text-slate-400">
+                        No matching saved product found. You can still type details manually below.
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {autoFillSource && (
+                <div className="flex items-center gap-2 text-xs font-medium text-emerald-800 dark:text-emerald-300">
+                  <Check className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    Loaded <span className="font-semibold">{autoFillSource}</span> — all fields below are editable. Saving skips Designing & goes to Awaiting Materials.
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Step 1: Party & Dispatch */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
@@ -323,13 +690,22 @@ export function NewOrderModal({
 
             <div className="space-y-4 divide-y divide-slate-100 dark:divide-slate-800">
               {items.map((it, idx) => {
-                const isRepeat =
+                const isRepeatDetected =
                   partyInput.trim() &&
                   it.productName.trim() &&
                   prevPartyProducts.has(
                     `${partyInput.trim()}||${it.productName.trim()}`.toLowerCase()
                   );
                 const lineVal = (Number(it.qty) || 0) * (Number(it.rate) || 0);
+                const previewPhoto = it.refPhoto || it.reusedDesignPhoto || it.reusedRefPhoto || '';
+
+                const rowMatchingProducts =
+                  mode === 'repeat' && activeRowSearchKey === it.key
+                    ? repeatCatalog.filter((entry) => {
+                        const q = it.productName.trim().toLowerCase();
+                        return !q || `${entry.name} ${entry.party} ${entry.sec}`.toLowerCase().includes(q);
+                      })
+                    : [];
 
                 return (
                   <div key={it.key} className="pt-4 first:pt-0 space-y-3">
@@ -354,25 +730,81 @@ export function NewOrderModal({
                       )}
                     </div>
 
-                    {isRepeat && (
-                      <div className="px-3 py-2 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 text-xs font-medium text-amber-800 dark:text-amber-300">
-                        Repeat item detected for {partyInput} — artwork design is already completed. Only packing material order will be required.
+                    {mode === 'new' && isRepeatDetected && (
+                      <div className="px-3 py-2 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 text-xs font-medium text-amber-800 dark:text-amber-300 flex flex-wrap items-center justify-between gap-2">
+                        <span>
+                          Repeat item detected for {partyInput} — artwork design is already completed.
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setMode('repeat')}
+                          className="font-bold underline text-amber-900 dark:text-amber-200"
+                        >
+                          Switch to Repeat Order (skip Design)
+                        </button>
                       </div>
                     )}
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                      <div className="sm:col-span-2 lg:col-span-1">
+                      <div className="sm:col-span-2 lg:col-span-1 relative">
                         <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
                           Product Name *
                         </label>
                         <input
                           type="text"
-                          list="order-product-list"
+                          list={mode === 'new' ? 'order-product-list' : undefined}
                           value={it.productName}
-                          onChange={(e) => updateItemField(it.key, 'productName', e.target.value)}
+                          onFocus={() => {
+                            if (mode === 'repeat') setActiveRowSearchKey(it.key);
+                          }}
+                          onBlur={() => {
+                            if (mode === 'repeat') {
+                              setTimeout(() => {
+                                setActiveRowSearchKey((cur) => (cur === it.key ? null : cur));
+                              }, 150);
+                            }
+                          }}
+                          onChange={(e) => {
+                            updateItemField(it.key, 'productName', e.target.value);
+                            if (mode === 'repeat') setActiveRowSearchKey(it.key);
+                          }}
                           placeholder="Type or select product"
                           className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
                         />
+                        {mode === 'repeat' && activeRowSearchKey === it.key && (
+                          <div className="absolute left-0 right-0 top-full mt-1 max-h-48 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg z-30 divide-y divide-slate-100 dark:divide-slate-800">
+                            {rowMatchingProducts.length > 0 ? (
+                              rowMatchingProducts.map((entry) => (
+                                <button
+                                  key={entry.key}
+                                  type="button"
+                                  onMouseDown={(ev) => {
+                                    ev.preventDefault();
+                                    handleSelectRepeatProduct(
+                                      entry,
+                                      it.key,
+                                      idx === 0 && !partyInput.trim()
+                                    );
+                                  }}
+                                  className="w-full px-3 py-2 text-left hover:bg-sky-50 dark:hover:bg-sky-950/40"
+                                >
+                                  <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                                    {entry.name}
+                                  </div>
+                                  <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                    {entry.party ? `${entry.party} · ` : ''}
+                                    {entry.sec}
+                                    {entry.qty > 0 ? ` · ${entry.qty.toLocaleString()} pcs` : ''}
+                                  </div>
+                                </button>
+                              ))
+                            ) : (
+                              <div className="px-3 py-2 text-xs text-slate-500">
+                                No matching saved product
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
 
                       <div>
@@ -453,11 +885,19 @@ export function NewOrderModal({
                       </div>
                     </div>
 
-                    {/* Sample photo upload */}
-                    <div className="flex items-center gap-4 pt-1">
+                    {/* Sample photo upload (required for New Order, optional/reused for Repeat Order) */}
+                    <div className="flex flex-wrap items-center gap-4 pt-1">
                       <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 hover:border-sky-600 cursor-pointer text-xs font-medium text-slate-700 dark:text-slate-300">
                         <ImagePlus className="w-4 h-4 text-sky-700 dark:text-sky-400" />
-                        <span>{it.refPhoto ? 'Change sample photo' : 'Upload sample photo (required) *'}</span>
+                        <span>
+                          {mode === 'repeat'
+                            ? previewPhoto
+                              ? 'Replace photo (optional — reused from previous order)'
+                              : 'Upload photo (optional for repeat order)'
+                            : it.refPhoto
+                              ? 'Change sample photo'
+                              : 'Upload sample photo (required) *'}
+                        </span>
                         <input
                           type="file"
                           accept="image/*"
@@ -465,10 +905,10 @@ export function NewOrderModal({
                           onChange={(e) => handlePhotoUpload(it.key, e.target.files?.[0])}
                         />
                       </label>
-                      {it.refPhoto && (
+                      {previewPhoto && (
                         <img
-                          src={it.refPhoto}
-                          alt="Sample preview"
+                          src={previewPhoto}
+                          alt="Product preview"
                           className="w-12 h-12 rounded-lg object-cover border border-slate-200 dark:border-slate-700"
                         />
                       )}
@@ -505,7 +945,11 @@ export function NewOrderModal({
                 disabled={submitting}
                 className="px-5 py-2.5 rounded-lg bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 dark:hover:bg-sky-500 text-white text-sm font-semibold disabled:opacity-60"
               >
-                {submitting ? 'Saving Order...' : 'Save Order'}
+                {submitting
+                  ? 'Saving Order...'
+                  : mode === 'repeat'
+                    ? 'Save & Check Materials'
+                    : 'Save Order'}
               </button>
             </div>
           </div>

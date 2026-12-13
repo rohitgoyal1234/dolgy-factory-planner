@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, Lock, Search, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronRight, Lock, Search, X } from 'lucide-react';
 import { DrilldownState, MaterialKey, OrderItem } from '../types/factory';
 import { useFactory } from '../context/FactoryContext';
 import {
@@ -286,23 +286,34 @@ export function OrderDrilldownModal({
       >
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4 shrink-0">
-          <div>
-            <h2 className="text-lg font-bold text-slate-900 dark:text-white">{drilldown.title}</h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-              {filtered.length} product{filtered.length === 1 ? '' : 's'} across {groups.length}{' '}
-              {groupBy === 'sec'
-                ? 'sections'
-                : groupBy === 'vendor'
-                  ? 'vendors'
-                  : groupBy === 'material'
-                    ? 'packing materials'
-                    : 'parties'}
-            </p>
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+              aria-label="Back"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back</span>
+            </button>
+            <div className="min-w-0">
+              <h2 className="text-lg font-bold text-slate-900 dark:text-white truncate">{drilldown.title}</h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                {filtered.length} product{filtered.length === 1 ? '' : 's'} across {groups.length}{' '}
+                {groupBy === 'sec'
+                  ? 'sections'
+                  : groupBy === 'vendor'
+                    ? 'vendors'
+                    : groupBy === 'material'
+                      ? 'packing materials'
+                      : 'parties'}
+              </p>
+            </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
             aria-label="Close"
           >
             <X className="w-5 h-5" />

@@ -9,6 +9,7 @@ import {
   Layers,
   Plus,
   Receipt,
+  RotateCcw,
 } from 'lucide-react';
 import { useFactory } from '../context/FactoryContext';
 import { DrilldownState, MATERIAL_TYPES, MaterialKey, NavPage, OrderItem } from '../types/factory';
@@ -35,11 +36,13 @@ export function DashboardView({
   onSelectOrderItem,
   onNavigate,
   onOpenNewOrder,
+  onOpenRepeatOrder,
 }: {
   onOpenDrilldown: (d: DrilldownState) => void;
   onSelectOrderItem: (o: OrderItem) => void;
   onNavigate: (page: NavPage) => void;
   onOpenNewOrder: () => void;
+  onOpenRepeatOrder?: () => void;
 }) {
   const {
     orders,
@@ -366,14 +369,26 @@ export function DashboardView({
           </div>
           <div className="flex flex-wrap items-center gap-3">
             {can('order') && (
-              <button
-                type="button"
-                onClick={onOpenNewOrder}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-sm font-semibold"
-              >
-                <Plus className="w-4 h-4" />
-                Create First Order
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={onOpenNewOrder}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-sm font-semibold"
+                >
+                  <Plus className="w-4 h-4" />
+                  Create First Order
+                </button>
+                {onOpenRepeatOrder && (
+                  <button
+                    type="button"
+                    onClick={onOpenRepeatOrder}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-800"
+                  >
+                    <RotateCcw className="w-4 h-4 text-sky-700 dark:text-sky-400" />
+                    Repeat Order
+                  </button>
+                )}
+              </>
             )}
             {(can('masters') || can('party')) && (
               <button
@@ -477,6 +492,16 @@ export function DashboardView({
           >
             <Receipt className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
             Vendor Bill Entry
+          </button>
+        )}
+        {can('order') && onOpenRepeatOrder && (
+          <button
+            type="button"
+            onClick={onOpenRepeatOrder}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 text-sm font-semibold text-sky-800 dark:text-sky-200 hover:bg-sky-100 dark:hover:bg-sky-900/50 transition-colors whitespace-nowrap"
+          >
+            <RotateCcw className="w-4 h-4 text-sky-700 dark:text-sky-400" />
+            Repeat Order
           </button>
         )}
         <button

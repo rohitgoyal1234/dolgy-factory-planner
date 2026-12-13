@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ImagePlus, Lock, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ImagePlus, Lock, X } from 'lucide-react';
 import { MaterialChoiceInput, useFactory } from '../context/FactoryContext';
 import { MATERIAL_TYPES, MaterialKey, OrderItem } from '../types/factory';
 import {
@@ -57,8 +57,9 @@ export function MaterialOrderModal({
     setError('');
     setDelayReason(item.delayWhy || '');
 
-    // Pre-select packing materials from Product Master if saved
+    // Pre-select packing materials from item.mat (for repeat orders) or Product Master
     const prod = products.find((p) => p.name.toLowerCase() === item.product.toLowerCase());
+    const existingKeys = item.mat ? (Object.keys(item.mat) as MaterialKey[]) : [];
     const savedList = (prod?.pk || 'Label, Outer')
       .toLowerCase()
       .split(',')
@@ -66,14 +67,49 @@ export function MaterialOrderModal({
       .filter(Boolean);
 
     const qtyStr = String(item.qty);
+    const buildMatRow = (key: MaterialKey, labelName: string): MatFormState => {
+      const existing = item.mat?.[key]?.[0];
+      const selected = existingKeys.length
+        ? existingKeys.includes(key)
+        : savedList.includes(labelName.toLowerCase());
+      if (existing && !existing.pendingOrder) {
+        if (existing.inv) {
+          return {
+            selected,
+            mode: 'inv',
+            vendorId: '',
+            qty: qtyStr,
+            invAvailable: String(existing.rc?.[0]?.q || existing.qty || item.qty),
+            locked: false,
+          };
+        }
+        return {
+          selected,
+          mode: 'order',
+          vendorId: existing.vid || '',
+          qty: String(existing.qty || item.qty),
+          invAvailable: '',
+          locked: Boolean(existing.locked),
+        };
+      }
+      return {
+        selected,
+        mode: 'order',
+        vendorId: '',
+        qty: qtyStr,
+        invAvailable: '',
+        locked: false,
+      };
+    };
+
     setMatState({
-      l: { selected: savedList.includes('label'), mode: 'order', vendorId: '', qty: qtyStr, invAvailable: '', locked: false },
-      o: { selected: savedList.includes('outer'), mode: 'order', vendorId: '', qty: qtyStr, invAvailable: '', locked: false },
-      s: { selected: savedList.includes('sleeve'), mode: 'order', vendorId: '', qty: qtyStr, invAvailable: '', locked: false },
-      t: { selected: savedList.includes('tube'), mode: 'order', vendorId: '', qty: qtyStr, invAvailable: '', locked: false },
-      b: { selected: savedList.includes('bottle'), mode: 'order', vendorId: '', qty: qtyStr, invAvailable: '', locked: false },
-      c: { selected: savedList.includes('cap'), mode: 'order', vendorId: '', qty: qtyStr, invAvailable: '', locked: false },
-      j: { selected: savedList.includes('jar'), mode: 'order', vendorId: '', qty: qtyStr, invAvailable: '', locked: false },
+      l: buildMatRow('l', 'label'),
+      o: buildMatRow('o', 'outer'),
+      s: buildMatRow('s', 'sleeve'),
+      t: buildMatRow('t', 'tube'),
+      b: buildMatRow('b', 'bottle'),
+      c: buildMatRow('c', 'cap'),
+      j: buildMatRow('j', 'jar'),
     });
 
     // Try loading design photo from this item or an earlier order of the same party+product
@@ -155,14 +191,27 @@ export function MaterialOrderModal({
   return (
     <div className="fixed inset-0 z-60 flex items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-xs">
       <div className="bg-white dark:bg-slate-900 w-full max-w-2xl h-full sm:h-auto sm:max-h-[92vh] sm:rounded-2xl border border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
-          <div>
-            <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-              Order Packing Materials
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {item.product} · {item.id} · Order qty {item.qty.toLocaleString()} pcs
-            </p>
+        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+              aria-label="Back"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back</span>
+            </button>
+            <div className="min-w-0">
+              <h2 className="text-lg font-bold text-slate-900 dark:text-white truncate">
+                {item.rep && item.stage === 2
+                  ? 'Check Inventory & Order Materials'
+                  : 'Order Packing Materials'}
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                {item.product} · {item.id} · Order qty {item.qty.toLocaleString()} pcs
+              </p>
+            </div>
           </div>
           <button
             type="button"
@@ -195,16 +244,29 @@ export function MaterialOrderModal({
             </div>
           )}
 
+          {item.rep && (
+            <div className="p-3.5 rounded-xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-900 text-xs text-sky-900 dark:text-sky-200">
+              <span className="font-semibold">Repeat Order (Awaiting Materials):</span> Check{' '}
+              <span className="font-semibold">Own Inventory</span> for items in stock, or select{' '}
+              <span className="font-semibold">Order Now</span> /{' '}
+              <span className="font-semibold">Order Later</span> for each packing material.
+            </div>
+          )}
+
           {/* Final Design Photo */}
           <div className="space-y-2">
             <label className="block text-sm font-semibold text-slate-900 dark:text-white">
               Final Design Artwork Photo{' '}
-              {MATERIAL_TYPES.some(({ key }) => matState[key].selected && matState[key].mode === 'later')
-                ? '(Optional when ordering partially)'
-                : '*'}
+              {item.rep
+                ? '(Optional — repeat artwork already approved)'
+                : MATERIAL_TYPES.some(({ key }) => matState[key].selected && matState[key].mode === 'later')
+                  ? '(Optional when ordering partially)'
+                  : '*'}
             </label>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Production floor will verify against this approved design. If only ordering Label early, you can upload the full artwork later.
+              {item.rep
+                ? 'Reuses the previously approved design automatically. Upload a new photo only if you want to replace it.'
+                : 'Production floor will verify against this approved design. If only ordering Label early, you can upload the full artwork later.'}
             </p>
             <div className="flex items-center gap-4 pt-1">
               <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 hover:border-sky-600 cursor-pointer text-xs font-semibold text-slate-700 dark:text-slate-200">
