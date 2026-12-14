@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useFactory } from '../context/FactoryContext';
 import { OrderItem, TimelineEvent } from '../types/factory';
 import { DAY_MS, formatShortDate, formatTime, isoDate, todayMidnightMs } from '../lib/factoryLogic';
+import { ProductThumb } from '../components/ProductThumb';
 
 interface WorkLogEntry {
   item: OrderItem;
@@ -14,7 +15,7 @@ export function TodayWorkView({
 }: {
   onSelectOrderItem: (item: OrderItem) => void;
 }) {
-  const { orders } = useFactory();
+  const { orders, hasMoreOrders, loadingMoreOrders, loadMoreOrders } = useFactory();
   const [selectedDate, setSelectedDate] = useState(isoDate(todayMidnightMs()));
   const [selectedUser, setSelectedUser] = useState<string>('ALL');
 
@@ -108,6 +109,22 @@ export function TodayWorkView({
         </div>
       </div>
 
+      {hasMoreOrders && (
+        <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+          <span className="text-xs text-amber-900 dark:text-amber-200">
+            Showing activity from active + latest 500 historical orders.
+          </span>
+          <button
+            type="button"
+            disabled={loadingMoreOrders}
+            onClick={() => void loadMoreOrders()}
+            className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-xs font-semibold text-amber-900 dark:text-amber-200 hover:bg-amber-100 disabled:opacity-60"
+          >
+            {loadingMoreOrders ? 'Loading...' : 'Load 500 Older Orders'}
+          </button>
+        </div>
+      )}
+
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
         {filteredEvents.length === 0 ? (
           <div className="py-12 text-center text-sm text-slate-500 dark:text-slate-400">
@@ -139,11 +156,16 @@ export function TodayWorkView({
                       {row.event.by}
                     </td>
                     <td className="py-3 px-4">
-                      <div className="font-semibold text-slate-900 dark:text-white">
-                        {row.item.product}
-                      </div>
-                      <div className="text-xs text-slate-500">
-                        {row.item.party} · {row.item.id}
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <ProductThumb item={row.item} size="xs" />
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-900 dark:text-white">
+                            {row.item.product}
+                          </div>
+                          <div className="text-xs text-slate-500">
+                            {row.item.party} · {row.item.id}
+                          </div>
+                        </div>
                       </div>
                     </td>
                     <td className="py-3 px-4 font-medium text-slate-800 dark:text-slate-200">

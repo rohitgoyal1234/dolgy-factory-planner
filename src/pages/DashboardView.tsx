@@ -30,6 +30,7 @@ import {
   isMaterialsComplete,
 } from '../lib/factoryLogic';
 import { PriorityLabel } from '../components/PriorityLabel';
+import { ProductThumb } from '../components/ProductThumb';
 
 export function DashboardView({
   onOpenDrilldown,
@@ -46,6 +47,9 @@ export function DashboardView({
 }) {
   const {
     orders,
+    hasMoreOrders,
+    loadingMoreOrders,
+    loadMoreOrders,
     activeSectionNames,
     can,
     dataLoading,
@@ -760,11 +764,16 @@ export function DashboardView({
                             <PriorityLabel priority={computePriority(o)} />
                           </td>
                           <td className="py-3 px-4 align-top">
-                            <div className="font-semibold text-slate-900 dark:text-white">
-                              {o.product}
-                            </div>
-                            <div className="text-xs text-slate-500 dark:text-slate-400">
-                              {o.party} · {o.id}
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <ProductThumb item={o} size="sm" />
+                              <div className="min-w-0">
+                                <div className="font-semibold text-slate-900 dark:text-white truncate">
+                                  {o.product}
+                                </div>
+                                <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                                  {o.party} · {o.id}
+                                </div>
+                              </div>
                             </div>
                           </td>
                           <td className="py-3 px-4 align-top text-slate-600 dark:text-slate-300">
@@ -885,12 +894,15 @@ export function DashboardView({
                   onClick={() => onSelectOrderItem(item)}
                   className="w-full px-4 py-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50 flex items-center justify-between gap-3 transition-colors"
                 >
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-                      {item.product}
-                    </div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                      {item.party} · {action}
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <ProductThumb item={item} size="xs" />
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                        {item.product}
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                        {item.party} · {action}
+                      </div>
                     </div>
                   </div>
                   <PriorityLabel priority={urgency} />
@@ -1089,6 +1101,22 @@ export function DashboardView({
             </div>
           </div>
         </section>
+      )}
+
+      {hasMoreOrders && (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <span className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+            All live active orders + latest 500 historical items loaded ({buckets.dispatched.length.toLocaleString()}+ dispatched).
+          </span>
+          <button
+            type="button"
+            disabled={loadingMoreOrders}
+            onClick={() => void loadMoreOrders()}
+            className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60"
+          >
+            {loadingMoreOrders ? 'Loading older orders...' : 'Load 500 Older Orders'}
+          </button>
+        </div>
       )}
     </div>
   );

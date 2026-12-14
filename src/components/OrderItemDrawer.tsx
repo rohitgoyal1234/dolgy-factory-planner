@@ -45,6 +45,7 @@ import {
   vendorSupplies,
 } from '../lib/factoryLogic';
 import { MaterialStateLabel, PriorityLabel } from './PriorityLabel';
+import { ProductThumb } from './ProductThumb';
 
 export function OrderItemDrawer({
   item,
@@ -142,13 +143,41 @@ export function OrderItemDrawer({
     setExtraQty(String(liveItem.qty));
 
     let cancelled = false;
-    fetchOrderMedia(liveItem.id).then((m) => {
-      if (!cancelled) setMedia(m);
-    });
+    (async () => {
+      const m = await fetchOrderMedia(liveItem.id);
+      if (cancelled) return;
+      if ((liveItem.stage >= 2 || liveItem.rep) && !m?.designPhoto) {
+        const prodLower = liveItem.product.trim().toLowerCase();
+        const partyLower = liveItem.party.trim().toLowerCase();
+        const candidates = orders
+          .filter((o) => o.id !== liveItem.id && o.hasPhoto && o.product.trim().toLowerCase() === prodLower)
+          .sort((a, b) => {
+            if (a.cancel !== b.cancel) return a.cancel ? 1 : -1;
+            const aSame = a.party.trim().toLowerCase() === partyLower ? 0 : 1;
+            const bSame = b.party.trim().toLowerCase() === partyLower ? 0 : 1;
+            if (aSame !== bSame) return aSame - bSame;
+            return (b.tl?.[0]?.t || 0) - (a.tl?.[0]?.t || 0);
+          });
+        for (const prev of candidates) {
+          const prevMedia = await fetchOrderMedia(prev.id);
+          if (cancelled) return;
+          if (prevMedia?.designPhoto) {
+            setMedia({
+              itemId: liveItem.id,
+              refPhoto: m?.refPhoto || prevMedia.refPhoto,
+              designPhoto: prevMedia.designPhoto,
+              updatedBy: prevMedia.updatedBy,
+            });
+            return;
+          }
+        }
+      }
+      setMedia(m);
+    })();
     return () => {
       cancelled = true;
     };
-  }, [fetchOrderMedia, liveItem?.id, liveItem?.hasPhoto, liveItem?.hasRef]);
+  }, [fetchOrderMedia, liveItem?.id, liveItem?.hasPhoto, liveItem?.hasRef, liveItem?.stage, liveItem?.rep, orders]);
 
   if (!liveItem) return null;
 
@@ -271,10 +300,14 @@ export function OrderItemDrawer({
     liveItem.stage <= 1
       ? media?.refPhoto
         ? { src: media.refPhoto, title: 'Sample photo from order (for designer)' }
-        : null
+        : liveItem.rep && media?.designPhoto
+          ? { src: media.designPhoto, title: 'Approved final design photo' }
+          : null
       : media?.designPhoto
         ? { src: media.designPhoto, title: 'Approved final design photo' }
-        : null;
+        : media?.refPhoto
+          ? { src: media.refPhoto, title: 'Sample photo from order' }
+          : null;
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/50 backdrop-blur-xs">
@@ -292,6 +325,7 @@ export function OrderItemDrawer({
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Back</span>
             </button>
+            <ProductThumb item={liveItem} size="md" />
             <div className="min-w-0">
               <div className="flex items-center gap-2.5 flex-wrap">
                 <h2 className="text-lg font-bold text-slate-900 dark:text-white truncate">

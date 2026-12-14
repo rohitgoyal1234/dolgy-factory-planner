@@ -14,17 +14,22 @@ import {
   collection,
   deleteDoc,
   doc,
+  DocumentData,
   FieldValue,
   getDoc,
   getDocFromServer,
   getDocs,
   limit,
   onSnapshot,
+  orderBy,
   query,
+  QueryDocumentSnapshot,
   serverTimestamp,
   setDoc,
+  startAfter,
   Timestamp,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import {
@@ -118,6 +123,10 @@ interface FactoryContextValue {
   canViewValues: boolean;
 
   orders: OrderItem[];
+  hasMoreOrders: boolean;
+  loadingMoreOrders: boolean;
+  loadMoreOrders: () => Promise<number>;
+  loadAllOrders: () => Promise<number>;
   parties: Party[];
   products: Product[];
   sections: Section[];
@@ -264,7 +273,19 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [dataLoading, setDataLoading] = useState(true);
 
-  const [orders, setOrders] = useState<OrderItem[]>([]);
+  const [activeStageOrders, setActiveStageOrders] = useState<OrderItem[]>([]);
+  const [recentOrders, setRecentOrders] = useState<OrderItem[]>([]);
+  const [archivedOrders, setArchivedOrders] = useState<OrderItem[]>([]);
+  const [hasMoreOrders, setHasMoreOrders] = useState(false);
+  const [loadingMoreOrders, setLoadingMoreOrders] = useState(false);
+  const historyCursorRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const orders = useMemo(() => {
+    const map = new Map<string, OrderItem>();
+    for (const o of archivedOrders) map.set(o.id, o);
+    for (const o of recentOrders) map.set(o.id, o);
+    for (const o of activeStageOrders) map.set(o.id, o);
+    return [...map.values()];
+  }, [archivedOrders, recentOrders, activeStageOrders]);
   const [parties, setParties] = useState<Party[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [sections, setSections] = useState<Section[]>([]);
@@ -287,6 +308,16 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     }
   });
   const [mediaCache, setMediaCache] = useState<Record<string, OrderMedia>>({});
+  const mediaCacheRef = useRef<Record<string, OrderMedia>>({});
+  const missingMediaRef = useRef<Set<string>>(new Set());
+  const inflightMediaRef = useRef<Map<string, Promise<OrderMedia | null>>>(new Map());
+
+  const cacheOrderMedia = useCallback((itemId: string, media: OrderMedia) => {
+    missingMediaRef.current.delete(itemId);
+    mediaCacheRef.current[itemId] = media;
+    setMediaCache((prev) => ({ ...prev, [itemId]: media }));
+  }, []);
+
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const [darkMode, setDarkMode] = useState<boolean>(() => {
@@ -331,7 +362,11 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       setFirebaseUser(user);
       if (!user) {
         setProfile(null);
-        setOrders([]);
+        setActiveStageOrders([]);
+        setRecentOrders([]);
+        setArchivedOrders([]);
+        setHasMoreOrders(false);
+        historyCursorRef.current = null;
         setParties([]);
         setProducts([]);
         setSections([]);
@@ -339,6 +374,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         setTeamUsers([]);
         setTeamInvites([]);
         setSyncDevices([]);
+        mediaCacheRef.current = {};
+        missingMediaRef.current.clear();
+        inflightMediaRef.current.clear();
+        setMediaCache({});
         setAuthReady(true);
         setDataLoading(false);
         return;
@@ -466,23 +505,46 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     }
 
     setDataLoading(true);
+    let cancelled = false;
     const loadedCols = new Set<string>();
     const markLoaded = (colKey: string) => {
       loadedCols.add(colKey);
-      if (loadedCols.size >= 5) setDataLoading(false);
+      if (loadedCols.size >= 6) setDataLoading(false);
     };
 
-    const unsubOrders = onSnapshot(
-      query(collection(db, 'orderItems'), limit(500)),
+    // 1) Live active orders (< stage 6) — never clipped even if 10,000+ orders are dispatched
+    const unsubActiveOrders = onSnapshot(
+      query(collection(db, 'orderItems'), where('stage', '<', 6), limit(2000)),
       (snap) => {
-        setOrders(snap.docs.map((d) => d.data() as OrderItem));
-        markLoaded('orderItems');
+        setActiveStageOrders(snap.docs.map((d) => d.data() as OrderItem));
+        markLoaded('activeOrders');
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'orderItems')
     );
 
+    // 2) Live most-recently-updated orders (keeps today's dispatches & newest ORD numbers live)
+    const unsubRecentOrders = onSnapshot(
+      query(collection(db, 'orderItems'), orderBy('updatedAt', 'desc'), limit(60)),
+      (snap) => {
+        setRecentOrders(snap.docs.map((d) => d.data() as OrderItem));
+        markLoaded('recentOrders');
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'orderItems')
+    );
+
+    // 3) One-time paginated fetch for newest 500 historical/dispatched orders (cursor for Load More)
+    historyCursorRef.current = null;
+    getDocs(query(collection(db, 'orderItems'), orderBy('createdAt', 'desc'), limit(500)))
+      .then((snap) => {
+        if (cancelled) return;
+        setArchivedOrders(snap.docs.map((d) => d.data() as OrderItem));
+        historyCursorRef.current = snap.docs.length ? snap.docs[snap.docs.length - 1] : null;
+        setHasMoreOrders(snap.docs.length === 500);
+      })
+      .catch((err) => handleFirestoreError(err, OperationType.LIST, 'orderItems'));
+
     const unsubParties = onSnapshot(
-      query(collection(db, 'parties'), limit(300)),
+      query(collection(db, 'parties'), limit(1000)),
       (snap) => {
         setParties(snap.docs.map((d) => d.data() as Party));
         markLoaded('parties');
@@ -491,7 +553,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     );
 
     const unsubProducts = onSnapshot(
-      query(collection(db, 'products'), limit(300)),
+      query(collection(db, 'products'), limit(1000)),
       (snap) => {
         setProducts(snap.docs.map((d) => d.data() as Product));
         markLoaded('products');
@@ -500,7 +562,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     );
 
     const unsubSections = onSnapshot(
-      query(collection(db, 'sections'), limit(100)),
+      query(collection(db, 'sections'), limit(200)),
       (snap) => {
         setSections(snap.docs.map((d) => d.data() as Section));
         markLoaded('sections');
@@ -509,7 +571,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     );
 
     const unsubVendors = onSnapshot(
-      query(collection(db, 'vendors'), limit(300)),
+      query(collection(db, 'vendors'), limit(500)),
       (snap) => {
         setVendors(snap.docs.map((d) => d.data() as Vendor));
         markLoaded('vendors');
@@ -518,7 +580,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     );
 
     const unsubSyncDevices = onSnapshot(
-      query(collection(db, 'syncDevices'), limit(50)),
+      query(collection(db, 'syncDevices'), limit(100)),
       (snap) => {
         setSyncDevices(
           snap.docs
@@ -530,7 +592,9 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     );
 
     return () => {
-      unsubOrders();
+      cancelled = true;
+      unsubActiveOrders();
+      unsubRecentOrders();
       unsubParties();
       unsubProducts();
       unsubSections();
@@ -543,14 +607,14 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!authReady || !firebaseUser || !isAdmin) return;
     const unsubUsers = onSnapshot(
-      query(collection(db, 'users'), limit(150)),
+      query(collection(db, 'users'), limit(250)),
       (snap) => {
         setTeamUsers(snap.docs.map((d) => d.data() as UserProfile));
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'users')
     );
     const unsubInvites = onSnapshot(
-      query(collection(db, 'teamInvites'), limit(150)),
+      query(collection(db, 'teamInvites'), limit(250)),
       (snap) => {
         setTeamInvites(snap.docs.map((d) => d.data() as TeamInvite));
       },
@@ -561,6 +625,83 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       unsubInvites();
     };
   }, [authReady, firebaseUser, isAdmin]);
+
+  const loadMoreOrders = useCallback(async (): Promise<number> => {
+    if (!authReady || !firebaseUser || !isActiveMember || !historyCursorRef.current || loadingMoreOrders) {
+      return 0;
+    }
+    setLoadingMoreOrders(true);
+    try {
+      const snap = await getDocs(
+        query(
+          collection(db, 'orderItems'),
+          orderBy('createdAt', 'desc'),
+          startAfter(historyCursorRef.current),
+          limit(500)
+        )
+      );
+      const batchDocs = snap.docs.map((d) => d.data() as OrderItem);
+      if (batchDocs.length > 0) {
+        setArchivedOrders((prev) => {
+          const seen = new Set(prev.map((x) => x.id));
+          return [...prev, ...batchDocs.filter((x) => !seen.has(x.id))];
+        });
+        historyCursorRef.current = snap.docs[snap.docs.length - 1];
+      }
+      setHasMoreOrders(snap.docs.length === 500);
+      if (batchDocs.length > 0) {
+        showToast(`Loaded ${batchDocs.length.toLocaleString()} older order items`, 'success');
+      }
+      return batchDocs.length;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'orderItems');
+    } finally {
+      setLoadingMoreOrders(false);
+    }
+  }, [authReady, firebaseUser, isActiveMember, loadingMoreOrders, showToast]);
+
+  const loadAllOrders = useCallback(async (): Promise<number> => {
+    if (!authReady || !firebaseUser || !isActiveMember || !historyCursorRef.current || loadingMoreOrders) {
+      return 0;
+    }
+    setLoadingMoreOrders(true);
+    let loadedTotal = 0;
+    try {
+      let cursor = historyCursorRef.current;
+      for (let page = 0; page < 50 && cursor; page++) {
+        const snap = await getDocs(
+          query(
+            collection(db, 'orderItems'),
+            orderBy('createdAt', 'desc'),
+            startAfter(cursor),
+            limit(500)
+          )
+        );
+        const batchDocs = snap.docs.map((d) => d.data() as OrderItem);
+        loadedTotal += batchDocs.length;
+        if (batchDocs.length > 0) {
+          setArchivedOrders((prev) => {
+            const seen = new Set(prev.map((x) => x.id));
+            return [...prev, ...batchDocs.filter((x) => !seen.has(x.id))];
+          });
+          cursor = snap.docs[snap.docs.length - 1];
+          historyCursorRef.current = cursor;
+        }
+        if (snap.docs.length < 500) {
+          setHasMoreOrders(false);
+          break;
+        }
+      }
+      if (loadedTotal > 0) {
+        showToast(`Loaded ${loadedTotal.toLocaleString()} older order items`, 'success');
+      }
+      return loadedTotal;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'orderItems');
+    } finally {
+      setLoadingMoreOrders(false);
+    }
+  }, [authReady, firebaseUser, isActiveMember, loadingMoreOrders, showToast]);
 
   const activeSectionNames = useMemo(() => {
     const fromDb = sections.filter((s) => s.active).map((s) => s.name);
@@ -607,23 +748,33 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     await signOut(auth);
   }, []);
 
-  const fetchOrderMedia = useCallback(
-    async (itemId: string): Promise<OrderMedia | null> => {
-      if (mediaCache[itemId]) return mediaCache[itemId];
+  const fetchOrderMedia = useCallback(async (itemId: string): Promise<OrderMedia | null> => {
+    if (!itemId) return null;
+    if (mediaCacheRef.current[itemId]) return mediaCacheRef.current[itemId];
+    if (missingMediaRef.current.has(itemId)) return null;
+    const pending = inflightMediaRef.current.get(itemId);
+    if (pending) return pending;
+
+    const req = (async () => {
       try {
         const snap = await getDoc(doc(db, 'orderMedia', itemId));
         if (snap.exists()) {
           const data = snap.data() as OrderMedia;
-          setMediaCache((prev) => ({ ...prev, [itemId]: data }));
+          cacheOrderMedia(itemId, data);
           return data;
         }
+        missingMediaRef.current.add(itemId);
         return null;
       } catch (err) {
         handleFirestoreError(err, OperationType.GET, `orderMedia/${itemId}`);
+      } finally {
+        inflightMediaRef.current.delete(itemId);
       }
-    },
-    [mediaCache]
-  );
+    })();
+
+    inflightMediaRef.current.set(itemId, req);
+    return req;
+  }, [cacheOrderMedia]);
 
   const linkedDevice = useMemo(
     () => (linkedMobile ? syncDevices.find((d) => d.id === linkedMobile) || null : null),
@@ -730,9 +881,19 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
+      let latestServerItems: OrderItem[] = [];
+      try {
+        const latestSnap = await getDocs(
+          query(collection(db, 'orderItems'), orderBy('createdAt', 'desc'), limit(20))
+        );
+        latestServerItems = latestSnap.docs.map((d) => d.data() as OrderItem);
+      } catch {
+        // Non-fatal fallback to in-memory orders
+      }
+
       const maxNum = Math.max(
         0,
-        ...orders.map((o) => {
+        ...[...orders, ...latestServerItems].map((o) => {
           const numPart = (o.ord || o.id).split('-')[1];
           return Number(numPart) || 0;
         })
@@ -841,8 +1002,51 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
             ];
           }
 
-          const hasDesignImg = Boolean(it.reusedDesignPhoto);
-          const hasRefImg = Boolean(it.refPhoto || it.reusedRefPhoto);
+          let resolvedDesignPhoto = it.reusedDesignPhoto || '';
+          let resolvedRefPhoto = it.refPhoto || it.reusedRefPhoto || '';
+
+          if (!resolvedDesignPhoto || !resolvedRefPhoto) {
+            const prodLower = prodPayload.name.toLowerCase();
+            const partyLower = pr.name.toLowerCase();
+            const productHistory = orders
+              .filter((o) => o.product.trim().toLowerCase() === prodLower)
+              .sort((a, b) => {
+                if (a.cancel !== b.cancel) return a.cancel ? 1 : -1;
+                const aSameParty = a.party.trim().toLowerCase() === partyLower ? 0 : 1;
+                const bSameParty = b.party.trim().toLowerCase() === partyLower ? 0 : 1;
+                if (aSameParty !== bSameParty) return aSameParty - bSameParty;
+                return (b.tl?.[0]?.t || 0) - (a.tl?.[0]?.t || 0);
+              });
+
+            if (!resolvedDesignPhoto) {
+              const photoSource = productHistory.find((o) => o.hasPhoto);
+              if (photoSource) {
+                try {
+                  const media = await fetchOrderMedia(photoSource.id);
+                  if (media?.designPhoto) resolvedDesignPhoto = media.designPhoto;
+                  if (!resolvedRefPhoto && media?.refPhoto) resolvedRefPhoto = media.refPhoto;
+                } catch {
+                  // Non-fatal fallback
+                }
+              }
+            }
+
+            if (!resolvedRefPhoto) {
+              const refSource = productHistory.find((o) => o.hasRef || o.hasPhoto);
+              if (refSource) {
+                try {
+                  const media = await fetchOrderMedia(refSource.id);
+                  if (media?.refPhoto) resolvedRefPhoto = media.refPhoto;
+                  if (!resolvedDesignPhoto && media?.designPhoto) resolvedDesignPhoto = media.designPhoto;
+                } catch {
+                  // Non-fatal fallback
+                }
+              }
+            }
+          }
+
+          const hasDesignImg = Boolean(resolvedDesignPhoto);
+          const hasRefImg = Boolean(resolvedRefPhoto);
           const timeline = [
             {
               t: now,
@@ -889,18 +1093,16 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           batch.set(doc(db, 'orderItems', itemId), stripUndefined(orderDoc));
           createdItems.push(orderDoc);
 
-          const refPhotoVal = it.refPhoto || it.reusedRefPhoto || '';
-          const designPhotoVal = it.reusedDesignPhoto || '';
-          if (refPhotoVal || designPhotoVal) {
+          if (resolvedRefPhoto || resolvedDesignPhoto) {
             const mediaDoc: OrderMedia = {
               itemId,
-              ...(refPhotoVal ? { refPhoto: refPhotoVal } : {}),
-              ...(designPhotoVal ? { designPhoto: designPhotoVal } : {}),
+              ...(resolvedRefPhoto ? { refPhoto: resolvedRefPhoto } : {}),
+              ...(resolvedDesignPhoto ? { designPhoto: resolvedDesignPhoto } : {}),
               updatedBy: actorUid,
               updatedAt: serverTimestamp(),
             };
             batch.set(doc(db, 'orderMedia', itemId), stripUndefined(mediaDoc));
-            setMediaCache((prev) => ({ ...prev, [itemId]: mediaDoc }));
+            cacheOrderMedia(itemId, mediaDoc);
           }
         } else {
           const timeline = [
@@ -960,7 +1162,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
             updatedAt: serverTimestamp(),
           };
           batch.set(doc(db, 'orderMedia', itemId), stripUndefined(mediaDoc));
-          setMediaCache((prev) => ({ ...prev, [itemId]: mediaDoc }));
+          cacheOrderMedia(itemId, mediaDoc);
         }
       }
 
@@ -979,7 +1181,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         handleFirestoreError(err, OperationType.WRITE, `orderItems/${ord}`);
       }
     },
-    [actorName, actorUid, can, orders, parties, products, showToast]
+    [actorName, actorUid, cacheOrderMedia, can, fetchOrderMedia, orders, parties, products, showToast]
   );
 
   const advanceOrderStage = useCallback(
@@ -1262,7 +1464,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       try {
         await batch.commit();
         if (updatedMedia) {
-          setMediaCache((prev) => ({ ...prev, [itemId]: updatedMedia! }));
+          cacheOrderMedia(itemId, updatedMedia);
         }
         showToast(
           allReady
@@ -1276,7 +1478,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         handleFirestoreError(err, OperationType.WRITE, `orderItems/${itemId}`);
       }
     },
-    [actorName, actorUid, can, mediaCache, orders, products, showToast, vendors]
+    [actorName, actorUid, cacheOrderMedia, can, mediaCache, orders, products, showToast, vendors]
   );
 
   const addExtraMaterial = useCallback(
@@ -1814,13 +2016,13 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
 
       try {
         await batch.commit();
-        setMediaCache((prev) => ({ ...prev, [itemId]: mediaDoc }));
+        cacheOrderMedia(itemId, mediaDoc);
         showToast('Design photo updated', 'success');
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, `orderMedia/${itemId}`);
       }
     },
-    [actorName, actorUid, can, mediaCache, orders, showToast]
+    [actorName, actorUid, cacheOrderMedia, can, mediaCache, orders, showToast]
   );
 
   const updateOrderDetails = useCallback(
@@ -2791,6 +2993,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     can,
     canViewValues,
     orders,
+    hasMoreOrders,
+    loadingMoreOrders,
+    loadMoreOrders,
+    loadAllOrders,
     parties,
     products,
     sections,

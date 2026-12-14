@@ -3,6 +3,7 @@ import { ArrowLeft, Check, ChevronDown, ImagePlus, Plus, RotateCcw, Search, Tras
 import { NewOrderItemInput, useFactory } from '../context/FactoryContext';
 import { MaterialKey, OrderItem } from '../types/factory';
 import { DAY_MS, compressImageFile, formatINR, isoDate, todayMidnightMs, toTitleCase } from '../lib/factoryLogic';
+import { ProductThumb } from './ProductThumb';
 
 interface DraftItem {
   key: number;
@@ -28,7 +29,8 @@ interface RepeatProductEntry {
   rate: number;
   mrp: number;
   pack: string;
-  photoOrderId: string;
+  designPhotoOrderId: string;
+  refPhotoOrderId: string;
   materialKeys: MaterialKey[];
   lastOrderedAt: number;
 }
@@ -72,6 +74,9 @@ export function NewOrderModal({
     parties,
     products,
     orders,
+    hasMoreOrders,
+    loadingMoreOrders,
+    loadMoreOrders,
     activeSectionNames,
     canViewValues,
     createOrder,
@@ -96,6 +101,7 @@ export function NewOrderModal({
   const [repeatDropdownOpen, setRepeatDropdownOpen] = useState(false);
   const [activeRowSearchKey, setActiveRowSearchKey] = useState<number | null>(null);
   const [autoFillSource, setAutoFillSource] = useState('');
+  const [loadingPhotoRowKey, setLoadingPhotoRowKey] = useState<number | null>(null);
   const repeatBoxRef = useRef<HTMLDivElement>(null);
 
   const [counter, setCounter] = useState(1);
@@ -119,6 +125,7 @@ export function NewOrderModal({
     setRepeatDropdownOpen(false);
     setActiveRowSearchKey(null);
     setAutoFillSource('');
+    setLoadingPhotoRowKey(null);
     setCounter(1);
     setItems([makeEmptyItem(1, defaultSec, defaultDispatch)]);
     setError('');
@@ -158,7 +165,8 @@ export function NewOrderModal({
         rate: p.rate || 0,
         mrp: p.mrp || 0,
         pack: [p.pack, p.cont].filter(Boolean).join(' ').trim(),
-        photoOrderId: '',
+        designPhotoOrderId: '',
+        refPhotoOrderId: '',
         materialKeys: pkKeys,
         lastOrderedAt: 0,
       });
@@ -176,7 +184,6 @@ export function NewOrderModal({
       const ordTime = o.tl?.[0]?.t || 0;
       const existing = map.get(k);
       const ordMatKeys = o.mat ? (Object.keys(o.mat) as MaterialKey[]) : [];
-      const hasAnyPhoto = Boolean(o.hasPhoto || o.hasRef);
 
       if (!existing) {
         map.set(k, {
@@ -188,7 +195,8 @@ export function NewOrderModal({
           rate: o.rate || 0,
           mrp: o.mrp || 0,
           pack: o.pack || '',
-          photoOrderId: hasAnyPhoto ? o.id : '',
+          designPhotoOrderId: o.hasPhoto ? o.id : '',
+          refPhotoOrderId: o.hasRef ? o.id : '',
           materialKeys: ordMatKeys,
           lastOrderedAt: ordTime,
         });
@@ -205,8 +213,11 @@ export function NewOrderModal({
         if (o.sec && (!existing.lastOrderedAt || ordTime >= existing.lastOrderedAt)) {
           existing.sec = o.sec;
         }
-        if (!existing.photoOrderId && hasAnyPhoto) {
-          existing.photoOrderId = o.id;
+        if (!existing.designPhotoOrderId && o.hasPhoto) {
+          existing.designPhotoOrderId = o.id;
+        }
+        if (!existing.refPhotoOrderId && o.hasRef) {
+          existing.refPhotoOrderId = o.id;
         }
         if (!existing.materialKeys.length && ordMatKeys.length) {
           existing.materialKeys = ordMatKeys;
@@ -238,6 +249,40 @@ export function NewOrderModal({
 
   if (!open) return null;
 
+  const preloadRowPhotos = (
+    rowKey: number,
+    designPhotoOrderId: string,
+    refPhotoOrderId: string
+  ) => {
+    if (!designPhotoOrderId && !refPhotoOrderId) return;
+    setLoadingPhotoRowKey(rowKey);
+    Promise.all([
+      designPhotoOrderId ? fetchOrderMedia(designPhotoOrderId).catch(() => null) : Promise.resolve(null),
+      refPhotoOrderId && refPhotoOrderId !== designPhotoOrderId
+        ? fetchOrderMedia(refPhotoOrderId).catch(() => null)
+        : Promise.resolve(null),
+    ])
+      .then(([designMedia, refMedia]) => {
+        const finalDesign = designMedia?.designPhoto || refMedia?.designPhoto || '';
+        const finalRef = designMedia?.refPhoto || refMedia?.refPhoto || '';
+        if (!finalDesign && !finalRef) return;
+        setItems((prev) =>
+          prev.map((it) =>
+            it.key === rowKey
+              ? {
+                  ...it,
+                  reusedDesignPhoto: finalDesign || it.reusedDesignPhoto,
+                  reusedRefPhoto: finalRef || it.reusedRefPhoto,
+                }
+              : it
+          )
+        );
+      })
+      .finally(() => {
+        setLoadingPhotoRowKey((cur) => (cur === rowKey ? null : cur));
+      });
+  };
+
   const handleSelectRepeatProduct = (
     entry: RepeatProductEntry,
     targetRowKey?: number,
@@ -266,6 +311,8 @@ export function NewOrderModal({
           rate: entry.rate > 0 ? String(entry.rate) : it.rate,
           mrp: entry.mrp > 0 ? String(entry.mrp) : it.mrp,
           pack: entry.pack || it.pack,
+          reusedDesignPhoto: undefined,
+          reusedRefPhoto: undefined,
           materialKeys: entry.materialKeys.length ? entry.materialKeys : undefined,
         };
       })
@@ -284,26 +331,7 @@ export function NewOrderModal({
         : entry.name
     );
 
-    if (entry.photoOrderId) {
-      fetchOrderMedia(entry.photoOrderId)
-        .then((media) => {
-          if (!media) return;
-          setItems((prev) =>
-            prev.map((it) =>
-              it.key === rowKey
-                ? {
-                    ...it,
-                    reusedDesignPhoto: media.designPhoto || it.reusedDesignPhoto,
-                    reusedRefPhoto: media.refPhoto || it.reusedRefPhoto,
-                  }
-                : it
-            )
-          );
-        })
-        .catch(() => {
-          // Non-fatal if historical media fails to preload
-        });
-    }
+    preloadRowPhotos(rowKey, entry.designPhotoOrderId, entry.refPhotoOrderId);
   };
 
   const handleMasterDateChange = (nextDate: string) => {
@@ -333,8 +361,9 @@ export function NewOrderModal({
         const updated = { ...it, [field]: nextVal };
 
         if (field === 'productName') {
+          const prodLower = nextVal.trim().toLowerCase();
           const matched = activeProducts.find(
-            (p) => p.name.toLowerCase() === nextVal.trim().toLowerCase()
+            (p) => p.name.toLowerCase() === prodLower
           );
           if (matched) {
             if (activeSectionNames.includes(matched.sec)) updated.sec = matched.sec;
@@ -342,6 +371,12 @@ export function NewOrderModal({
             if (packText && !updated.pack) updated.pack = packText;
             if (matched.mrp && !updated.mrp) updated.mrp = String(matched.mrp);
             if (matched.rate && !updated.rate) updated.rate = String(matched.rate);
+          }
+          if (mode === 'repeat' && prodLower) {
+            const catMatch = repeatCatalog.find((e) => e.key === prodLower);
+            if (catMatch && (catMatch.designPhotoOrderId || catMatch.refPhotoOrderId)) {
+              preloadRowPhotos(key, catMatch.designPhotoOrderId, catMatch.refPhotoOrderId);
+            }
           }
         }
         return updated;
@@ -492,19 +527,31 @@ export function NewOrderModal({
               ref={repeatBoxRef}
               className="p-4 rounded-xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-900 space-y-2.5"
             >
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-xs font-bold text-sky-900 dark:text-sky-200 flex items-center gap-1.5">
                   <Search className="w-3.5 h-3.5" />
                   Search Product to Auto-Fill ({repeatCatalog.length} products)
                 </label>
-                <button
-                  type="button"
-                  onClick={() => setRepeatDropdownOpen((v) => !v)}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 dark:text-sky-400 hover:underline"
-                >
-                  {repeatDropdownOpen ? 'Hide list' : 'Show all products'}
-                  <ChevronDown className="w-3.5 h-3.5" />
-                </button>
+                <div className="flex items-center gap-3">
+                  {hasMoreOrders && (
+                    <button
+                      type="button"
+                      disabled={loadingMoreOrders}
+                      onClick={() => void loadMoreOrders()}
+                      className="text-xs font-semibold text-amber-800 dark:text-amber-300 hover:underline disabled:opacity-60"
+                    >
+                      {loadingMoreOrders ? 'Loading...' : 'Load older orders'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setRepeatDropdownOpen((v) => !v)}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 dark:text-sky-400 hover:underline"
+                  >
+                    {repeatDropdownOpen ? 'Hide list' : 'Show all products'}
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
 
               <div className="relative">
@@ -544,15 +591,25 @@ export function NewOrderModal({
                           onClick={() => handleSelectRepeatProduct(entry, items[0]?.key, true)}
                           className="w-full px-3.5 py-2.5 text-left hover:bg-sky-50 dark:hover:bg-sky-950/40 flex items-center justify-between gap-3 transition-colors"
                         >
-                          <div className="min-w-0">
-                            <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-                              {entry.name}
-                            </div>
-                            <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                              {entry.party ? `${entry.party} · ` : ''}
-                              {entry.sec}
-                              {entry.qty > 0 ? ` · Last qty: ${entry.qty.toLocaleString()}` : ''}
-                              {entry.pack ? ` · ${entry.pack}` : ''}
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <ProductThumb
+                              mediaOrderId={entry.designPhotoOrderId || entry.refPhotoOrderId}
+                              productName={entry.name}
+                              subtitle={entry.party || entry.sec}
+                              preferFinal={Boolean(entry.designPhotoOrderId)}
+                              size="sm"
+                              enableZoom={false}
+                            />
+                            <div className="min-w-0">
+                              <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                                {entry.name}
+                              </div>
+                              <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                                {entry.party ? `${entry.party} · ` : ''}
+                                {entry.sec}
+                                {entry.qty > 0 ? ` · Last qty: ${entry.qty.toLocaleString()}` : ''}
+                                {entry.pack ? ` · ${entry.pack}` : ''}
+                              </div>
                             </div>
                           </div>
                           {canViewValues && entry.rate > 0 && (
@@ -737,7 +794,15 @@ export function NewOrderModal({
                         </span>
                         <button
                           type="button"
-                          onClick={() => setMode('repeat')}
+                          onClick={() => {
+                            setMode('repeat');
+                            const match = repeatCatalog.find(
+                              (e) => e.key === it.productName.trim().toLowerCase()
+                            );
+                            if (match) {
+                              preloadRowPhotos(it.key, match.designPhotoOrderId, match.refPhotoOrderId);
+                            }
+                          }}
                           className="font-bold underline text-amber-900 dark:text-amber-200"
                         >
                           Switch to Repeat Order (skip Design)
@@ -786,15 +851,24 @@ export function NewOrderModal({
                                       idx === 0 && !partyInput.trim()
                                     );
                                   }}
-                                  className="w-full px-3 py-2 text-left hover:bg-sky-50 dark:hover:bg-sky-950/40"
+                                  className="w-full px-3 py-2 text-left hover:bg-sky-50 dark:hover:bg-sky-950/40 flex items-center gap-2.5"
                                 >
-                                  <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                                    {entry.name}
-                                  </div>
-                                  <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                                    {entry.party ? `${entry.party} · ` : ''}
-                                    {entry.sec}
-                                    {entry.qty > 0 ? ` · ${entry.qty.toLocaleString()} pcs` : ''}
+                                  <ProductThumb
+                                    mediaOrderId={entry.designPhotoOrderId || entry.refPhotoOrderId}
+                                    productName={entry.name}
+                                    preferFinal={Boolean(entry.designPhotoOrderId)}
+                                    size="xs"
+                                    enableZoom={false}
+                                  />
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                                      {entry.name}
+                                    </div>
+                                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                      {entry.party ? `${entry.party} · ` : ''}
+                                      {entry.sec}
+                                      {entry.qty > 0 ? ` · ${entry.qty.toLocaleString()} pcs` : ''}
+                                    </div>
                                   </div>
                                 </button>
                               ))
@@ -885,15 +959,17 @@ export function NewOrderModal({
                       </div>
                     </div>
 
-                    {/* Sample photo upload (required for New Order, optional/reused for Repeat Order) */}
+                    {/* Sample photo upload (required for New Order, auto-loaded final photo for Repeat Order) */}
                     <div className="flex flex-wrap items-center gap-4 pt-1">
                       <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 hover:border-sky-600 cursor-pointer text-xs font-medium text-slate-700 dark:text-slate-300">
                         <ImagePlus className="w-4 h-4 text-sky-700 dark:text-sky-400" />
                         <span>
                           {mode === 'repeat'
                             ? previewPhoto
-                              ? 'Replace photo (optional — reused from previous order)'
-                              : 'Upload photo (optional for repeat order)'
+                              ? 'Change / replace photo (optional)'
+                              : loadingPhotoRowKey === it.key
+                                ? 'Loading previous final photo...'
+                                : 'Upload photo (optional for repeat order)'
                             : it.refPhoto
                               ? 'Change sample photo'
                               : 'Upload sample photo (required) *'}
@@ -906,11 +982,20 @@ export function NewOrderModal({
                         />
                       </label>
                       {previewPhoto && (
-                        <img
-                          src={previewPhoto}
-                          alt="Product preview"
-                          className="w-12 h-12 rounded-lg object-cover border border-slate-200 dark:border-slate-700"
-                        />
+                        <div className="flex items-center gap-2.5">
+                          <img
+                            src={previewPhoto}
+                            alt="Product preview"
+                            className="w-14 h-14 rounded-lg object-cover border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                          />
+                          {mode === 'repeat' && !it.refPhoto && (
+                            <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                              {it.reusedDesignPhoto
+                                ? '✓ Final approved design photo auto-loaded'
+                                : '✓ Previous sample photo auto-loaded'}
+                            </span>
+                          )}
+                        </div>
                       )}
                     </div>
                   </div>

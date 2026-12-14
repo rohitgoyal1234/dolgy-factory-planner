@@ -12,7 +12,14 @@ import {
 } from '../lib/factoryLogic';
 
 export function VendorHistoryView() {
-  const { vendors, orders } = useFactory();
+  const {
+    vendors,
+    orders,
+    hasMoreOrders,
+    loadingMoreOrders,
+    loadMoreOrders,
+    loadAllOrders,
+  } = useFactory();
   const [vendorName, setVendorName] = useState('');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
@@ -127,6 +134,32 @@ export function VendorHistoryView() {
           />
         </div>
       </div>
+
+      {hasMoreOrders && (
+        <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs text-amber-900 dark:text-amber-200">
+            Showing active orders + latest 500 historical orders. Load older history to inspect earlier supplier deliveries.
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={loadingMoreOrders}
+              onClick={() => void loadMoreOrders()}
+              className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-xs font-semibold text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/40 disabled:opacity-60"
+            >
+              {loadingMoreOrders ? 'Loading...' : 'Load 500 Older'}
+            </button>
+            <button
+              type="button"
+              disabled={loadingMoreOrders}
+              onClick={() => void loadAllOrders()}
+              className="px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold disabled:opacity-60"
+            >
+              {loadingMoreOrders ? 'Loading...' : 'Load All History'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {!vendorName ? (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-10 text-center text-sm text-slate-500 dark:text-slate-400">

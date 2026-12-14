@@ -15,7 +15,14 @@ export function SalesView({
 }: {
   onOpenDrilldown: (state: DrilldownState) => void;
 }) {
-  const { orders, canViewValues } = useFactory();
+  const {
+    orders,
+    canViewValues,
+    hasMoreOrders,
+    loadingMoreOrders,
+    loadMoreOrders,
+    loadAllOrders,
+  } = useFactory();
   const [monthFilter, setMonthFilter] = useState('ALL');
   const [partyFilter, setPartyFilter] = useState('ALL');
 
@@ -161,6 +168,32 @@ export function SalesView({
           </select>
         </div>
       </div>
+
+      {hasMoreOrders && (
+        <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs text-amber-900 dark:text-amber-200">
+            Showing all active orders + latest 500 historical items ({orders.length.toLocaleString()} loaded). Older dispatched orders exist in the database.
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={loadingMoreOrders}
+              onClick={() => void loadMoreOrders()}
+              className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-xs font-semibold text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/40 disabled:opacity-60"
+            >
+              {loadingMoreOrders ? 'Loading...' : 'Load 500 Older'}
+            </button>
+            <button
+              type="button"
+              disabled={loadingMoreOrders}
+              onClick={() => void loadAllOrders()}
+              className="px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold disabled:opacity-60"
+            >
+              {loadingMoreOrders ? 'Loading...' : 'Load All History'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 5 Summary KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">

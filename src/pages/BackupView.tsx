@@ -7,6 +7,9 @@ export function BackupView() {
   const {
     can,
     orders,
+    hasMoreOrders,
+    loadingMoreOrders,
+    loadAllOrders,
     parties,
     products,
     sections,
@@ -75,25 +78,47 @@ export function BackupView() {
       </div>
 
       {/* Download Card */}
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="font-bold text-base text-slate-900 dark:text-white">
-            Export Full Factory Backup
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
-            Currently stored: {orders.length} order items · {parties.length} parties · {products.length} products ·{' '}
-            {sections.length} sections · {vendors.length} vendors
-          </p>
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="font-bold text-base text-slate-900 dark:text-white">
+              Export Full Factory Backup
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+              Loaded in memory: {orders.length.toLocaleString()} order items{hasMoreOrders ? '+' : ''} ·{' '}
+              {parties.length.toLocaleString()} parties · {products.length.toLocaleString()} products ·{' '}
+              {sections.length.toLocaleString()} sections · {vendors.length.toLocaleString()} vendors
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {hasMoreOrders && (
+              <button
+                type="button"
+                disabled={loadingMoreOrders}
+                onClick={() => void loadAllOrders()}
+                className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 text-xs font-semibold hover:bg-amber-100 dark:hover:bg-amber-900/50 disabled:opacity-60"
+              >
+                {loadingMoreOrders ? 'Loading all orders...' : 'Load All Older Orders First'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleDownload}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 text-white text-sm font-semibold transition-colors"
+            >
+              <Download className="w-4 h-4" />
+              {hasMoreOrders ? `Download Loaded (${orders.length.toLocaleString()})` : 'Download JSON Backup'}
+            </button>
+          </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleDownload}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 text-white text-sm font-semibold transition-colors"
-        >
-          <Download className="w-4 h-4" />
-          Download JSON Backup
-        </button>
+        {hasMoreOrders && (
+          <div className="px-3.5 py-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 text-xs text-amber-900 dark:text-amber-200">
+            Active orders plus the latest 500 historical items are currently loaded. Click{' '}
+            <span className="font-semibold">Load All Older Orders First</span> before downloading to include every past dispatched order.
+          </div>
+        )}
       </section>
 
       {/* Restore Card */}

@@ -18,6 +18,7 @@ import {
   todayMidnightMs,
 } from '../lib/factoryLogic';
 import { PriorityLabel } from '../components/PriorityLabel';
+import { ProductThumb } from '../components/ProductThumb';
 
 export function ReportsView({
   onSelectOrderItem,
@@ -195,11 +196,16 @@ export function ReportsView({
                               <PriorityLabel priority={computePriority(o)} />
                             </td>
                             <td className="py-2.5 px-4">
-                              <div className="font-semibold text-slate-900 dark:text-white">
-                                {o.product}
-                              </div>
-                              <div className="text-xs text-slate-500 dark:text-slate-400">
-                                {o.id} · {o.sec} · {o.qty.toLocaleString()} pcs
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <ProductThumb item={o} size="xs" />
+                                <div className="min-w-0">
+                                  <div className="font-semibold text-slate-900 dark:text-white">
+                                    {o.product}
+                                  </div>
+                                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                                    {o.id} · {o.sec} · {o.qty.toLocaleString()} pcs
+                                  </div>
+                                </div>
                               </div>
                             </td>
                             <td className="py-2.5 px-4 text-xs text-slate-600 dark:text-slate-300">
@@ -268,9 +274,14 @@ export function ReportsView({
                           className="hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer"
                         >
                           <td className="py-2.5 px-4">
-                            <div className="font-semibold text-slate-900 dark:text-white">{o.product}</div>
-                            <div className="text-xs text-slate-500">
-                              {o.party} · {o.id}
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <ProductThumb item={o} size="xs" />
+                              <div className="min-w-0">
+                                <div className="font-semibold text-slate-900 dark:text-white">{o.product}</div>
+                                <div className="text-xs text-slate-500">
+                                  {o.party} · {o.id}
+                                </div>
+                              </div>
                             </div>
                           </td>
                           <td className="py-2.5 px-4 text-right tabular-nums">
@@ -311,12 +322,15 @@ export function ReportsView({
                     onClick={() => onSelectOrderItem(o)}
                     className="w-full px-5 py-3 flex items-center justify-between text-left hover:bg-slate-50 dark:hover:bg-slate-800/40"
                   >
-                    <div>
-                      <div className="font-semibold text-sm text-slate-900 dark:text-white">
-                        {o.product}
-                      </div>
-                      <div className="text-xs text-slate-500">
-                        {o.party} · {o.id} · {o.qty.toLocaleString()} pcs
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <ProductThumb item={o} size="xs" />
+                      <div className="min-w-0">
+                        <div className="font-semibold text-sm text-slate-900 dark:text-white truncate">
+                          {o.product}
+                        </div>
+                        <div className="text-xs text-slate-500 truncate">
+                          {o.party} · {o.id} · {o.qty.toLocaleString()} pcs
+                        </div>
                       </div>
                     </div>
                     <PriorityLabel priority={computePriority(o)} />
@@ -349,12 +363,15 @@ export function ReportsView({
                         onClick={() => onSelectOrderItem(e.item)}
                         className="w-full px-4 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40"
                       >
-                        <div className="min-w-0">
-                          <div className="text-sm font-medium text-slate-900 dark:text-white truncate">
-                            {e.item.product}
-                          </div>
-                          <div className="text-xs text-slate-500 truncate">
-                            {e.mat.vendor} · Due {formatShortDate(e.mat.ed)}
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <ProductThumb item={e.item} size="xs" />
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium text-slate-900 dark:text-white truncate">
+                              {e.item.product}
+                            </div>
+                            <div className="text-xs text-slate-500 truncate">
+                              {e.mat.vendor} · Due {formatShortDate(e.mat.ed)}
+                            </div>
                           </div>
                         </div>
                         <div className="text-right tabular-nums shrink-0">

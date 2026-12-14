@@ -18,6 +18,7 @@ import {
   vendorSupplies,
 } from '../lib/factoryLogic';
 import { MaterialStateLabel } from '../components/PriorityLabel';
+import { ProductThumb } from '../components/ProductThumb';
 
 export function MaterialTrackingView({
   materialFilter,
@@ -273,16 +274,19 @@ export function MaterialTrackingView({
                 className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3"
               >
                 <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <button
-                      type="button"
-                      onClick={() => onSelectOrderItem(item)}
-                      className="text-sm font-bold text-slate-900 dark:text-white hover:text-sky-700 dark:hover:text-sky-400 text-left truncate block max-w-full"
-                    >
-                      {item.product}
-                    </button>
-                    <div className="text-xs text-slate-500 dark:text-slate-400">
-                      {item.party} · {item.id} · {matName}
+                  <div className="flex items-center gap-3 min-w-0">
+                    <ProductThumb item={item} size="lg" />
+                    <div className="min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => onSelectOrderItem(item)}
+                        className="text-sm font-bold text-slate-900 dark:text-white hover:text-sky-700 dark:hover:text-sky-400 text-left truncate block max-w-full"
+                      >
+                        {item.product}
+                      </button>
+                      <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                        {item.party} · {item.id} · {matName}
+                      </div>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">

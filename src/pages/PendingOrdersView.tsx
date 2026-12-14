@@ -15,6 +15,7 @@ import {
   isActiveItem,
 } from '../lib/factoryLogic';
 import { PriorityLabel } from '../components/PriorityLabel';
+import { ProductThumb } from '../components/ProductThumb';
 
 export function PendingOrdersView({
   onSelectOrderItem,
@@ -228,9 +229,16 @@ export function PendingOrdersView({
                             <PriorityLabel priority={computePriority(o)} />
                           </td>
                           <td className="py-3 px-4 align-top">
-                            <div className="font-semibold text-slate-900 dark:text-white">{o.product}</div>
-                            <div className="text-xs text-slate-500 dark:text-slate-400">
-                              {o.id} {o.pack ? `· ${o.pack}` : ''}
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <ProductThumb item={o} size="md" />
+                              <div className="min-w-0">
+                                <div className="font-semibold text-slate-900 dark:text-white">
+                                  {o.product}
+                                </div>
+                                <div className="text-xs text-slate-500 dark:text-slate-400">
+                                  {o.id} {o.pack ? `· ${o.pack}` : ''}
+                                </div>
+                              </div>
                             </div>
                           </td>
                           <td className="py-3 px-4 align-top">{o.sec}</td>

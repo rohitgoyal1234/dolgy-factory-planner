@@ -112,7 +112,7 @@ export function MaterialOrderModal({
       j: buildMatRow('j', 'jar'),
     });
 
-    // Try loading design photo from this item or an earlier order of the same party+product
+    // Try loading design photo from this item or an earlier finalized order of the same product
     let cancelled = false;
     (async () => {
       const ownMedia = await fetchOrderMedia(item.id);
@@ -120,19 +120,28 @@ export function MaterialOrderModal({
         setDesignPhoto(ownMedia.designPhoto);
         return;
       }
-      const prevWithPhoto = orders.find(
-        (o) =>
-          o.id !== item.id &&
-          o.party === item.party &&
-          o.product === item.product &&
-          o.hasPhoto
-      );
-      if (prevWithPhoto) {
+      const itemProdLower = item.product.trim().toLowerCase();
+      const itemPartyLower = item.party.trim().toLowerCase();
+      const candidates = orders
+        .filter((o) => o.id !== item.id && o.hasPhoto && o.product.trim().toLowerCase() === itemProdLower)
+        .sort((a, b) => {
+          if (a.cancel !== b.cancel) return a.cancel ? 1 : -1;
+          const aSameParty = a.party.trim().toLowerCase() === itemPartyLower ? 0 : 1;
+          const bSameParty = b.party.trim().toLowerCase() === itemPartyLower ? 0 : 1;
+          if (aSameParty !== bSameParty) return aSameParty - bSameParty;
+          return (b.tl?.[0]?.t || 0) - (a.tl?.[0]?.t || 0);
+        });
+
+      for (const prevWithPhoto of candidates) {
         const prevMedia = await fetchOrderMedia(prevWithPhoto.id);
         if (!cancelled && prevMedia?.designPhoto) {
           setDesignPhoto(prevMedia.designPhoto);
           return;
         }
+      }
+      if (!cancelled && ownMedia?.refPhoto) {
+        setDesignPhoto(ownMedia.refPhoto);
+        return;
       }
       if (!cancelled) setDesignPhoto('');
     })();

@@ -26,6 +26,7 @@ import {
   isUrgentItem,
 } from '../lib/factoryLogic';
 import { PriorityLabel } from './PriorityLabel';
+import { ProductThumb } from './ProductThumb';
 
 type MatFilterId = 'all' | 'l+s' | 'o' | 'b' | 'c' | 't' | 'j';
 
@@ -558,22 +559,27 @@ export function OrderDrilldownModal({
                                   <PriorityLabel priority={computePriority(o)} />
                                 </td>
                                 <td className="py-2.5 px-4 align-top">
-                                  <div className="font-semibold text-slate-900 dark:text-white">
-                                    {o.product}
-                                  </div>
-                                  <div className="text-xs text-slate-500 dark:text-slate-400">
-                                    {o.id} · {o.party} · Ordered {getOrderDateLabel(o)}
-                                  </div>
-                                  {isUrgentItem(o) && (
-                                    <div className="text-xs font-semibold text-red-600 dark:text-red-400 mt-0.5">
-                                      Urgent — material pending
+                                  <div className="flex items-start gap-2.5 min-w-0">
+                                    <ProductThumb item={o} size="md" />
+                                    <div className="min-w-0">
+                                      <div className="font-semibold text-slate-900 dark:text-white">
+                                        {o.product}
+                                      </div>
+                                      <div className="text-xs text-slate-500 dark:text-slate-400">
+                                        {o.id} · {o.party} · Ordered {getOrderDateLabel(o)}
+                                      </div>
+                                      {isUrgentItem(o) && (
+                                        <div className="text-xs font-semibold text-red-600 dark:text-red-400 mt-0.5">
+                                          Urgent — material pending
+                                        </div>
+                                      )}
+                                      {delay > 0 && (
+                                        <div className="text-xs font-semibold text-red-600 dark:text-red-400 mt-0.5">
+                                          Delay risk — design {delay}d late
+                                        </div>
+                                      )}
                                     </div>
-                                  )}
-                                  {delay > 0 && (
-                                    <div className="text-xs font-semibold text-red-600 dark:text-red-400 mt-0.5">
-                                      Delay risk — design {delay}d late
-                                    </div>
-                                  )}
+                                  </div>
                                 </td>
                                 <td className="py-2.5 px-4 align-top text-slate-700 dark:text-slate-300">
                                   {o.sec}
