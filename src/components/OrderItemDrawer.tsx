@@ -6,6 +6,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  ClipboardCheck,
   Edit3,
   Image as ImageIcon,
   Lock,
@@ -15,7 +16,14 @@ import {
   X,
 } from 'lucide-react';
 import { MaterialChoiceInput, useFactory } from '../context/FactoryContext';
-import { MATERIAL_TYPES, MaterialKey, OrderItem, OrderMedia, STAGES } from '../types/factory';
+import {
+  MATERIAL_TYPES,
+  MaterialKey,
+  OrderItem,
+  OrderMedia,
+  STAGES,
+  StockMaterialType,
+} from '../types/factory';
 import {
   DAY_MS,
   canProduceQty,
@@ -25,8 +33,10 @@ import {
   formatINR,
   formatShortDate,
   formatTime,
+  getBatchSuggestion,
   getDesignDelayDays,
   getDesignElapsedDays,
+  getFinalDispatchQty,
   getItemStatusText,
   getItemValue,
   getMaterialDisplayName,
@@ -35,6 +45,8 @@ import {
   getMaterialStatusLabel,
   getNextStepGuidance,
   getOrderDateLabel,
+  getPlannedBatchQty,
+  getProductionWastage,
   getReceiptNote,
   hasLockedMaterial,
   isActiveItem,
@@ -64,8 +76,11 @@ export function OrderItemDrawer({
     activeSectionNames,
     can,
     canViewValues,
+    getProductPackingStock,
+    reconcilePackingStock,
     fetchOrderMedia,
     advanceOrderStage,
+    setOrderBatchQty,
     recordMaterialReceipt,
     closeMaterialShort,
     toggleMaterialLock,
@@ -84,6 +99,11 @@ export function OrderItemDrawer({
   const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
   const [delayReasonInput, setDelayReasonInput] = useState('');
   const [receiptInputs, setReceiptInputs] = useState<Record<string, string>>({});
+  const [batchQtyInput, setBatchQtyInput] = useState('');
+  const [showFinalQtyPrompt, setShowFinalQtyPrompt] = useState(false);
+  const [finalQtyInput, setFinalQtyInput] = useState('');
+  const [prodFinishRemark, setProdFinishRemark] = useState('');
+  const [submittingFinalQty, setSubmittingFinalQty] = useState(false);
   const [showMoreOptions, setShowMoreOptions] = useState(false);
 
   // Edit Order inline state
@@ -119,6 +139,14 @@ export function OrderItemDrawer({
     Record<string, { mode: 'order' | 'inv'; vendorId: string; qty: string; invQty: string; locked: boolean }>
   >({});
 
+  // Inline Physical Stock Check state for Label / Outer
+  const [drawerStockCheck, setDrawerStockCheck] = useState<{
+    openKey: StockMaterialType | null;
+    physicalQty: string;
+    note: string;
+    saving: boolean;
+  }>({ openKey: null, physicalQty: '', note: '', saving: false });
+
   const liveItem = item ? orders.find((o) => o.id === item.id) || item : null;
 
   useEffect(() => {
@@ -127,6 +155,7 @@ export function OrderItemDrawer({
     setReceiptInputs({});
     setEditing(false);
     setShowAddMat(false);
+    setDrawerStockCheck({ openKey: null, physicalQty: '', note: '', saving: false });
     setShowMoreOptions(false);
     setCancelReason('');
     setRevertReason('');
@@ -141,6 +170,18 @@ export function OrderItemDrawer({
     setEditReason('');
     setApplyDateToOrder(false);
     setExtraQty(String(liveItem.qty));
+    const sug = getBatchSuggestion(liveItem);
+    setBatchQtyInput(
+      liveItem.batchQty && liveItem.batchQty > 0
+        ? String(liveItem.batchQty)
+        : sug.hasExtraBatch
+          ? String(sug.maxBatchQty)
+          : String(liveItem.qty)
+    );
+    setShowFinalQtyPrompt(false);
+    setFinalQtyInput(String(getPlannedBatchQty(liveItem)));
+    setProdFinishRemark('');
+    setSubmittingFinalQty(false);
 
     let cancelled = false;
     (async () => {
@@ -177,7 +218,7 @@ export function OrderItemDrawer({
     return () => {
       cancelled = true;
     };
-  }, [fetchOrderMedia, liveItem?.id, liveItem?.hasPhoto, liveItem?.hasRef, liveItem?.stage, liveItem?.rep, orders]);
+  }, [fetchOrderMedia, liveItem?.id, liveItem?.hasPhoto, liveItem?.hasRef, liveItem?.stage, liveItem?.rep, liveItem?.qty, liveItem?.batchQty, orders]);
 
   if (!liveItem) return null;
 
@@ -199,16 +240,57 @@ export function OrderItemDrawer({
     'Design Done: Order Packing Material',
     'Move to Ready for Production',
     'Start Production',
-    'Production Finished',
+    'Ready to Dispatch',
     'Mark as Dispatched',
   ][liveItem.stage];
+
+  const batchSuggestion = getBatchSuggestion(liveItem);
+  const parsedBatchQty = Number(batchQtyInput) > 0 ? Math.round(Number(batchQtyInput)) : liveItem.qty;
+  const plannedBatchQty = getPlannedBatchQty(liveItem);
+  const rawFinalNum = Number(finalQtyInput);
+  const isValidFinalQty =
+    finalQtyInput.trim() !== '' &&
+    Number.isFinite(rawFinalNum) &&
+    Math.round(rawFinalNum) > 0 &&
+    Math.round(rawFinalNum) <= 100_000_000;
+  const parsedFinalQty = isValidFinalQty ? Math.round(rawFinalNum) : 0;
+  const previewWastage = isValidFinalQty ? Math.max(0, plannedBatchQty - parsedFinalQty) : 0;
+  const previewExtra = isValidFinalQty ? Math.max(0, parsedFinalQty - plannedBatchQty) : 0;
+  const previewWastagePct =
+    plannedBatchQty > 0 && previewWastage > 0 ? ((previewWastage / plannedBatchQty) * 100).toFixed(1) : '0';
+  const liveFinalReadyQty = getFinalDispatchQty(liveItem);
+  const liveProdWastage = getProductionWastage(liveItem);
 
   const handlePrimaryAdvance = () => {
     if (liveItem.stage === 1) {
       onOpenMaterialModal(liveItem);
       return;
     }
+    if (liveItem.stage === 3) {
+      advanceOrderStage(liveItem.id, '', parsedBatchQty);
+      return;
+    }
+    if (liveItem.stage === 4) {
+      setFinalQtyInput(String(plannedBatchQty));
+      setProdFinishRemark('');
+      setShowFinalQtyPrompt(true);
+      return;
+    }
     advanceOrderStage(liveItem.id);
+  };
+
+  const handleConfirmReadyToDispatch = async () => {
+    if (!isValidFinalQty) {
+      showToast('Enter a valid final ready quantity greater than 0.', 'error');
+      return;
+    }
+    setSubmittingFinalQty(true);
+    try {
+      await advanceOrderStage(liveItem.id, prodFinishRemark, undefined, parsedFinalQty);
+      setShowFinalQtyPrompt(false);
+    } finally {
+      setSubmittingFinalQty(false);
+    }
   };
 
   const handleSaveDelay = async () => {
@@ -401,9 +483,23 @@ export function OrderItemDrawer({
               )}
             </div>
           ) : liveItem.stage === 6 ? (
-            <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 flex items-center gap-3 text-emerald-800 dark:text-emerald-300 text-sm font-semibold">
-              <Check className="w-5 h-5 shrink-0" />
-              Dispatched to customer — order completed.
+            <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 space-y-1.5 text-emerald-800 dark:text-emerald-300">
+              <div className="flex items-center gap-3 text-sm font-semibold">
+                <Check className="w-5 h-5 shrink-0" />
+                Dispatched to customer — order completed.
+              </div>
+              {liveItem.finalQty && (
+                <div className="pl-8 text-xs font-medium tabular-nums flex flex-wrap gap-x-3 gap-y-1">
+                  <span>Final Dispatched: {liveItem.finalQty.toLocaleString()} pcs</span>
+                  {liveProdWastage > 0 ? (
+                    <span className="text-amber-700 dark:text-amber-300 font-semibold">
+                      Production Wastage: {liveProdWastage.toLocaleString()} pcs (from {plannedBatchQty.toLocaleString()} batch)
+                    </span>
+                  ) : (
+                    <span>0 production wastage</span>
+                  )}
+                </div>
+              )}
             </div>
           ) : (
             <div className="p-4 rounded-xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-900 space-y-3">
@@ -413,13 +509,256 @@ export function OrderItemDrawer({
               <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
                 {getNextStepGuidance(liveItem)}
               </p>
-              {canAdvanceCurrent ? (
+
+              {liveItem.stage === 3 && batchSuggestion.maxBatchQty > 0 && (
+                <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-sky-200/80 dark:border-sky-800/70 space-y-2.5">
+                  <div className="grid grid-cols-2 gap-3 text-xs">
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block">Customer Order Qty</span>
+                      <span className="text-sm font-bold text-slate-900 dark:text-white tabular-nums">
+                        {batchSuggestion.orderedQty.toLocaleString()} pcs
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block">
+                        Max Possible from Material
+                      </span>
+                      <span
+                        className={`text-sm font-bold tabular-nums ${
+                          batchSuggestion.hasExtraBatch
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-slate-900 dark:text-white'
+                        }`}
+                      >
+                        {batchSuggestion.maxBatchQty.toLocaleString()} pcs
+                        {batchSuggestion.hasExtraBatch
+                          ? ` (+${batchSuggestion.extraQty.toLocaleString()} extra)`
+                          : ''}
+                      </span>
+                    </div>
+                  </div>
+
+                  {batchSuggestion.materialBreakdown.length > 0 && (
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                      Received:{' '}
+                      {batchSuggestion.materialBreakdown
+                        .map((m) => `${m.label} ${m.received.toLocaleString()}`)
+                        .join(' · ')}
+                      {batchSuggestion.hasExtraBatch && batchSuggestion.limitingMaterials.length > 0
+                        ? ` (Limited by ${batchSuggestion.limitingMaterials.join(', ')})`
+                        : ''}
+                    </div>
+                  )}
+
+                  {batchSuggestion.hasExtraBatch && (
+                    <div className="p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/60 text-xs text-emerald-900 dark:text-emerald-200 leading-relaxed">
+                      Excess packing material received. Suggested batch:{' '}
+                      <strong className="tabular-nums">
+                        {batchSuggestion.maxBatchQty.toLocaleString()} pcs
+                      </strong>{' '}
+                      (+{batchSuggestion.extraQty.toLocaleString()} vs {batchSuggestion.orderedQty.toLocaleString()} ordered) so no label/outer goes waste.
+                    </div>
+                  )}
+
+                  {canAdvanceCurrent && (
+                    <div className="space-y-2 pt-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                          Batch Qty to Process
+                        </label>
+                        {batchSuggestion.hasExtraBatch && (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setBatchQtyInput(String(batchSuggestion.maxBatchQty))}
+                              className={`px-2 py-1 rounded text-[11px] font-semibold border transition-colors tabular-nums ${
+                                parsedBatchQty === batchSuggestion.maxBatchQty
+                                  ? 'bg-emerald-700 text-white border-emerald-700'
+                                  : 'bg-white dark:bg-slate-950 text-emerald-700 dark:text-emerald-400 border-emerald-300 dark:border-emerald-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
+                              }`}
+                            >
+                              Suggest Max: {batchSuggestion.maxBatchQty.toLocaleString()}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setBatchQtyInput(String(batchSuggestion.orderedQty))}
+                              className={`px-2 py-1 rounded text-[11px] font-semibold border transition-colors tabular-nums ${
+                                parsedBatchQty === batchSuggestion.orderedQty
+                                  ? 'bg-slate-800 text-white border-slate-800 dark:bg-slate-200 dark:text-slate-900'
+                                  : 'bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                              }`}
+                            >
+                              Order Qty: {batchSuggestion.orderedQty.toLocaleString()}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="number"
+                          min="1"
+                          inputMode="numeric"
+                          value={batchQtyInput}
+                          onChange={(e) => setBatchQtyInput(e.target.value)}
+                          className="flex-1 px-3 py-1.5 text-sm font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 tabular-nums focus:border-sky-600 focus:outline-none"
+                        />
+                        {parsedBatchQty !== (liveItem.batchQty || liveItem.qty) && (
+                          <button
+                            type="button"
+                            onClick={() => setOrderBatchQty(liveItem.id, parsedBatchQty)}
+                            className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+                          >
+                            Save Batch Plan
+                          </button>
+                        )}
+                      </div>
+
+                      {parsedBatchQty > batchSuggestion.maxBatchQty && (
+                        <div className="text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                          Note: {parsedBatchQty.toLocaleString()} pcs exceeds received material max ({batchSuggestion.maxBatchQty.toLocaleString()} pcs).
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {liveItem.stage === 5 && (
+                <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-sky-200/80 dark:border-sky-800/70 grid grid-cols-2 gap-3 text-xs">
+                  <div>
+                    <span className="text-slate-500 dark:text-slate-400 block">Final Ready for Dispatch</span>
+                    <span className="text-sm font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                      {liveFinalReadyQty.toLocaleString()} pcs
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 dark:text-slate-400 block">
+                      Production Wastage (vs {plannedBatchQty.toLocaleString()} batch)
+                    </span>
+                    <span
+                      className={`text-sm font-bold tabular-nums ${
+                        liveProdWastage > 0
+                          ? 'text-amber-700 dark:text-amber-400'
+                          : 'text-slate-700 dark:text-slate-200'
+                      }`}
+                    >
+                      {liveProdWastage > 0 ? `${liveProdWastage.toLocaleString()} pcs` : '0 pcs'}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {liveItem.stage === 4 && showFinalQtyPrompt && canAdvanceCurrent ? (
+                <div className="p-3.5 rounded-lg bg-white dark:bg-slate-900 border border-sky-300 dark:border-sky-800 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-900 dark:text-white">
+                      Final Quantity Ready for Dispatch
+                    </span>
+                    <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                      Planned Batch: <strong className="text-slate-800 dark:text-slate-200">{plannedBatchQty.toLocaleString()} pcs</strong>
+                      {plannedBatchQty !== liveItem.qty ? ` (Order ${liveItem.qty.toLocaleString()})` : ''}
+                    </span>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                        Final Ready Qty (pcs) *
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setFinalQtyInput(String(plannedBatchQty))}
+                        className="text-[11px] font-semibold text-sky-700 dark:text-sky-400 hover:underline tabular-nums"
+                      >
+                        Full Batch ({plannedBatchQty.toLocaleString()})
+                      </button>
+                    </div>
+                    <input
+                      type="number"
+                      min="1"
+                      inputMode="numeric"
+                      autoFocus
+                      value={finalQtyInput}
+                      onChange={(e) => setFinalQtyInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && isValidFinalQty && !submittingFinalQty) {
+                          e.preventDefault();
+                          void handleConfirmReadyToDispatch();
+                        }
+                      }}
+                      placeholder={`Enter ready qty (e.g. ${plannedBatchQty})`}
+                      className="w-full px-3 py-2 text-sm font-bold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 tabular-nums focus:border-sky-600 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={prodFinishRemark}
+                      onChange={(e) => setProdFinishRemark(e.target.value)}
+                      placeholder="Wastage / production remark (optional)"
+                      className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 focus:border-sky-600 focus:outline-none"
+                    />
+                  </div>
+
+                  {isValidFinalQty && (
+                    <div
+                      className={`p-2.5 rounded-lg border text-xs tabular-nums ${
+                        previewWastage > 0
+                          ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900/60 text-amber-900 dark:text-amber-200'
+                          : previewExtra > 0
+                            ? 'bg-sky-50 dark:bg-sky-950/30 border-sky-200 dark:border-sky-900/60 text-sky-900 dark:text-sky-200'
+                            : 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/60 text-emerald-900 dark:text-emerald-200'
+                      }`}
+                    >
+                      {previewWastage > 0 ? (
+                        <>
+                          Production Wastage: <strong>{previewWastage.toLocaleString()} pcs</strong> ({previewWastagePct}% of{' '}
+                          {plannedBatchQty.toLocaleString()} pcs) — will be saved in record &amp; timeline.
+                        </>
+                      ) : previewExtra > 0 ? (
+                        <>
+                          +{previewExtra.toLocaleString()} extra pcs ready above planned batch ({plannedBatchQty.toLocaleString()} pcs) · 0 wastage.
+                        </>
+                      ) : (
+                        <>0 production wastage — full batch ({plannedBatchQty.toLocaleString()} pcs) ready to dispatch.</>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-end gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      disabled={submittingFinalQty}
+                      onClick={() => setShowFinalQtyPrompt(false)}
+                      className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!isValidFinalQty || submittingFinalQty}
+                      onClick={() => void handleConfirmReadyToDispatch()}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 dark:hover:bg-sky-500 text-white text-xs font-semibold disabled:opacity-60 tabular-nums"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      {submittingFinalQty
+                        ? 'Saving...'
+                        : `Confirm Ready to Dispatch (${parsedFinalQty.toLocaleString()} pcs)`}
+                    </button>
+                  </div>
+                </div>
+              ) : canAdvanceCurrent ? (
                 <button
                   type="button"
                   onClick={handlePrimaryAdvance}
                   className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 dark:hover:bg-sky-500 text-white text-sm font-semibold transition-colors"
                 >
-                  <span>{advanceButtonLabel}</span>
+                  <span>
+                    {liveItem.stage === 3 && parsedBatchQty !== liveItem.qty
+                      ? `${advanceButtonLabel} (${parsedBatchQty.toLocaleString()} pcs batch)`
+                      : liveItem.stage === 5 && liveItem.finalQty
+                        ? `${advanceButtonLabel} (${liveItem.finalQty.toLocaleString()} pcs)`
+                        : advanceButtonLabel}
+                  </span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
               ) : (
@@ -472,10 +811,40 @@ export function OrderItemDrawer({
           {/* Key Specs Grid */}
           <div className="grid grid-cols-2 gap-4 py-4 border-y border-slate-100 dark:border-slate-800 text-sm">
             <div>
-              <div className="text-xs text-slate-500 dark:text-slate-400">Quantity</div>
+              <div className="text-xs text-slate-500 dark:text-slate-400">Order Qty</div>
               <div className="font-semibold tabular-nums mt-0.5">
                 {liveItem.qty.toLocaleString()} pcs
               </div>
+              {batchSuggestion.hasCustomBatch ? (
+                <div className="text-xs font-semibold text-sky-700 dark:text-sky-400 tabular-nums mt-0.5">
+                  Batch: {batchSuggestion.plannedBatchQty.toLocaleString()} pcs (
+                  {batchSuggestion.plannedBatchQty > liveItem.qty
+                    ? `+${(batchSuggestion.plannedBatchQty - liveItem.qty).toLocaleString()} extra`
+                    : `${(batchSuggestion.plannedBatchQty - liveItem.qty).toLocaleString()} vs order`}
+                  )
+                </div>
+              ) : (
+                batchSuggestion.hasExtraBatch &&
+                liveItem.stage >= 2 &&
+                liveItem.stage <= 4 && (
+                  <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums mt-0.5">
+                    Max possible: {batchSuggestion.maxBatchQty.toLocaleString()} pcs (+
+                    {batchSuggestion.extraQty.toLocaleString()} extra)
+                  </div>
+                )
+              )}
+              {liveItem.stage >= 5 && liveItem.finalQty && (
+                <div className="text-xs font-semibold tabular-nums mt-0.5 space-y-0.5">
+                  <div className="text-emerald-700 dark:text-emerald-400">
+                    Final Ready: {liveItem.finalQty.toLocaleString()} pcs
+                  </div>
+                  {liveProdWastage > 0 && (
+                    <div className="text-amber-700 dark:text-amber-400">
+                      Prod. Wastage: {liveProdWastage.toLocaleString()} pcs
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
             <div>
               <div className="text-xs text-slate-500 dark:text-slate-400">Dispatch Date</div>
@@ -578,8 +947,16 @@ export function OrderItemDrawer({
                       </button>
                     )}
                   {liveItem.stage >= 2 && liveItem.stage <= 4 && (
-                    <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
-                      Can make now: {canProduceQty(liveItem).toLocaleString()} / {liveItem.qty.toLocaleString()}
+                    <span
+                      className={`text-xs font-semibold tabular-nums ${
+                        batchSuggestion.hasExtraBatch
+                          ? 'text-emerald-700 dark:text-emerald-400'
+                          : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      {batchSuggestion.hasExtraBatch
+                        ? `Max batch: ${batchSuggestion.maxBatchQty.toLocaleString()} (+${batchSuggestion.extraQty.toLocaleString()} vs ${liveItem.qty.toLocaleString()} order)`
+                        : `Can make now: ${canProduceQty(liveItem).toLocaleString()} / ${liveItem.qty.toLocaleString()}`}
                     </span>
                   )}
                 </div>
@@ -605,6 +982,22 @@ export function OrderItemDrawer({
                     const matchingVendors = activeVendors.filter((v) => vendorSupplies(v.mat, matName));
                     const pVendorChoices = matchingVendors.length ? matchingVendors : activeVendors;
 
+                    const isTrackedStock = (k === 'l' || k === 'o') && idx === 0;
+                    const stockKey = k as StockMaterialType;
+                    const prodStock = isTrackedStock ? getProductPackingStock(liveItem.product) : undefined;
+                    const bookStockQty = prodStock
+                      ? k === 'l'
+                        ? prodStock.labelStock
+                        : prodStock.outerStock
+                      : 0;
+                    const isStockCheckOpen = isTrackedStock && drawerStockCheck.openKey === stockKey;
+                    const parsedDrawerPhys = Number(drawerStockCheck.physicalQty);
+                    const validDrawerPhys =
+                      drawerStockCheck.physicalQty.trim() !== '' &&
+                      Number.isFinite(parsedDrawerPhys) &&
+                      parsedDrawerPhys >= 0;
+                    const roundedDrawerPhys = validDrawerPhys ? Math.round(parsedDrawerPhys) : 0;
+
                     return (
                       <div
                         key={fieldKey}
@@ -612,8 +1005,21 @@ export function OrderItemDrawer({
                       >
                         <div className="flex items-center justify-between gap-2">
                           <div>
-                            <div className="text-sm font-semibold text-slate-900 dark:text-white">
-                              {matName} · {m.vendor}
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-semibold text-slate-900 dark:text-white">
+                                {matName} · {m.vendor}
+                              </span>
+                              {isTrackedStock && (
+                                <span
+                                  className={`text-[11px] font-semibold px-1.5 py-0.5 rounded tabular-nums ${
+                                    bookStockQty > 0
+                                      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                                      : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                                  }`}
+                                >
+                                  Stock: {bookStockQty.toLocaleString()} pcs
+                                </span>
+                              )}
                             </div>
                             <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                               {m.pendingOrder
@@ -624,6 +1030,27 @@ export function OrderItemDrawer({
                             </div>
                           </div>
                           <div className="flex items-center gap-2.5 shrink-0">
+                            {isTrackedStock && active && canManageMats && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDrawerStockCheck((prev) =>
+                                    prev.openKey === stockKey
+                                      ? { openKey: null, physicalQty: '', note: '', saving: false }
+                                      : {
+                                          openKey: stockKey,
+                                          physicalQty: prodStock ? String(bookStockQty) : '',
+                                          note: '',
+                                          saving: false,
+                                        }
+                                  )
+                                }
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-700 dark:text-sky-400 hover:underline whitespace-nowrap"
+                              >
+                                <ClipboardCheck className="w-3.5 h-3.5" />
+                                {isStockCheckOpen ? 'Close Check' : 'Physical Check'}
+                              </button>
+                            )}
                             {m.locked && (
                               <span
                                 className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 dark:text-amber-400 whitespace-nowrap"
@@ -636,6 +1063,107 @@ export function OrderItemDrawer({
                             <MaterialStateLabel label={statusLbl} />
                           </div>
                         </div>
+
+                        {isStockCheckOpen && (
+                          <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                              <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                Physical {matName} Stock Check
+                              </span>
+                              <span className="text-slate-500 dark:text-slate-400 tabular-nums">
+                                Book Stock: <strong>{bookStockQty.toLocaleString()} pcs</strong>
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              <input
+                                type="number"
+                                min="0"
+                                inputMode="numeric"
+                                value={drawerStockCheck.physicalQty}
+                                onChange={(e) =>
+                                  setDrawerStockCheck((prev) => ({ ...prev, physicalQty: e.target.value }))
+                                }
+                                placeholder="Physical qty on shelf"
+                                className="px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 tabular-nums"
+                              />
+                              <input
+                                type="text"
+                                value={drawerStockCheck.note}
+                                onChange={(e) =>
+                                  setDrawerStockCheck((prev) => ({ ...prev, note: e.target.value }))
+                                }
+                                placeholder="Wastage / check note (optional)"
+                                className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                              />
+                            </div>
+                            {validDrawerPhys && (
+                              <div className="text-[11px] tabular-nums">
+                                {!prodStock ? (
+                                  <span className="text-sky-700 dark:text-sky-400 font-semibold">
+                                    Opening {matName.toLowerCase()} stock will be set to {roundedDrawerPhys.toLocaleString()} pcs.
+                                  </span>
+                                ) : bookStockQty > roundedDrawerPhys ? (
+                                  <span className="text-amber-700 dark:text-amber-400 font-semibold">
+                                    Wastage: {(bookStockQty - roundedDrawerPhys).toLocaleString()} pcs (Expected {bookStockQty.toLocaleString()}, Physical {roundedDrawerPhys.toLocaleString()})
+                                  </span>
+                                ) : roundedDrawerPhys > bookStockQty ? (
+                                  <span className="text-sky-700 dark:text-sky-400 font-semibold">
+                                    +{(roundedDrawerPhys - bookStockQty).toLocaleString()} pcs extra vs system stock
+                                  </span>
+                                ) : (
+                                  <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                                    Matches system stock ({roundedDrawerPhys.toLocaleString()} pcs · 0 wastage)
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                            <div className="flex justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDrawerStockCheck({ openKey: null, physicalQty: '', note: '', saving: false })
+                                }
+                                className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                disabled={drawerStockCheck.saving || !validDrawerPhys}
+                                onClick={async () => {
+                                  if (!validDrawerPhys) return;
+                                  setDrawerStockCheck((prev) => ({ ...prev, saving: true }));
+                                  try {
+                                    await reconcilePackingStock({
+                                      productName: liveItem.product,
+                                      type: stockKey,
+                                      physicalQty: roundedDrawerPhys,
+                                      note: drawerStockCheck.note.trim() || `Physical check for ${liveItem.ord}`,
+                                      orderItemId: liveItem.id,
+                                    });
+                                    setPendingForms((prev) => ({
+                                      ...prev,
+                                      [fieldKey]: {
+                                        ...(prev[fieldKey] || pForm),
+                                        invQty: String(roundedDrawerPhys),
+                                      },
+                                    }));
+                                    setDrawerStockCheck({ openKey: null, physicalQty: '', note: '', saving: false });
+                                  } catch (err) {
+                                    showToast(
+                                      err instanceof Error ? err.message : 'Failed to save physical count',
+                                      'error'
+                                    );
+                                    setDrawerStockCheck((prev) => ({ ...prev, saving: false }));
+                                  }
+                                }}
+                                className="px-3 py-1 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold disabled:opacity-60"
+                              >
+                                {drawerStockCheck.saving ? 'Saving...' : 'Save Physical Count'}
+                              </button>
+                            </div>
+                          </div>
+                        )}
 
                         {m.pendingOrder && active && canManageMats && (
                           <div className="p-3 rounded-lg bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-900/50 space-y-2.5">
@@ -665,7 +1193,13 @@ export function OrderItemDrawer({
                                   onClick={() =>
                                     setPendingForms((prev) => ({
                                       ...prev,
-                                      [fieldKey]: { ...pForm, mode: 'inv' },
+                                      [fieldKey]: {
+                                        ...pForm,
+                                        mode: 'inv',
+                                        invQty:
+                                          pForm.invQty ||
+                                          (isTrackedStock && bookStockQty > 0 ? String(bookStockQty) : ''),
+                                      },
                                     }))
                                   }
                                   className={`px-2 py-0.5 rounded font-semibold ${

@@ -14,6 +14,7 @@ export function BackupView() {
     products,
     sections,
     vendors,
+    packingStocks,
     exportBackupJson,
     importBackupJson,
     showToast,
@@ -86,8 +87,9 @@ export function BackupView() {
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
               Loaded in memory: {orders.length.toLocaleString()} order items{hasMoreOrders ? '+' : ''} ·{' '}
-              {parties.length.toLocaleString()} parties · {products.length.toLocaleString()} products ·{' '}
-              {sections.length.toLocaleString()} sections · {vendors.length.toLocaleString()} vendors
+              {packingStocks.length.toLocaleString()} stock items · {parties.length.toLocaleString()} parties ·{' '}
+              {products.length.toLocaleString()} products · {sections.length.toLocaleString()} sections ·{' '}
+              {vendors.length.toLocaleString()} vendors
             </p>
           </div>
 

@@ -14,6 +14,7 @@ import {
   getMaterialPendingQty,
   getMaterialReceivedQty,
   getMaterialStatusLabel,
+  getProductionWastage,
   isoDate,
   todayMidnightMs,
 } from '../lib/factoryLogic';
@@ -204,6 +205,11 @@ export function ReportsView({
                                   </div>
                                   <div className="text-xs text-slate-500 dark:text-slate-400">
                                     {o.id} · {o.sec} · {o.qty.toLocaleString()} pcs
+                                    {o.batchQty && o.batchQty !== o.qty ? ` · Batch: ${o.batchQty.toLocaleString()}` : ''}
+                                    {o.stage >= 5 && o.finalQty ? ` · Final: ${o.finalQty.toLocaleString()}` : ''}
+                                    {o.stage >= 5 && getProductionWastage(o) > 0
+                                      ? ` · Wastage: ${getProductionWastage(o).toLocaleString()}`
+                                      : ''}
                                   </div>
                                 </div>
                               </div>

@@ -4,16 +4,19 @@ import { useFactory } from '../context/FactoryContext';
 import { MaterialKey, OrderItem, STAGES } from '../types/factory';
 import {
   PRIORITY_RANK,
-  canProduceQty,
   computePriority,
   daysUntilDispatch,
   formatINR,
   formatShortDate,
+  getBatchSuggestion,
   getItemValue,
   getMaterialReceivedQty,
   getOrderDateLabel,
+  getProductionWastage,
   getReceiptNote,
   isActiveItem,
+  isMaterialsComplete,
+  maxProducibleQty,
 } from '../lib/factoryLogic';
 import { PriorityLabel } from '../components/PriorityLabel';
 import { ProductThumb } from '../components/ProductThumb';
@@ -25,6 +28,7 @@ export function ProductionPlanningView({
 }) {
   const { orders, activeSectionNames, canViewValues } = useFactory();
   const [selectedSection, setSelectedSection] = useState<string>('ALL');
+  const [focusMode, setFocusMode] = useState<'all' | 'ready' | 'extra'>('all');
 
   const activeOrders = useMemo(
     () =>
@@ -46,20 +50,40 @@ export function ProductionPlanningView({
     }));
   }, [activeOrders, activeSectionNames]);
 
+  const readyCount = useMemo(
+    () => activeOrders.filter((o) => o.stage === 3 || (o.stage === 2 && isMaterialsComplete(o))).length,
+    [activeOrders]
+  );
+
+  const extraBatchCount = useMemo(
+    () => activeOrders.filter((o) => maxProducibleQty(o) > o.qty).length,
+    [activeOrders]
+  );
+
   const filtered = useMemo(() => {
-    if (selectedSection === 'ALL') return activeOrders;
-    return activeOrders.filter((o) => o.sec === selectedSection);
-  }, [activeOrders, selectedSection]);
+    return activeOrders.filter((o) => {
+      if (selectedSection !== 'ALL' && o.sec !== selectedSection) return false;
+      if (focusMode === 'ready') {
+        return o.stage === 3 || (o.stage === 2 && isMaterialsComplete(o));
+      }
+      if (focusMode === 'extra') {
+        return maxProducibleQty(o) > o.qty;
+      }
+      return true;
+    });
+  }, [activeOrders, focusMode, selectedSection]);
 
   const totals = useMemo(() => {
     return filtered.reduce(
       (acc, o) => {
+        const maxMake = maxProducibleQty(o);
         acc.qty += o.qty || 0;
-        acc.ready += canProduceQty(o);
+        acc.ready += maxMake;
+        acc.extra += Math.max(0, maxMake - (o.qty || 0));
         acc.val += getItemValue(o);
         return acc;
       },
-      { qty: 0, ready: 0, val: 0 }
+      { qty: 0, ready: 0, extra: 0, val: 0 }
     );
   }, [filtered]);
 
@@ -93,8 +117,44 @@ export function ProductionPlanningView({
         <div>
           <h1 className="text-xl font-bold text-slate-900 dark:text-white">Production Planning</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            See exactly how many units can be manufactured right now per section based on received packing materials.
+            Compare Customer Order Qty with max manufacturable batch from received packing materials so excess labels/outers are never wasted.
           </p>
+        </div>
+
+        <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg">
+          <button
+            type="button"
+            onClick={() => setFocusMode('all')}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors tabular-nums ${
+              focusMode === 'all'
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            All Active ({activeOrders.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setFocusMode('ready')}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors tabular-nums ${
+              focusMode === 'ready'
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            Ready for Production ({readyCount})
+          </button>
+          <button
+            type="button"
+            onClick={() => setFocusMode('extra')}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors tabular-nums ${
+              focusMode === 'extra'
+                ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            Extra Batch Available ({extraBatchCount})
+          </button>
         </div>
       </div>
 
@@ -142,10 +202,15 @@ export function ProductionPlanningView({
           </div>
         </div>
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Can Produce Now</div>
+          <div className="text-xs text-slate-500 dark:text-slate-400">Max Can Produce Now</div>
           <div className="text-2xl font-bold tabular-nums text-emerald-700 dark:text-emerald-400 mt-1">
             {totals.ready.toLocaleString()}
           </div>
+          {totals.extra > 0 && (
+            <div className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400 mt-0.5 tabular-nums">
+              +{totals.extra.toLocaleString()} pcs extra from excess material
+            </div>
+          )}
         </div>
         {canViewValues && (
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
@@ -163,7 +228,7 @@ export function ProductionPlanningView({
           <div className="py-12 text-center space-y-2">
             <Factory className="w-8 h-8 text-slate-300 dark:text-slate-700 mx-auto" />
             <div className="text-sm font-medium text-slate-500 dark:text-slate-400">
-              No active items in {selectedSection === 'ALL' ? 'any section' : selectedSection}.
+              No active items match this filter in {selectedSection === 'ALL' ? 'any section' : selectedSection}.
             </div>
           </div>
         ) : (
@@ -184,13 +249,14 @@ export function ProductionPlanningView({
                   <th className="py-3 px-4 text-right">Bottle</th>
                   <th className="py-3 px-4 text-right">Cap</th>
                   <th className="py-3 px-4 text-right">Jar</th>
-                  <th className="py-3 px-4 text-right">Can Make</th>
+                  <th className="py-3 px-4 text-right">Max Batch</th>
                   <th className="py-3 px-4">Stage</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {filtered.map((o) => {
-                  const canMake = canProduceQty(o);
+                  const suggestion = getBatchSuggestion(o);
+                  const canMake = suggestion.maxBatchQty;
                   const d = daysUntilDispatch(o);
                   return (
                     <tr
@@ -227,8 +293,27 @@ export function ProductionPlanningView({
                           {d < 0 ? `${-d}d late` : `${d}d left`}
                         </div>
                       </td>
-                      <td className="py-3 px-4 align-top text-right tabular-nums font-medium">
-                        {o.qty.toLocaleString()}
+                      <td className="py-3 px-4 align-top text-right tabular-nums">
+                        <div className="font-medium text-slate-900 dark:text-white">
+                          {o.qty.toLocaleString()}
+                        </div>
+                        {suggestion.hasCustomBatch && (
+                          <div className="text-[11px] font-semibold text-sky-700 dark:text-sky-400 whitespace-nowrap">
+                            Batch: {suggestion.plannedBatchQty.toLocaleString()}
+                          </div>
+                        )}
+                        {o.stage >= 5 && o.finalQty && (
+                          <div className="text-[11px] font-semibold whitespace-nowrap">
+                            <div className="text-emerald-700 dark:text-emerald-400">
+                              Ready: {o.finalQty.toLocaleString()}
+                            </div>
+                            {getProductionWastage(o) > 0 && (
+                              <div className="text-amber-700 dark:text-amber-400">
+                                Wastage: {getProductionWastage(o).toLocaleString()}
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </td>
                       {canViewValues && (
                         <td className="py-3 px-4 align-top text-right tabular-nums text-slate-700 dark:text-slate-300">
@@ -254,6 +339,18 @@ export function ProductionPlanningView({
                         >
                           {canMake.toLocaleString()}
                         </span>
+                        {suggestion.hasExtraBatch && (
+                          <div
+                            className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap"
+                            title={
+                              suggestion.limitingMaterials.length
+                                ? `Limited by ${suggestion.limitingMaterials.join(', ')}`
+                                : undefined
+                            }
+                          >
+                            +{suggestion.extraQty.toLocaleString()} extra
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-4 align-top text-xs font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
                         {STAGES[o.stage]}

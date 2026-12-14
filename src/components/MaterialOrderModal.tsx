@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowLeft, ImagePlus, Lock, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle2, ClipboardCheck, ImagePlus, Lock, X } from 'lucide-react';
 import { MaterialChoiceInput, useFactory } from '../context/FactoryContext';
-import { MATERIAL_TYPES, MaterialKey, OrderItem } from '../types/factory';
+import { MATERIAL_TYPES, MaterialKey, OrderItem, StockMaterialType } from '../types/factory';
 import {
   DAY_MS,
   compressImageFile,
@@ -21,6 +21,13 @@ interface MatFormState {
   locked: boolean;
 }
 
+interface InlineStockCheckState {
+  open: boolean;
+  physicalQty: string;
+  note: string;
+  saving: boolean;
+}
+
 export function MaterialOrderModal({
   item,
   onClose,
@@ -32,6 +39,8 @@ export function MaterialOrderModal({
     vendors,
     products,
     orders,
+    getProductPackingStock,
+    reconcilePackingStock,
     fetchOrderMedia,
     moveToAwaitingMaterials,
     showToast,
@@ -52,10 +61,33 @@ export function MaterialOrderModal({
     j: { selected: false, mode: 'order', vendorId: '', qty: '', invAvailable: '', locked: false },
   });
 
+  const [stockCheck, setStockCheck] = useState<Record<StockMaterialType, InlineStockCheckState>>({
+    l: { open: false, physicalQty: '', note: '', saving: false },
+    o: { open: false, physicalQty: '', note: '', saving: false },
+  });
+
+  const productStock = item ? getProductPackingStock(item.product) : undefined;
+
   useEffect(() => {
     if (!item) return;
     setError('');
     setDelayReason(item.delayWhy || '');
+
+    const currentStock = getProductPackingStock(item.product);
+    setStockCheck({
+      l: {
+        open: false,
+        physicalQty: currentStock ? String(currentStock.labelStock) : '',
+        note: '',
+        saving: false,
+      },
+      o: {
+        open: false,
+        physicalQty: currentStock ? String(currentStock.outerStock) : '',
+        note: '',
+        saving: false,
+      },
+    });
 
     // Pre-select packing materials from item.mat (for repeat orders) or Product Master
     const prod = products.find((p) => p.name.toLowerCase() === item.product.toLowerCase());
@@ -72,6 +104,13 @@ export function MaterialOrderModal({
       const selected = existingKeys.length
         ? existingKeys.includes(key)
         : savedList.includes(labelName.toLowerCase());
+      const defaultInv =
+        key === 'l' && currentStock && currentStock.labelStock > 0
+          ? String(currentStock.labelStock)
+          : key === 'o' && currentStock && currentStock.outerStock > 0
+            ? String(currentStock.outerStock)
+            : '';
+
       if (existing && !existing.pendingOrder) {
         if (existing.inv) {
           return {
@@ -88,7 +127,7 @@ export function MaterialOrderModal({
           mode: 'order',
           vendorId: existing.vid || '',
           qty: String(existing.qty || item.qty),
-          invAvailable: '',
+          invAvailable: defaultInv,
           locked: Boolean(existing.locked),
         };
       }
@@ -97,7 +136,7 @@ export function MaterialOrderModal({
         mode: 'order',
         vendorId: '',
         qty: qtyStr,
-        invAvailable: '',
+        invAvailable: defaultInv,
         locked: false,
       };
     };
@@ -149,7 +188,7 @@ export function MaterialOrderModal({
     return () => {
       cancelled = true;
     };
-  }, [fetchOrderMedia, item, orders, products]);
+  }, [fetchOrderMedia, item?.id]);
 
   const activeVendors = useMemo(() => vendors.filter((v) => v.active), [vendors]);
 
@@ -164,6 +203,40 @@ export function MaterialOrderModal({
       setDesignPhoto(compressed);
     } catch {
       showToast('Could not use this image. Try a smaller photo.', 'error');
+    }
+  };
+
+  const handleSavePhysicalCheck = async (stockKey: StockMaterialType) => {
+    const chk = stockCheck[stockKey];
+    const parsed = Number(chk.physicalQty);
+    if (chk.physicalQty.trim() === '' || !Number.isFinite(parsed) || parsed < 0) {
+      showToast('Enter a valid physical count (0 or more).', 'error');
+      return;
+    }
+    const physicalQty = Math.round(parsed);
+    setStockCheck((prev) => ({ ...prev, [stockKey]: { ...prev[stockKey], saving: true } }));
+    try {
+      await reconcilePackingStock({
+        productName: item.product,
+        type: stockKey,
+        physicalQty,
+        note: chk.note.trim() || `Physical check for ${item.ord}`,
+        orderItemId: item.id,
+      });
+      setStockCheck((prev) => ({
+        ...prev,
+        [stockKey]: { open: false, physicalQty: String(physicalQty), note: '', saving: false },
+      }));
+      setMatState((prev) => ({
+        ...prev,
+        [stockKey]: {
+          ...prev[stockKey],
+          invAvailable: String(physicalQty),
+        },
+      }));
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to save physical count', 'error');
+      setStockCheck((prev) => ({ ...prev, [stockKey]: { ...prev[stockKey], saving: false } }));
     }
   };
 
@@ -256,9 +329,10 @@ export function MaterialOrderModal({
           {item.rep && (
             <div className="p-3.5 rounded-xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-900 text-xs text-sky-900 dark:text-sky-200">
               <span className="font-semibold">Repeat Order (Awaiting Materials):</span> Check{' '}
-              <span className="font-semibold">Own Inventory</span> for items in stock, or select{' '}
+              <span className="font-semibold">Physical Check</span> to verify shelf stock &amp; log wastage, use{' '}
+              <span className="font-semibold">Own Inventory</span>, or select{' '}
               <span className="font-semibold">Order Now</span> /{' '}
-              <span className="font-semibold">Order Later</span> for each packing material.
+              <span className="font-semibold">Order Later</span>.
             </div>
           )}
 
@@ -342,6 +416,24 @@ export function MaterialOrderModal({
               const st = matState[key];
               if (!st.selected) return null;
 
+              const isTrackedStock = key === 'l' || key === 'o';
+              const stockKey = key as StockMaterialType;
+              const bookQty = isTrackedStock
+                ? productStock
+                  ? key === 'l'
+                    ? productStock.labelStock
+                    : productStock.outerStock
+                  : 0
+                : 0;
+              const hasStockRecord = Boolean(productStock);
+              const chk = isTrackedStock ? stockCheck[stockKey] : null;
+              const parsedPhys = chk ? Number(chk.physicalQty) : NaN;
+              const validPhys =
+                Boolean(chk) && chk!.physicalQty.trim() !== '' && Number.isFinite(parsedPhys) && parsedPhys >= 0;
+              const roundedPhys = validPhys ? Math.round(parsedPhys) : 0;
+              const wastagePreview = hasStockRecord && validPhys ? Math.max(0, bookQty - roundedPhys) : 0;
+              const excessPreview = hasStockRecord && validPhys ? Math.max(0, roundedPhys - bookQty) : 0;
+
               const matchingVendors = activeVendors.filter((v) => vendorSupplies(v.mat, label));
               const vendorList = matchingVendors.length ? matchingVendors : activeVendors;
               const selectedVendor = activeVendors.find((v) => v.id === st.vendorId);
@@ -351,9 +443,48 @@ export function MaterialOrderModal({
               return (
                 <div key={key} className="pt-4 first:pt-0 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-sm font-bold text-slate-900 dark:text-white">
-                      {label}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-bold text-slate-900 dark:text-white">
+                        {label}
+                      </span>
+                      {isTrackedStock && (
+                        <>
+                          <span
+                            className={`text-[11px] font-semibold px-2 py-0.5 rounded-md tabular-nums ${
+                              bookQty > 0
+                                ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                                : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                            }`}
+                          >
+                            {hasStockRecord
+                              ? `Book Stock: ${bookQty.toLocaleString()} pcs`
+                              : 'Stock: 0 (no record yet)'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setStockCheck((prev) => ({
+                                ...prev,
+                                [stockKey]: {
+                                  ...prev[stockKey],
+                                  open: !prev[stockKey].open,
+                                  physicalQty: prev[stockKey].open
+                                    ? prev[stockKey].physicalQty
+                                    : hasStockRecord
+                                      ? String(bookQty)
+                                      : '',
+                                },
+                              }))
+                            }
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-700 dark:text-sky-400 hover:underline"
+                          >
+                            <ClipboardCheck className="w-3.5 h-3.5" />
+                            {chk?.open ? 'Hide Physical Check' : 'Physical Check'}
+                          </button>
+                        </>
+                      )}
+                    </div>
+
                     <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg">
                       <button
                         type="button"
@@ -376,7 +507,13 @@ export function MaterialOrderModal({
                         onClick={() =>
                           setMatState((prev) => ({
                             ...prev,
-                            [key]: { ...prev[key], mode: 'inv' },
+                            [key]: {
+                              ...prev[key],
+                              mode: 'inv',
+                              invAvailable:
+                                prev[key].invAvailable ||
+                                (isTrackedStock && bookQty > 0 ? String(bookQty) : ''),
+                            },
                           }))
                         }
                         className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors ${
@@ -405,6 +542,95 @@ export function MaterialOrderModal({
                       </button>
                     </div>
                   </div>
+
+                  {/* Inline Physical Check & Wastage Matching Box */}
+                  {isTrackedStock && chk?.open && (
+                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="font-semibold text-slate-800 dark:text-slate-200">
+                          Physical {label} Count &amp; Wastage Match
+                        </span>
+                        <span className="text-slate-500 dark:text-slate-400 tabular-nums">
+                          System Book Stock: <strong>{bookQty.toLocaleString()} pcs</strong>
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <input
+                          type="number"
+                          min="0"
+                          inputMode="numeric"
+                          value={chk.physicalQty}
+                          onChange={(e) =>
+                            setStockCheck((prev) => ({
+                              ...prev,
+                              [stockKey]: { ...prev[stockKey], physicalQty: e.target.value },
+                            }))
+                          }
+                          placeholder="Physical qty kept on shelf"
+                          className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 tabular-nums"
+                        />
+                        <input
+                          type="text"
+                          value={chk.note}
+                          onChange={(e) =>
+                            setStockCheck((prev) => ({
+                              ...prev,
+                              [stockKey]: { ...prev[stockKey], note: e.target.value },
+                            }))
+                          }
+                          placeholder="Wastage / check note (optional)"
+                          className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                        />
+                      </div>
+
+                      {validPhys && (
+                        <div className="text-[11px] tabular-nums">
+                          {!hasStockRecord ? (
+                            <span className="text-sky-700 dark:text-sky-400 font-semibold">
+                              Opening {label.toLowerCase()} stock will be set to {roundedPhys.toLocaleString()} pcs.
+                            </span>
+                          ) : wastagePreview > 0 ? (
+                            <span className="text-amber-700 dark:text-amber-400 font-semibold">
+                              Wastage: {wastagePreview.toLocaleString()} pcs (Expected {bookQty.toLocaleString()}, Physical {roundedPhys.toLocaleString()})
+                            </span>
+                          ) : excessPreview > 0 ? (
+                            <span className="text-sky-700 dark:text-sky-400 font-semibold">
+                              +{excessPreview.toLocaleString()} pcs extra vs system stock ({bookQty.toLocaleString()} → {roundedPhys.toLocaleString()})
+                            </span>
+                          ) : (
+                            <span className="text-emerald-700 dark:text-emerald-400 font-semibold inline-flex items-center gap-1">
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              Matches system book stock ({roundedPhys.toLocaleString()} pcs · 0 wastage)
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setStockCheck((prev) => ({
+                              ...prev,
+                              [stockKey]: { ...prev[stockKey], open: false },
+                            }))
+                          }
+                          className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={chk.saving}
+                          onClick={() => handleSavePhysicalCheck(stockKey)}
+                          className="px-3 py-1 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold disabled:opacity-60"
+                        >
+                          {chk.saving ? 'Saving...' : 'Save Physical Count'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {st.mode === 'order' ? (
                     <div className="space-y-2">
@@ -472,10 +698,26 @@ export function MaterialOrderModal({
                       </div>
                     </div>
                   ) : st.mode === 'inv' ? (
-                    <div>
-                      <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
-                        Available Inventory (needed: {item.qty.toLocaleString()} pcs) *
-                      </label>
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="block text-xs text-slate-500 dark:text-slate-400">
+                          Available Inventory (needed: {item.qty.toLocaleString()} pcs) *
+                        </label>
+                        {isTrackedStock && bookQty > 0 && Number(st.invAvailable) !== bookQty && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setMatState((prev) => ({
+                                ...prev,
+                                [key]: { ...prev[key], invAvailable: String(bookQty) },
+                              }))
+                            }
+                            className="text-[11px] font-semibold text-sky-700 dark:text-sky-400 hover:underline tabular-nums"
+                          >
+                            Use Book Stock ({bookQty.toLocaleString()})
+                          </button>
+                        )}
+                      </div>
                       <input
                         type="number"
                         min="1"
@@ -528,3 +770,4 @@ export function MaterialOrderModal({
     </div>
   );
 }
+

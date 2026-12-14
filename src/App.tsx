@@ -12,6 +12,7 @@ import { OrderDrilldownModal } from './components/OrderDrilldownModal';
 import { OrderItemDrawer } from './components/OrderItemDrawer';
 import { DashboardView } from './pages/DashboardView';
 import { MaterialTrackingView } from './pages/MaterialTrackingView';
+import { PackingStockView } from './pages/PackingStockView';
 import { VendorBillView } from './pages/VendorBillView';
 import { VendorHistoryView } from './pages/VendorHistoryView';
 import { ProductionPlanningView } from './pages/ProductionPlanningView';
@@ -171,6 +172,10 @@ function FactoryWorkspace() {
         return <MaterialTrackingView materialFilter="j" onSelectOrderItem={setSelectedOrderItem} />;
       case 'mat-all':
         return <MaterialTrackingView materialFilter="all" onSelectOrderItem={setSelectedOrderItem} />;
+      case 'stock-l':
+        return <PackingStockView materialType="l" onNavigate={navigateTo} />;
+      case 'stock-o':
+        return <PackingStockView materialType="o" onNavigate={navigateTo} />;
       case 'bills':
         return can('material') ? (
           <VendorBillView />

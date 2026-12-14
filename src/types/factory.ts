@@ -144,6 +144,9 @@ export interface OrderItem {
   sec: string;
   pack?: string;
   qty: number;
+  batchQty?: number;
+  finalQty?: number;
+  prodWastage?: number;
   mrp?: number;
   rate?: number;
   d: string; // YYYY-MM-DD dispatch date
@@ -191,6 +194,44 @@ export interface SyncDevice {
   updatedAt?: unknown;
 }
 
+export type StockMaterialType = 'l' | 'o';
+export type StockLogKind = 'receipt' | 'dispatch' | 'check' | 'opening' | 'revert';
+
+export interface PackingStockLog {
+  t: number;
+  type: StockMaterialType;
+  kind: StockLogKind;
+  delta: number;
+  bookQty: number;
+  physicalQty?: number;
+  wastage?: number;
+  excess?: number;
+  by: string;
+  note?: string;
+  orderItemId?: string;
+}
+
+export interface PackingStock {
+  id: string;
+  product: string;
+  labelStock: number;
+  outerStock: number;
+  labelReceivedTotal: number;
+  labelDispatchedTotal: number;
+  labelWastageTotal: number;
+  outerReceivedTotal: number;
+  outerDispatchedTotal: number;
+  outerWastageTotal: number;
+  lastLabelCheckAt?: number;
+  lastLabelCheckBy?: string;
+  lastOuterCheckAt?: number;
+  lastOuterCheckBy?: string;
+  logs: PackingStockLog[];
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export type NavPage =
   | 'dashboard'
   | 'pending'
@@ -204,6 +245,8 @@ export type NavPage =
   | 'mat-c'
   | 'mat-j'
   | 'mat-all'
+  | 'stock-l'
+  | 'stock-o'
   | 'bills'
   | 'vendor-history'
   | 'reports'

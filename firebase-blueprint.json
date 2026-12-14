@@ -154,6 +154,9 @@
         "sec": { "type": "string", "minLength": 1, "maxLength": 80 },
         "pack": { "type": "string", "maxLength": 120 },
         "qty": { "type": "number" },
+        "batchQty": { "type": "number" },
+        "finalQty": { "type": "number" },
+        "prodWastage": { "type": "number" },
         "mrp": { "type": "number" },
         "rate": { "type": "number" },
         "d": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
@@ -212,6 +215,47 @@
       },
       "required": ["id", "phone", "label", "active", "createdBy", "createdAt", "updatedAt"]
     },
+    "PackingStock": {
+      "title": "PackingStock",
+      "description": "Live label & outer packing stock per product with receipt/dispatch totals, physical checks, and wastage history.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "product": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "labelStock": { "type": "number" },
+        "outerStock": { "type": "number" },
+        "labelReceivedTotal": { "type": "number" },
+        "labelDispatchedTotal": { "type": "number" },
+        "labelWastageTotal": { "type": "number" },
+        "outerReceivedTotal": { "type": "number" },
+        "outerDispatchedTotal": { "type": "number" },
+        "outerWastageTotal": { "type": "number" },
+        "lastLabelCheckAt": { "type": "number" },
+        "lastLabelCheckBy": { "type": "string", "maxLength": 120 },
+        "lastOuterCheckAt": { "type": "number" },
+        "lastOuterCheckBy": { "type": "string", "maxLength": 120 },
+        "logs": { "type": "array" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "product",
+        "labelStock",
+        "outerStock",
+        "labelReceivedTotal",
+        "labelDispatchedTotal",
+        "labelWastageTotal",
+        "outerReceivedTotal",
+        "outerDispatchedTotal",
+        "outerWastageTotal",
+        "logs",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "AppMeta": {
       "title": "AppMeta",
       "description": "Immutable one-time workspace lifecycle markers (e.g. initial clean-slate reset).",
@@ -256,6 +300,10 @@
     "/orderMedia/{itemId}": {
       "schema": { "$ref": "#/entities/OrderMedia" },
       "description": "Design and sample images per order item."
+    },
+    "/packingStock/{stockId}": {
+      "schema": { "$ref": "#/entities/PackingStock" },
+      "description": "Live label and outer packing stock counters and physical check logs per product."
     },
     "/syncDevices/{deviceId}": {
       "schema": { "$ref": "#/entities/SyncDevice" },

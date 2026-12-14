@@ -20,9 +20,11 @@ import {
   daysUntilDispatch,
   formatShortDate,
   formatTime,
+  getBatchSuggestion,
   getDesignDelayDays,
   getMaterialPendingQty,
   getMaterialReceivedQty,
+  getProductionWastage,
   getTodayActionItems,
   isActiveItem,
   isMaterialKeyPending,
@@ -754,6 +756,7 @@ export function DashboardView({
                   ) : (
                     priorityProducts.map((o) => {
                       const d = daysUntilDispatch(o);
+                      const batchSug = getBatchSuggestion(o);
                       return (
                         <tr
                           key={o.id}
@@ -780,7 +783,31 @@ export function DashboardView({
                             {o.sec}
                           </td>
                           <td className="py-3 px-4 align-top text-right tabular-nums font-medium">
-                            {o.qty.toLocaleString()}
+                            <div>{o.qty.toLocaleString()}</div>
+                            {batchSug.hasCustomBatch ? (
+                              <div className="text-[11px] font-semibold text-sky-700 dark:text-sky-400 whitespace-nowrap">
+                                Batch: {batchSug.plannedBatchQty.toLocaleString()}
+                              </div>
+                            ) : (
+                              batchSug.hasExtraBatch &&
+                              o.stage === 3 && (
+                                <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                                  Max: {batchSug.maxBatchQty.toLocaleString()}
+                                </div>
+                              )
+                            )}
+                            {o.stage >= 5 && o.finalQty && (
+                              <div className="text-[11px] font-semibold whitespace-nowrap">
+                                <div className="text-emerald-700 dark:text-emerald-400">
+                                  Ready: {o.finalQty.toLocaleString()}
+                                </div>
+                                {getProductionWastage(o) > 0 && (
+                                  <div className="text-amber-700 dark:text-amber-400">
+                                    Wastage: {getProductionWastage(o).toLocaleString()}
+                                  </div>
+                                )}
+                              </div>
+                            )}
                           </td>
                           <td className="py-3 px-4 align-top tabular-nums">
                             <div>{formatShortDate(o.d)}</div>

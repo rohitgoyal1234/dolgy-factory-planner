@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BarChart3,
+  Boxes,
   Building2,
   CalendarClock,
   ClipboardCheck,
@@ -57,6 +58,8 @@ const PAGE_TITLES: Record<NavPage, string> = {
   'mat-c': 'Cap Pending',
   'mat-j': 'Jar Pending',
   'mat-all': 'All Pending Materials',
+  'stock-l': 'Label Stock',
+  'stock-o': 'Outer Stock',
   bills: 'Vendor Bill Entry',
   'vendor-history': 'Vendor History',
   reports: 'Daily & Pending Reports',
@@ -165,6 +168,23 @@ export function AppShell({
           { id: 'mat-j', label: 'Jar Pending', icon: Package, visible: can('material') },
           { id: 'mat-all', label: 'All Materials', icon: ClipboardCheck, visible: can('material') },
           { id: 'vendor-history', label: 'Vendor History', icon: History, visible: can('material') },
+        ],
+      },
+      {
+        title: 'Packing Stock',
+        items: [
+          {
+            id: 'stock-l',
+            label: 'Label Stock',
+            icon: Boxes,
+            visible: can('material') || can('production') || can('order') || can('design'),
+          },
+          {
+            id: 'stock-o',
+            label: 'Outer Stock',
+            icon: Boxes,
+            visible: can('material') || can('production') || can('order') || can('design'),
+          },
         ],
       },
       {

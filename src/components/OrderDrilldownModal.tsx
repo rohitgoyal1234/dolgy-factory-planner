@@ -9,6 +9,7 @@ import {
   daysUntilDispatch,
   formatINR,
   formatShortDate,
+  getBatchSuggestion,
   getDesignDelayDays,
   getItemMaterialSortRank,
   getItemMaterialVendors,
@@ -20,6 +21,8 @@ import {
   getMaterialReceivedQty,
   getOrderDateLabel,
   getPendingActionText,
+  getPlannedBatchQty,
+  getProductionWastage,
   isActiveItem,
   isMaterialKeyPending,
   isMaterialOverdue,
@@ -45,7 +48,8 @@ export function OrderDrilldownModal({
   onClose: () => void;
   onSelectOrderItem: (item: OrderItem) => void;
 }) {
-  const { orders, can, canViewValues, recordMaterialReceipt } = useFactory();
+  const { orders, can, canViewValues, recordMaterialReceipt, setOrderBatchQty, advanceOrderStage, showToast } =
+    useFactory();
   const [filterText, setFilterText] = useState('');
   const [groupBy, setGroupBy] = useState<'party' | 'sec' | 'vendor' | 'material'>('party');
   const [sortBy, setSortBy] = useState<'priority' | 'dispatch' | 'vendor' | 'material' | 'name'>('priority');
@@ -53,12 +57,20 @@ export function OrderDrilldownModal({
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [qtyInputs, setQtyInputs] = useState<Record<string, string>>({});
   const [receivingKey, setReceivingKey] = useState<string | null>(null);
+  const [readyModalItem, setReadyModalItem] = useState<OrderItem | null>(null);
+  const [readyQtyInput, setReadyQtyInput] = useState('');
+  const [readyRemark, setReadyRemark] = useState('');
+  const [savingReady, setSavingReady] = useState(false);
 
   useEffect(() => {
     setFilterText('');
     setExpanded({});
     setQtyInputs({});
     setReceivingKey(null);
+    setReadyModalItem(null);
+    setReadyQtyInput('');
+    setReadyRemark('');
+    setSavingReady(false);
     setGroupBy('party');
     setSortBy('priority');
     setMatFilter('all');
@@ -251,13 +263,56 @@ export function OrderDrilldownModal({
       });
   }, [activeMKeys, allowMaterialMode, filtered, groupBy, initialById, mKeys, selectedMatGroup, sortBy]);
 
+  const extraBatchCount = useMemo(
+    () => filtered.filter((o) => o.stage >= 2 && o.stage <= 4 && getBatchSuggestion(o).hasExtraBatch).length,
+    [filtered]
+  );
+
   if (!drilldown) return null;
 
   const showValues = canViewValues && !drilldown.hideValues;
   const hasMaterialCol = Boolean(mKeys?.length) || allowMaterialMode;
   const showVendorCol = hasMaterialCol || groupBy === 'vendor' || sortBy === 'vendor';
   const canReceiveMat = can('material');
+  const canPlanBatch = can('production') || can('order') || can('admin');
+  const canAdvanceProd = can('production');
   const singleGroup = groups.length === 1;
+
+  const readyPlannedBatch = readyModalItem ? getPlannedBatchQty(readyModalItem) : 0;
+  const readyRawNum = Number(readyQtyInput);
+  const isValidReadyQty =
+    readyQtyInput.trim() !== '' &&
+    Number.isFinite(readyRawNum) &&
+    Math.round(readyRawNum) > 0 &&
+    Math.round(readyRawNum) <= 100_000_000;
+  const parsedReadyQty = isValidReadyQty ? Math.round(readyRawNum) : 0;
+  const readyPreviewWastage = isValidReadyQty ? Math.max(0, readyPlannedBatch - parsedReadyQty) : 0;
+  const readyPreviewExtra = isValidReadyQty ? Math.max(0, parsedReadyQty - readyPlannedBatch) : 0;
+  const readyPreviewWastagePct =
+    readyPlannedBatch > 0 && readyPreviewWastage > 0
+      ? ((readyPreviewWastage / readyPlannedBatch) * 100).toFixed(1)
+      : '0';
+
+  const openReadyPrompt = (item: OrderItem) => {
+    setReadyModalItem(item);
+    setReadyQtyInput(String(getPlannedBatchQty(item)));
+    setReadyRemark('');
+    setSavingReady(false);
+  };
+
+  const handleConfirmReadyModal = async () => {
+    if (!readyModalItem || !isValidReadyQty) {
+      showToast('Enter a valid final ready quantity greater than 0.', 'error');
+      return;
+    }
+    setSavingReady(true);
+    try {
+      await advanceOrderStage(readyModalItem.id, readyRemark, undefined, parsedReadyQty);
+      setReadyModalItem(null);
+    } finally {
+      setSavingReady(false);
+    }
+  };
 
   const setAllExpanded = (val: boolean) => {
     const next: Record<string, boolean> = {};
@@ -458,6 +513,12 @@ export function OrderDrilldownModal({
               ))}
             </div>
           )}
+          {extraBatchCount > 0 && (
+            <div className="px-3 py-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/60 text-xs text-emerald-900 dark:text-emerald-200">
+              <strong className="font-semibold">{extraBatchCount} product{extraBatchCount > 1 ? 's' : ''}</strong>{' '}
+              received excess packing material — suggested Max Batch Qty is shown alongside Customer Order Qty so no label/outer goes waste.
+            </div>
+          )}
         </div>
 
         {/* Grouped List */}
@@ -530,6 +591,7 @@ export function OrderDrilldownModal({
                           {g.items.map((o) => {
                             const d = daysUntilDispatch(o);
                             const delay = getDesignDelayDays(o);
+                            const batchSug = getBatchSuggestion(o);
                             const itemVendors = showVendorCol ? getItemMaterialVendors(o, rowKeysScope) : [];
                             const orig = initialById.get(o.id);
                             const matchingEntries = hasMaterialCol
@@ -601,8 +663,40 @@ export function OrderDrilldownModal({
                                     )}
                                   </td>
                                 )}
-                                <td className="py-2.5 px-4 align-top text-right tabular-nums font-medium">
-                                  {o.qty.toLocaleString()}
+                                <td className="py-2.5 px-4 align-top text-right tabular-nums">
+                                  <div className="font-medium text-slate-900 dark:text-white">
+                                    {o.qty.toLocaleString()}
+                                  </div>
+                                  {batchSug.hasCustomBatch ? (
+                                    <div className="text-[11px] font-semibold text-sky-700 dark:text-sky-400 whitespace-nowrap">
+                                      Batch: {batchSug.plannedBatchQty.toLocaleString()} (
+                                      {batchSug.plannedBatchQty > o.qty
+                                        ? `+${(batchSug.plannedBatchQty - o.qty).toLocaleString()}`
+                                        : (batchSug.plannedBatchQty - o.qty).toLocaleString()}
+                                      )
+                                    </div>
+                                  ) : (
+                                    batchSug.hasExtraBatch &&
+                                    o.stage >= 2 &&
+                                    o.stage <= 4 && (
+                                      <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                                        Max: {batchSug.maxBatchQty.toLocaleString()} (+
+                                        {batchSug.extraQty.toLocaleString()})
+                                      </div>
+                                    )
+                                  )}
+                                  {o.stage >= 5 && o.finalQty && (
+                                    <div className="text-[11px] font-semibold tabular-nums whitespace-nowrap">
+                                      <div className="text-emerald-700 dark:text-emerald-400">
+                                        Ready: {o.finalQty.toLocaleString()}
+                                      </div>
+                                      {getProductionWastage(o) > 0 && (
+                                        <div className="text-amber-700 dark:text-amber-400">
+                                          Wastage: {getProductionWastage(o).toLocaleString()}
+                                        </div>
+                                      )}
+                                    </div>
+                                  )}
                                 </td>
                                 {showValues && (
                                   <td className="py-2.5 px-4 align-top text-right tabular-nums text-slate-700 dark:text-slate-300">
@@ -760,14 +854,78 @@ export function OrderDrilldownModal({
                                       </div>
                                     </div>
                                   ) : (
-                                    <>
+                                    <div className="space-y-1">
                                       <div className="font-medium text-slate-900 dark:text-white">
                                         {getItemStatusText(o)}
                                       </div>
                                       <div className="text-xs text-slate-500 dark:text-slate-400">
                                         {getPendingActionText(o)}
                                       </div>
-                                    </>
+                                      {o.stage === 3 && batchSug.hasExtraBatch && (
+                                        <div
+                                          onClick={(e) => e.stopPropagation()}
+                                          className="pt-1 space-y-1"
+                                        >
+                                          <div className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400 tabular-nums">
+                                            Suggest {batchSug.maxBatchQty.toLocaleString()} pcs batch (
+                                            {batchSug.materialBreakdown
+                                              .slice(0, 3)
+                                              .map((m) => `${m.label} ${m.received.toLocaleString()}`)
+                                              .join(' · ')}
+                                            )
+                                          </div>
+                                          {canPlanBatch && (
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                              {o.batchQty === batchSug.maxBatchQty ? (
+                                                <>
+                                                  <span className="text-[11px] font-semibold text-sky-700 dark:text-sky-400">
+                                                    Batch {batchSug.maxBatchQty.toLocaleString()} set
+                                                  </span>
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => setOrderBatchQty(o.id, o.qty)}
+                                                    className="px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                                  >
+                                                    Reset to {o.qty.toLocaleString()}
+                                                  </button>
+                                                </>
+                                              ) : (
+                                                <button
+                                                  type="button"
+                                                  onClick={() => setOrderBatchQty(o.id, batchSug.maxBatchQty)}
+                                                  className="px-2.5 py-0.5 rounded bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-semibold tabular-nums"
+                                                >
+                                                  Use {batchSug.maxBatchQty.toLocaleString()} Batch (+
+                                                  {batchSug.extraQty.toLocaleString()})
+                                                </button>
+                                              )}
+                                            </div>
+                                          )}
+                                        </div>
+                                      )}
+                                      {o.stage === 4 && canAdvanceProd && (
+                                        <div onClick={(e) => e.stopPropagation()} className="pt-1">
+                                          <button
+                                            type="button"
+                                            onClick={() => openReadyPrompt(o)}
+                                            className="px-2.5 py-1 rounded bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 dark:hover:bg-sky-500 text-white text-[11px] font-semibold whitespace-nowrap"
+                                          >
+                                            Ready to Dispatch
+                                          </button>
+                                        </div>
+                                      )}
+                                      {o.stage >= 5 && o.finalQty && (
+                                        <div className="text-[11px] text-slate-600 dark:text-slate-300 tabular-nums">
+                                          Final ready: <strong>{o.finalQty.toLocaleString()} pcs</strong>
+                                          {getProductionWastage(o) > 0 && (
+                                            <span className="text-amber-700 dark:text-amber-400 font-semibold">
+                                              {' '}
+                                              · Wastage: {getProductionWastage(o).toLocaleString()} pcs
+                                            </span>
+                                          )}
+                                        </div>
+                                      )}
+                                    </div>
                                   )}
                                 </td>
                               </tr>
@@ -783,6 +941,137 @@ export function OrderDrilldownModal({
           )}
         </div>
       </div>
+
+      {readyModalItem && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
+          onClick={() => !savingReady && setReadyModalItem(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4 shadow-xl"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  Final Ready Quantity for Dispatch
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {readyModalItem.product} · {readyModalItem.party} · {readyModalItem.id}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={savingReady}
+                onClick={() => setReadyModalItem(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 grid grid-cols-2 gap-3 text-xs tabular-nums">
+              <div>
+                <span className="text-slate-500 dark:text-slate-400 block">Customer Order Qty</span>
+                <strong className="text-sm text-slate-900 dark:text-white">
+                  {readyModalItem.qty.toLocaleString()} pcs
+                </strong>
+              </div>
+              <div>
+                <span className="text-slate-500 dark:text-slate-400 block">Planned Batch Qty</span>
+                <strong className="text-sm text-sky-700 dark:text-sky-400">
+                  {readyPlannedBatch.toLocaleString()} pcs
+                </strong>
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Final Ready Qty (pcs) *
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setReadyQtyInput(String(readyPlannedBatch))}
+                  className="text-[11px] font-semibold text-sky-700 dark:text-sky-400 hover:underline tabular-nums"
+                >
+                  Full Batch ({readyPlannedBatch.toLocaleString()})
+                </button>
+              </div>
+              <input
+                type="number"
+                min="1"
+                inputMode="numeric"
+                autoFocus
+                value={readyQtyInput}
+                onChange={(e) => setReadyQtyInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && isValidReadyQty && !savingReady) {
+                    e.preventDefault();
+                    void handleConfirmReadyModal();
+                  }
+                }}
+                placeholder="Enter final finished quantity"
+                className="w-full px-3 py-2 text-sm font-bold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 tabular-nums focus:border-sky-600 focus:outline-none"
+              />
+              <input
+                type="text"
+                value={readyRemark}
+                onChange={(e) => setReadyRemark(e.target.value)}
+                placeholder="Wastage / production remark (optional)"
+                className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 focus:border-sky-600 focus:outline-none"
+              />
+            </div>
+
+            {isValidReadyQty && (
+              <div
+                className={`p-3 rounded-lg border text-xs tabular-nums ${
+                  readyPreviewWastage > 0
+                    ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900/60 text-amber-900 dark:text-amber-200'
+                    : readyPreviewExtra > 0
+                      ? 'bg-sky-50 dark:bg-sky-950/30 border-sky-200 dark:border-sky-900/60 text-sky-900 dark:text-sky-200'
+                      : 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/60 text-emerald-900 dark:text-emerald-200'
+                }`}
+              >
+                {readyPreviewWastage > 0 ? (
+                  <>
+                    Production Wastage: <strong>{readyPreviewWastage.toLocaleString()} pcs</strong> (
+                    {readyPreviewWastagePct}% of {readyPlannedBatch.toLocaleString()} pcs) will be recorded.
+                  </>
+                ) : readyPreviewExtra > 0 ? (
+                  <>
+                    +{readyPreviewExtra.toLocaleString()} extra pcs above {readyPlannedBatch.toLocaleString()} batch · 0 wastage.
+                  </>
+                ) : (
+                  <>0 production wastage — full batch ready to dispatch.</>
+                )}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={savingReady}
+                onClick={() => setReadyModalItem(null)}
+                className="px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!isValidReadyQty || savingReady}
+                onClick={() => void handleConfirmReadyModal()}
+                className="px-4 py-2 rounded-lg bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 text-white text-xs font-semibold disabled:opacity-60 tabular-nums"
+              >
+                {savingReady
+                  ? 'Saving...'
+                  : `Confirm Ready (${parsedReadyQty.toLocaleString()} pcs)`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

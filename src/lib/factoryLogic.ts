@@ -272,14 +272,91 @@ export function getNextStepGuidance(o: OrderItem): string {
   return 'Finished goods ready. Mark as Dispatched once handed over for delivery.';
 }
 
-export function canProduceQty(o: OrderItem): number {
+export function maxProducibleQty(o: OrderItem): number {
   if (!o.mat) return 0;
   const keys = Object.keys(o.mat) as MaterialKey[];
   if (!keys.length) return 0;
   const sums = keys.map((k) =>
     (o.mat?.[k] || []).reduce((acc, m) => acc + getMaterialReceivedQty(m), 0)
   );
-  return Math.min(o.qty, ...sums);
+  return Math.min(...sums);
+}
+
+export function canProduceQty(o: OrderItem): number {
+  return Math.min(o.qty, maxProducibleQty(o));
+}
+
+export interface BatchSuggestion {
+  orderedQty: number;
+  maxBatchQty: number;
+  extraQty: number;
+  shortQty: number;
+  hasExtraBatch: boolean;
+  limitingMaterials: string[];
+  materialBreakdown: { key: MaterialKey; label: string; received: number }[];
+  plannedBatchQty: number;
+  hasCustomBatch: boolean;
+}
+
+export function getBatchSuggestion(o: OrderItem): BatchSuggestion {
+  const orderedQty = o.qty || 0;
+  const keys = ((Object.keys(o.mat || {}) as MaterialKey[]) || []).sort(
+    (a, b) => getMaterialSortRank(a) - getMaterialSortRank(b)
+  );
+  const materialBreakdown = keys.map((k) => ({
+    key: k,
+    label: getMaterialDisplayName(o, k),
+    received: (o.mat?.[k] || []).reduce((acc, m) => acc + getMaterialReceivedQty(m), 0),
+  }));
+  const maxBatchQty = materialBreakdown.length
+    ? Math.min(...materialBreakdown.map((m) => m.received))
+    : 0;
+  const extraQty = Math.max(0, maxBatchQty - orderedQty);
+  const shortQty = Math.max(0, orderedQty - maxBatchQty);
+  const hasExtraBatch = maxBatchQty > orderedQty;
+  const limitingMaterials = materialBreakdown
+    .filter((m) => m.received === maxBatchQty)
+    .map((m) => m.label);
+  const plannedBatchQty = o.batchQty && o.batchQty > 0 ? o.batchQty : orderedQty;
+  const hasCustomBatch = Boolean(o.batchQty && o.batchQty > 0 && o.batchQty !== orderedQty);
+
+  return {
+    orderedQty,
+    maxBatchQty,
+    extraQty,
+    shortQty,
+    hasExtraBatch,
+    limitingMaterials,
+    materialBreakdown,
+    plannedBatchQty,
+    hasCustomBatch,
+  };
+}
+
+export function getPlannedBatchQty(o: OrderItem): number {
+  return o.batchQty && o.batchQty > 0 ? o.batchQty : o.qty || 0;
+}
+
+export function getFinalDispatchQty(o: OrderItem): number {
+  return o.finalQty && o.finalQty > 0 ? o.finalQty : getPlannedBatchQty(o);
+}
+
+export function getProductionWastage(o: OrderItem): number {
+  if (typeof o.prodWastage === 'number' && o.prodWastage >= 0) {
+    return o.prodWastage;
+  }
+  if (o.finalQty && o.finalQty > 0) {
+    return Math.max(0, getPlannedBatchQty(o) - o.finalQty);
+  }
+  return 0;
+}
+
+export function formatReadyBatchNote(o: OrderItem, verb = 'All materials ready'): string {
+  const maxBatch = maxProducibleQty(o);
+  if (maxBatch > o.qty) {
+    return `${verb}. Ordered ${o.qty.toLocaleString()} pcs · Max batch possible: ${maxBatch.toLocaleString()} pcs (+${(maxBatch - o.qty).toLocaleString()} extra).`;
+  }
+  return `${verb}. Can produce ${Math.min(o.qty, maxBatch).toLocaleString()} of ${o.qty.toLocaleString()}.`;
 }
 
 export function getItemValue(o: OrderItem): number {
@@ -487,7 +564,17 @@ export function buildDailyReportText(orders: OrderItem[], dateIso: string): stri
       } else {
         summary = STAGES[o.stage];
       }
-      lines.push(`• ${o.product} (${o.qty.toLocaleString()} pcs): ${summary}`);
+      const batchSug = getBatchSuggestion(o);
+      const hasFinal = o.stage >= 5 && typeof o.finalQty === 'number' && o.finalQty > 0;
+      const wastage = getProductionWastage(o);
+      const qtyText = hasFinal
+        ? `${o.qty.toLocaleString()} pcs${batchSug.hasCustomBatch ? `, Batch: ${batchSug.plannedBatchQty.toLocaleString()}` : ''}, Final: ${o.finalQty!.toLocaleString()} pcs${wastage > 0 ? `, Wastage: ${wastage.toLocaleString()} pcs` : ''}`
+        : batchSug.hasCustomBatch
+          ? `${o.qty.toLocaleString()} pcs, Batch: ${batchSug.plannedBatchQty.toLocaleString()}`
+          : o.stage === 3 && batchSug.hasExtraBatch
+            ? `${o.qty.toLocaleString()} pcs, Max batch: ${batchSug.maxBatchQty.toLocaleString()}`
+            : `${o.qty.toLocaleString()} pcs`;
+      lines.push(`• ${o.product} (${qtyText}): ${summary}`);
     }
   }
   return lines.join('\n');
@@ -521,6 +608,21 @@ export function getItemMaterialSortRank(o: OrderItem): number {
     g.keys.some((k) => (o.mat?.[k]?.length || 0) > 0)
   );
   return anyIdx === -1 ? 99 : anyIdx;
+}
+
+export function getPackingStockId(productName: string): string {
+  const normalized = productName.trim().toLowerCase().replace(/\s+/g, ' ');
+  let hash = 2166136261;
+  for (let i = 0; i < normalized.length; i++) {
+    hash ^= normalized.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const slug =
+    normalized
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 60) || 'item';
+  return `stk_${slug}_${(hash >>> 0).toString(36)}`;
 }
 
 export { MATERIAL_TYPES };

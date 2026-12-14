@@ -8,10 +8,12 @@ import {
   daysUntilDispatch,
   formatINR,
   formatShortDate,
+  getBatchSuggestion,
   getItemStatusText,
   getItemValue,
   getOrderDateLabel,
   getPendingActionText,
+  getProductionWastage,
   isActiveItem,
 } from '../lib/factoryLogic';
 import { PriorityLabel } from '../components/PriorityLabel';
@@ -219,6 +221,7 @@ export function PendingOrdersView({
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {grp.items.map((o) => {
                       const d = daysUntilDispatch(o);
+                      const batchSug = getBatchSuggestion(o);
                       return (
                         <tr
                           key={o.id}
@@ -243,7 +246,31 @@ export function PendingOrdersView({
                           </td>
                           <td className="py-3 px-4 align-top">{o.sec}</td>
                           <td className="py-3 px-4 align-top text-right tabular-nums">
-                            {o.qty.toLocaleString()}
+                            <div>{o.qty.toLocaleString()}</div>
+                            {batchSug.hasCustomBatch ? (
+                              <div className="text-[11px] font-semibold text-sky-700 dark:text-sky-400 whitespace-nowrap">
+                                Batch: {batchSug.plannedBatchQty.toLocaleString()}
+                              </div>
+                            ) : (
+                              batchSug.hasExtraBatch &&
+                              o.stage === 3 && (
+                                <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                                  Max: {batchSug.maxBatchQty.toLocaleString()}
+                                </div>
+                              )
+                            )}
+                            {o.stage >= 5 && o.finalQty && (
+                              <div className="text-[11px] font-semibold whitespace-nowrap">
+                                <div className="text-emerald-700 dark:text-emerald-400">
+                                  Ready: {o.finalQty.toLocaleString()}
+                                </div>
+                                {getProductionWastage(o) > 0 && (
+                                  <div className="text-amber-700 dark:text-amber-400">
+                                    Wastage: {getProductionWastage(o).toLocaleString()}
+                                  </div>
+                                )}
+                              </div>
+                            )}
                           </td>
                           {canViewValues && (
                             <td className="py-3 px-4 align-top text-right tabular-nums">

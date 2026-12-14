@@ -173,7 +173,7 @@ service cloud.firestore {
 
     function isValidOrderItem(d) {
       return d.keys().hasAll(['id', 'ord', 'party', 'product', 'sec', 'qty', 'd', 'stage', 'l', 'o', 'cancel', 'tl', 'createdBy', 'createdAt', 'updatedAt']) &&
-        d.keys().hasOnly(['id', 'ord', 'party', 'brand', 'product', 'sec', 'pack', 'qty', 'mrp', 'rate', 'd', 'stage', 'l', 'o', 's', 't', 'b', 'c', 'j', 'pr', 'cancel', 'rep', 'delayWhy', 'dDelay', 'delayLogged', 'hasRef', 'hasPhoto', 'mat', 'tl', 'createdBy', 'createdAt', 'updatedAt']) &&
+        d.keys().hasOnly(['id', 'ord', 'party', 'brand', 'product', 'sec', 'pack', 'qty', 'batchQty', 'finalQty', 'prodWastage', 'mrp', 'rate', 'd', 'stage', 'l', 'o', 's', 't', 'b', 'c', 'j', 'pr', 'cancel', 'rep', 'delayWhy', 'dDelay', 'delayLogged', 'hasRef', 'hasPhoto', 'mat', 'tl', 'createdBy', 'createdAt', 'updatedAt']) &&
         isValidId(d.id) &&
         d.ord is string && d.ord.size() >= 1 && d.ord.size() <= 64 &&
         d.party is string && d.party.size() >= 1 && d.party.size() <= 150 &&
@@ -182,6 +182,9 @@ service cloud.firestore {
         d.sec is string && d.sec.size() >= 1 && d.sec.size() <= 80 &&
         optStr(d, 'pack', 120) &&
         d.qty is number && d.qty > 0 && d.qty <= 100000000 &&
+        (!('batchQty' in d) || (d.batchQty is number && d.batchQty > 0 && d.batchQty <= 100000000)) &&
+        (!('finalQty' in d) || (d.finalQty is number && d.finalQty > 0 && d.finalQty <= 100000000)) &&
+        (!('prodWastage' in d) || (d.prodWastage is number && d.prodWastage >= 0 && d.prodWastage <= 100000000)) &&
         optNum(d, 'mrp') && optNum(d, 'rate') &&
         d.d is string && d.d.size() == 10 && d.d.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
         d.stage is number && d.stage >= 0 && d.stage <= 6 &&
@@ -224,6 +227,26 @@ service cloud.firestore {
         d.createdBy is string && d.createdBy.size() >= 1 && d.createdBy.size() <= 128 &&
         d.createdAt is timestamp &&
         d.updatedAt is timestamp;
+    }
+
+    function isValidPackingStock(d) {
+      return d.keys().hasAll(['id', 'product', 'labelStock', 'outerStock', 'labelReceivedTotal', 'labelDispatchedTotal', 'labelWastageTotal', 'outerReceivedTotal', 'outerDispatchedTotal', 'outerWastageTotal', 'logs', 'createdBy', 'createdAt', 'updatedAt']) &&
+        d.keys().hasOnly(['id', 'product', 'labelStock', 'outerStock', 'labelReceivedTotal', 'labelDispatchedTotal', 'labelWastageTotal', 'outerReceivedTotal', 'outerDispatchedTotal', 'outerWastageTotal', 'lastLabelCheckAt', 'lastLabelCheckBy', 'lastOuterCheckAt', 'lastOuterCheckBy', 'logs', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isValidId(d.id) &&
+        d.product is string && d.product.size() >= 1 && d.product.size() <= 150 &&
+        d.labelStock is number && d.labelStock >= 0 && d.labelStock <= 100000000 &&
+        d.outerStock is number && d.outerStock >= 0 && d.outerStock <= 100000000 &&
+        d.labelReceivedTotal is number && d.labelReceivedTotal >= 0 && d.labelReceivedTotal <= 100000000 &&
+        d.labelDispatchedTotal is number && d.labelDispatchedTotal >= 0 && d.labelDispatchedTotal <= 100000000 &&
+        d.labelWastageTotal is number && d.labelWastageTotal >= 0 && d.labelWastageTotal <= 100000000 &&
+        d.outerReceivedTotal is number && d.outerReceivedTotal >= 0 && d.outerReceivedTotal <= 100000000 &&
+        d.outerDispatchedTotal is number && d.outerDispatchedTotal >= 0 && d.outerDispatchedTotal <= 100000000 &&
+        d.outerWastageTotal is number && d.outerWastageTotal >= 0 && d.outerWastageTotal <= 100000000 &&
+        optNum(d, 'lastLabelCheckAt') && optStr(d, 'lastLabelCheckBy', 120) &&
+        optNum(d, 'lastOuterCheckAt') && optStr(d, 'lastOuterCheckBy', 120) &&
+        d.logs is list && d.logs.size() <= 30 && (d.logs.size() == 0 || d.logs[0] is map) &&
+        d.createdBy is string && d.createdBy.size() >= 1 && d.createdBy.size() <= 128 &&
+        d.createdAt is timestamp && d.updatedAt is timestamp;
     }
 
     function isValidAppMeta(d) {
@@ -368,7 +391,7 @@ service cloud.firestore {
         incoming().updatedAt == request.time && (
           isAdmin() ||
           // Action: Order Edit (active, not dispatched/cancelled)
-          (hasPerm('order') && !existing().cancel && existing().stage < 6 && incoming().diff(existing()).affectedKeys().hasOnly(['product', 'sec', 'qty', 'mrp', 'rate', 'pack', 'd', 'stage', 'mat', 'l', 'o', 's', 't', 'b', 'c', 'j', 'tl', 'updatedAt'])) ||
+          (hasPerm('order') && !existing().cancel && existing().stage < 6 && incoming().diff(existing()).affectedKeys().hasOnly(['product', 'sec', 'qty', 'batchQty', 'mrp', 'rate', 'pack', 'd', 'stage', 'mat', 'l', 'o', 's', 't', 'b', 'c', 'j', 'tl', 'updatedAt'])) ||
           // Action: Design Update / Move to Awaiting Materials / Follow-up Material Order in Stage 2
           (hasPerm('design') && !existing().cancel && existing().stage <= 2 && incoming().diff(existing()).affectedKeys().hasOnly(['stage', 'mat', 'l', 'o', 's', 't', 'b', 'c', 'j', 'hasRef', 'hasPhoto', 'delayWhy', 'dDelay', 'delayLogged', 'tl', 'updatedAt'])) ||
           // Action: Replace Design Photo or lock placed material order on active item
@@ -376,7 +399,7 @@ service cloud.firestore {
           // Action: Material Order / Receipt / Close Short / Lock / Auto-advance
           (hasPerm('material') && !existing().cancel && existing().stage < 6 && incoming().diff(existing()).affectedKeys().hasOnly(['stage', 'mat', 'l', 'o', 's', 't', 'b', 'c', 'j', 'tl', 'updatedAt'])) ||
           // Action: Production & Dispatch Step Advance or Revert
-          (hasPerm('production') && !existing().cancel && existing().stage >= 2 && existing().stage < 6 && incoming().diff(existing()).affectedKeys().hasOnly(['stage', 'mat', 'l', 'o', 's', 't', 'b', 'c', 'j', 'tl', 'updatedAt']))
+          (hasPerm('production') && !existing().cancel && existing().stage >= 2 && existing().stage < 6 && incoming().diff(existing()).affectedKeys().hasOnly(['stage', 'batchQty', 'finalQty', 'prodWastage', 'mat', 'l', 'o', 's', 't', 'b', 'c', 'j', 'tl', 'updatedAt']))
         );
       allow delete: if isAdmin() && isValidId(itemId);
     }
@@ -410,6 +433,36 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['lastSeenAt', 'lastPlatform', 'updatedAt']))
         );
       allow delete: if isAdmin() && isValidId(deviceId);
+    }
+
+    // Packing Stock (Label & Outer Inventory + Physical Check & Wastage)
+    match /packingStock/{stockId} {
+      allow get, list: if isActiveMember();
+      allow create: if (hasPerm('material') || hasPerm('production') || hasPerm('order') || hasPerm('design')) &&
+        isValidId(stockId) &&
+        isValidPackingStock(incoming()) &&
+        incoming().id == stockId &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if (hasPerm('material') || hasPerm('production') || hasPerm('order') || hasPerm('design')) &&
+        isValidId(stockId) &&
+        isValidPackingStock(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().product == existing().product &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'labelStock', 'outerStock',
+            'labelReceivedTotal', 'labelDispatchedTotal', 'labelWastageTotal',
+            'outerReceivedTotal', 'outerDispatchedTotal', 'outerWastageTotal',
+            'lastLabelCheckAt', 'lastLabelCheckBy', 'lastOuterCheckAt', 'lastOuterCheckBy',
+            'logs', 'updatedAt'
+          ])
+        );
+      allow delete: if isAdmin() && isValidId(stockId);
     }
 
     // Immutable One-Time Workspace Reset Markers
