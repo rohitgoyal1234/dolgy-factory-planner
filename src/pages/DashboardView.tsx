@@ -212,7 +212,7 @@ export function DashboardView({
       label: 'In Production',
       sub: 'Currently manufacturing',
       count: buckets.inProd.length,
-      onClick: () => onOpenDrilldown({ title: 'In Production', items: buckets.inProd }),
+      onClick: () => onOpenDrilldown({ title: 'In Production', items: buckets.inProd, hideValues: true }),
     },
     {
       step: '5',

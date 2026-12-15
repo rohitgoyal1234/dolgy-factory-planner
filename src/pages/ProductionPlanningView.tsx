@@ -6,11 +6,9 @@ import {
   PRIORITY_RANK,
   computePriority,
   daysUntilDispatch,
-  formatINR,
   formatShortDate,
   getBatchSuggestion,
   getExpectedDispatchInfo,
-  getItemValue,
   getMaterialReceivedQty,
   getOrderDateLabel,
   getProductionWastage,
@@ -27,7 +25,7 @@ export function ProductionPlanningView({
 }: {
   onSelectOrderItem: (item: OrderItem) => void;
 }) {
-  const { orders, activeSectionNames, canViewValues } = useFactory();
+  const { orders, activeSectionNames } = useFactory();
   const [selectedSection, setSelectedSection] = useState<string>('ALL');
   const [focusMode, setFocusMode] = useState<'all' | 'ready' | 'extra'>('all');
 
@@ -81,10 +79,9 @@ export function ProductionPlanningView({
         acc.qty += o.qty || 0;
         acc.ready += maxMake;
         acc.extra += Math.max(0, maxMake - (o.qty || 0));
-        acc.val += getItemValue(o);
         return acc;
       },
-      { qty: 0, ready: 0, extra: 0, val: 0 }
+      { qty: 0, ready: 0, extra: 0 }
     );
   }, [filtered]);
 
@@ -189,7 +186,7 @@ export function ProductionPlanningView({
       </div>
 
       {/* Summary Strip */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
           <div className="text-xs text-slate-500 dark:text-slate-400">Active Items</div>
           <div className="text-2xl font-bold tabular-nums text-slate-900 dark:text-white mt-1">
@@ -213,14 +210,6 @@ export function ProductionPlanningView({
             </div>
           )}
         </div>
-        {canViewValues && (
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
-            <div className="text-xs text-slate-500 dark:text-slate-400">Total Value</div>
-            <div className="text-2xl font-bold tabular-nums text-slate-900 dark:text-white mt-1">
-              {formatINR(totals.val, true)}
-            </div>
-          </div>
-        )}
       </div>
 
       {/* Table */}
@@ -242,7 +231,6 @@ export function ProductionPlanningView({
                   <th className="py-3 px-4">Section</th>
                   <th className="py-3 px-4">Dispatch</th>
                   <th className="py-3 px-4 text-right">Order Qty</th>
-                  {canViewValues && <th className="py-3 px-4 text-right">Value</th>}
                   <th className="py-3 px-4 text-right">Label</th>
                   <th className="py-3 px-4 text-right">Outer</th>
                   <th className="py-3 px-4 text-right">Sleeve</th>
@@ -325,11 +313,6 @@ export function ProductionPlanningView({
                           </div>
                         )}
                       </td>
-                      {canViewValues && (
-                        <td className="py-3 px-4 align-top text-right tabular-nums text-slate-700 dark:text-slate-300">
-                          {formatINR(getItemValue(o), true)}
-                        </td>
-                      )}
                       <td className="py-3 px-4 align-top text-right">{renderMatCell(o, 'l')}</td>
                       <td className="py-3 px-4 align-top text-right">{renderMatCell(o, 'o')}</td>
                       <td className="py-3 px-4 align-top text-right">{renderMatCell(o, 's')}</td>
