@@ -4,6 +4,7 @@ import { NewOrderItemInput, useFactory } from '../context/FactoryContext';
 import { DEFAULT_DISPATCH_DAYS, MaterialKey, OrderItem } from '../types/factory';
 import { addDaysIso, compressImageFile, formatINR, isoDate, todayMidnightMs, toTitleCase } from '../lib/factoryLogic';
 import { ProductThumb } from './ProductThumb';
+import { formatFirestoreErrorMessage } from '../lib/firebase';
 
 interface DraftItem {
   key: number;
@@ -431,7 +432,7 @@ export function NewOrderModal({
       setQpCity('');
       setShowQuickParty(false);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to save party.');
+      setError(formatFirestoreErrorMessage(e, 'Failed to save party.'));
     } finally {
       setQpSaving(false);
     }
@@ -468,7 +469,7 @@ export function NewOrderModal({
       onClose();
       onOrderCreated(res.ordId, res.items, isRepeatMode);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save order.');
+      setError(formatFirestoreErrorMessage(err, 'Could not save order.'));
     } finally {
       setSubmitting(false);
     }

@@ -16,6 +16,7 @@ import { useFactory } from '../context/FactoryContext';
 import { NavPage, PackingStock, PackingStockLog, StockMaterialType } from '../types/factory';
 import { formatShortDate, formatTime, getPackingStockId, isActiveItem } from '../lib/factoryLogic';
 import { ProductThumb } from '../components/ProductThumb';
+import { formatFirestoreErrorMessage } from '../lib/firebase';
 
 type StockFilter = 'all' | 'in_stock' | 'zero' | 'wastage' | 'active_orders';
 
@@ -300,7 +301,7 @@ export function PackingStockView({
       }
       setDeleteTarget(null);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Could not delete stock item', 'error');
+      showToast(formatFirestoreErrorMessage(err, 'Could not delete stock item'), 'error');
     } finally {
       setDeletingStock(false);
     }
@@ -337,7 +338,7 @@ export function PackingStockView({
       }
       setCheckModalProduct(null);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Could not update stock', 'error');
+      showToast(formatFirestoreErrorMessage(err, 'Could not update stock'), 'error');
     } finally {
       setSavingCheck(false);
     }
@@ -381,7 +382,7 @@ export function PackingStockView({
       setNewQty('');
       setNewNote('');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to save stock', 'error');
+      showToast(formatFirestoreErrorMessage(err, 'Failed to save stock'), 'error');
     } finally {
       setSavingCheck(false);
     }

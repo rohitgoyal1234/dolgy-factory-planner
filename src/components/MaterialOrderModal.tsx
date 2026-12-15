@@ -11,6 +11,7 @@ import {
   todayMidnightMs,
   vendorSupplies,
 } from '../lib/factoryLogic';
+import { formatFirestoreErrorMessage } from '../lib/firebase';
 
 interface MatFormState {
   selected: boolean;
@@ -46,6 +47,7 @@ export function MaterialOrderModal({
   } = useFactory();
 
   const [designPhoto, setDesignPhoto] = useState('');
+  const [photoChanged, setPhotoChanged] = useState(false);
   const [delayReason, setDelayReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -70,6 +72,7 @@ export function MaterialOrderModal({
   useEffect(() => {
     if (!item) return;
     setError('');
+    setPhotoChanged(false);
     setDelayReason(item.delayWhy || '');
 
     const currentStock = getProductPackingStock(item.product);
@@ -197,6 +200,7 @@ export function MaterialOrderModal({
     try {
       const compressed = await compressImageFile(file, 800, 100_000, 150_000);
       setDesignPhoto(compressed);
+      setPhotoChanged(true);
     } catch {
       showToast('Could not use this image. Try a smaller photo.', 'error');
     }
@@ -231,7 +235,7 @@ export function MaterialOrderModal({
         },
       }));
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to save physical count', 'error');
+      showToast(formatFirestoreErrorMessage(err, 'Failed to save physical count'), 'error');
       setStockCheck((prev) => ({ ...prev, [stockKey]: { ...prev[stockKey], saving: false } }));
     }
   };
@@ -256,10 +260,10 @@ export function MaterialOrderModal({
 
     setSubmitting(true);
     try {
-      await moveToAwaitingMaterials(item.id, chosen, designPhoto, delayReason);
+      await moveToAwaitingMaterials(item.id, chosen, designPhoto, delayReason, { photoChanged });
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to place packing material orders.');
+      setError(formatFirestoreErrorMessage(err, 'Failed to place packing material orders.'));
     } finally {
       setSubmitting(false);
     }

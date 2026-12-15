@@ -9,6 +9,7 @@ import {
   isoDate,
   todayMidnightMs,
 } from '../lib/factoryLogic';
+import { formatFirestoreErrorMessage } from '../lib/firebase';
 
 export function VendorBillView() {
   const { orders, submitVendorBill } = useFactory();
@@ -71,7 +72,7 @@ export function VendorBillView() {
       setQtys({});
       setCloseMap({});
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save vendor bill.');
+      setError(formatFirestoreErrorMessage(err, 'Failed to save vendor bill.'));
     } finally {
       setSaving(false);
     }

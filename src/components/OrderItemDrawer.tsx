@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -57,6 +57,7 @@ import {
 } from '../lib/factoryLogic';
 import { MaterialStateLabel, PriorityLabel } from './PriorityLabel';
 import { ProductThumb } from './ProductThumb';
+import { formatFirestoreErrorMessage } from '../lib/firebase';
 
 export function OrderItemDrawer({
   item,
@@ -106,6 +107,8 @@ export function OrderItemDrawer({
 
   // Edit Order inline state
   const [editing, setEditing] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [savingStage, setSavingStage] = useState(false);
   const [editProduct, setEditProduct] = useState('');
   const [editSec, setEditSec] = useState('');
   const [editQty, setEditQty] = useState('');
@@ -145,77 +148,109 @@ export function OrderItemDrawer({
   }>({ openKey: null, physicalQty: '', note: '', saving: false });
 
   const liveItem = item ? orders.find((o) => o.id === item.id) || item : null;
+  const ordersRef = useRef(orders);
+  ordersRef.current = orders;
+  const liveItemRef = useRef(liveItem);
+  liveItemRef.current = liveItem;
 
+  // Reset UI toggles/forms ONLY when switching to a different order item (never on background snapshot updates)
   useEffect(() => {
-    if (!liveItem) return;
-    setDelayReasonInput(liveItem.delayWhy || '');
+    const cur = liveItemRef.current;
+    if (!cur) return;
+    setDelayReasonInput(cur.delayWhy || '');
     setReceiptInputs({});
     setEditing(false);
+    setSavingEdit(false);
+    setSavingStage(false);
     setShowAddMat(false);
     setDrawerStockCheck({ openKey: null, physicalQty: '', note: '', saving: false });
     setShowMoreOptions(false);
     setCancelReason('');
     setRevertReason('');
-    setRevertStage(Math.max(0, liveItem.stage - 1));
-    setEditProduct(liveItem.product);
-    setEditSec(liveItem.sec);
-    setEditQty(String(liveItem.qty));
-    setEditMrp(String(liveItem.mrp || ''));
-    setEditRate(String(liveItem.rate || ''));
-    setEditPack(liveItem.pack || '');
-    setEditDate(liveItem.d);
+    setRevertStage(Math.max(0, cur.stage - 1));
+    setEditProduct(cur.product);
+    setEditSec(cur.sec);
+    setEditQty(String(cur.qty));
+    setEditMrp(String(cur.mrp || ''));
+    setEditRate(String(cur.rate || ''));
+    setEditPack(cur.pack || '');
+    setEditDate(cur.d);
     setEditReason('');
     setApplyDateToOrder(false);
-    setExtraQty(String(liveItem.qty));
-    const sug = getBatchSuggestion(liveItem);
+    setExtraQty(String(cur.qty));
+    const sug = getBatchSuggestion(cur);
     setBatchQtyInput(
-      liveItem.batchQty && liveItem.batchQty > 0
-        ? String(liveItem.batchQty)
+      cur.batchQty && cur.batchQty > 0
+        ? String(cur.batchQty)
         : sug.hasExtraBatch
           ? String(sug.maxBatchQty)
-          : String(liveItem.qty)
+          : String(cur.qty)
     );
     setShowFinalQtyPrompt(false);
-    setFinalQtyInput(String(getPlannedBatchQty(liveItem)));
+    setFinalQtyInput(String(getPlannedBatchQty(cur)));
     setProdFinishRemark('');
     setSubmittingFinalQty(false);
+  }, [liveItem?.id]);
 
+  // Keep batch/revert defaults synced when stage or batch changes, without wiping open edit forms
+  useEffect(() => {
+    const cur = liveItemRef.current;
+    if (!cur) return;
+    setRevertStage(Math.max(0, cur.stage - 1));
+    const sug = getBatchSuggestion(cur);
+    setBatchQtyInput(
+      cur.batchQty && cur.batchQty > 0
+        ? String(cur.batchQty)
+        : sug.hasExtraBatch
+          ? String(sug.maxBatchQty)
+          : String(cur.qty)
+    );
+  }, [liveItem?.id, liveItem?.qty, liveItem?.batchQty, liveItem?.stage]);
+
+  // Fetch item photo media without resetting open inputs when unrelated orders update
+  useEffect(() => {
+    const cur = liveItemRef.current;
+    if (!cur) return;
     let cancelled = false;
     (async () => {
-      const m = await fetchOrderMedia(liveItem.id);
-      if (cancelled) return;
-      if ((liveItem.stage >= 2 || liveItem.rep) && !m?.designPhoto) {
-        const prodLower = liveItem.product.trim().toLowerCase();
-        const partyLower = liveItem.party.trim().toLowerCase();
-        const candidates = orders
-          .filter((o) => o.id !== liveItem.id && o.hasPhoto && o.product.trim().toLowerCase() === prodLower)
-          .sort((a, b) => {
-            if (a.cancel !== b.cancel) return a.cancel ? 1 : -1;
-            const aSame = a.party.trim().toLowerCase() === partyLower ? 0 : 1;
-            const bSame = b.party.trim().toLowerCase() === partyLower ? 0 : 1;
-            if (aSame !== bSame) return aSame - bSame;
-            return (b.tl?.[0]?.t || 0) - (a.tl?.[0]?.t || 0);
-          });
-        for (const prev of candidates) {
-          const prevMedia = await fetchOrderMedia(prev.id);
-          if (cancelled) return;
-          if (prevMedia?.designPhoto) {
-            setMedia({
-              itemId: liveItem.id,
-              refPhoto: m?.refPhoto || prevMedia.refPhoto,
-              designPhoto: prevMedia.designPhoto,
-              updatedBy: prevMedia.updatedBy,
+      try {
+        const m = await fetchOrderMedia(cur.id);
+        if (cancelled) return;
+        if ((cur.stage >= 2 || cur.rep) && !m?.designPhoto) {
+          const prodLower = cur.product.trim().toLowerCase();
+          const partyLower = cur.party.trim().toLowerCase();
+          const candidates = ordersRef.current
+            .filter((o) => o.id !== cur.id && o.hasPhoto && o.product.trim().toLowerCase() === prodLower)
+            .sort((a, b) => {
+              if (a.cancel !== b.cancel) return a.cancel ? 1 : -1;
+              const aSame = a.party.trim().toLowerCase() === partyLower ? 0 : 1;
+              const bSame = b.party.trim().toLowerCase() === partyLower ? 0 : 1;
+              if (aSame !== bSame) return aSame - bSame;
+              return (b.tl?.[0]?.t || 0) - (a.tl?.[0]?.t || 0);
             });
-            return;
+          for (const prev of candidates) {
+            const prevMedia = await fetchOrderMedia(prev.id);
+            if (cancelled) return;
+            if (prevMedia?.designPhoto) {
+              setMedia({
+                itemId: cur.id,
+                refPhoto: m?.refPhoto || prevMedia.refPhoto,
+                designPhoto: prevMedia.designPhoto,
+                updatedBy: prevMedia.updatedBy,
+              });
+              return;
+            }
           }
         }
+        setMedia(m);
+      } catch {
+        // Error toast already reported by fetchOrderMedia
       }
-      setMedia(m);
     })();
     return () => {
       cancelled = true;
     };
-  }, [fetchOrderMedia, liveItem?.id, liveItem?.hasPhoto, liveItem?.hasRef, liveItem?.stage, liveItem?.rep, liveItem?.qty, liveItem?.batchQty, orders]);
+  }, [fetchOrderMedia, liveItem?.id, liveItem?.hasPhoto, liveItem?.hasRef, liveItem?.stage, liveItem?.rep]);
 
   if (!liveItem) return null;
 
@@ -259,13 +294,22 @@ export function OrderItemDrawer({
   const liveFinalReadyQty = getFinalDispatchQty(liveItem);
   const liveProdWastage = getProductionWastage(liveItem);
 
-  const handlePrimaryAdvance = () => {
+  const startEditOrder = () => {
+    setEditProduct(liveItem.product);
+    setEditSec(liveItem.sec);
+    setEditQty(String(liveItem.qty));
+    setEditMrp(String(liveItem.mrp || ''));
+    setEditRate(String(liveItem.rate || ''));
+    setEditPack(liveItem.pack || '');
+    setEditDate(liveItem.d);
+    setEditReason('');
+    setApplyDateToOrder(false);
+    setEditing(true);
+  };
+
+  const handlePrimaryAdvance = async () => {
     if (liveItem.stage === 1) {
       onOpenMaterialModal(liveItem);
-      return;
-    }
-    if (liveItem.stage === 3) {
-      advanceOrderStage(liveItem.id, '', parsedBatchQty);
       return;
     }
     if (liveItem.stage === 4) {
@@ -274,7 +318,18 @@ export function OrderItemDrawer({
       setShowFinalQtyPrompt(true);
       return;
     }
-    advanceOrderStage(liveItem.id);
+    setSavingStage(true);
+    try {
+      if (liveItem.stage === 3) {
+        await advanceOrderStage(liveItem.id, '', parsedBatchQty);
+      } else {
+        await advanceOrderStage(liveItem.id);
+      }
+    } catch (err) {
+      showToast(formatFirestoreErrorMessage(err, 'Failed to update stage'), 'error');
+    } finally {
+      setSavingStage(false);
+    }
   };
 
   const handleConfirmReadyToDispatch = async () => {
@@ -286,6 +341,8 @@ export function OrderItemDrawer({
     try {
       await advanceOrderStage(liveItem.id, prodFinishRemark, undefined, parsedFinalQty);
       setShowFinalQtyPrompt(false);
+    } catch (err) {
+      showToast(formatFirestoreErrorMessage(err, 'Failed to move item ready to dispatch'), 'error');
     } finally {
       setSubmittingFinalQty(false);
     }
@@ -295,7 +352,7 @@ export function OrderItemDrawer({
     try {
       await saveDesignDelayReason(liveItem.id, delayReasonInput);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to save reason', 'error');
+      showToast(formatFirestoreErrorMessage(err, 'Failed to save reason'), 'error');
     }
   };
 
@@ -306,11 +363,12 @@ export function OrderItemDrawer({
       await replaceDesignPhoto(liveItem.id, compressed);
       setMedia((prev) => ({ ...(prev || { itemId: liveItem.id, updatedBy: '' }), designPhoto: compressed }));
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Could not update photo', 'error');
+      showToast(formatFirestoreErrorMessage(err, 'Could not update photo'), 'error');
     }
   };
 
   const handleSaveEdit = async () => {
+    setSavingEdit(true);
     try {
       await updateOrderDetails(
         liveItem.id,
@@ -328,7 +386,9 @@ export function OrderItemDrawer({
       );
       setEditing(false);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Could not save order edits', 'error');
+      showToast(formatFirestoreErrorMessage(err, 'Could not save order edits'), 'error');
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -337,7 +397,7 @@ export function OrderItemDrawer({
       await moveStageBack(liveItem.id, revertStage, revertReason);
       setShowMoreOptions(false);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Cannot revert stage', 'error');
+      showToast(formatFirestoreErrorMessage(err, 'Cannot revert stage'), 'error');
     }
   };
 
@@ -346,7 +406,7 @@ export function OrderItemDrawer({
       await cancelOrReopenOrder(liveItem.id, true, cancelReason);
       setCancelReason('');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Cancel failed', 'error');
+      showToast(formatFirestoreErrorMessage(err, 'Cancel failed'), 'error');
     }
   };
 
@@ -364,7 +424,7 @@ export function OrderItemDrawer({
       await addExtraMaterial(liveItem.id, choice);
       setShowAddMat(false);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to add material', 'error');
+      showToast(formatFirestoreErrorMessage(err, 'Failed to add material'), 'error');
     }
   };
 
@@ -471,7 +531,13 @@ export function OrderItemDrawer({
               {can('admin') && (
                 <button
                   type="button"
-                  onClick={() => cancelOrReopenOrder(liveItem.id, false, 'Reopened by Admin')}
+                  onClick={async () => {
+                    try {
+                      await cancelOrReopenOrder(liveItem.id, false, 'Reopened by Admin');
+                    } catch (err) {
+                      showToast(formatFirestoreErrorMessage(err, 'Could not reopen order'), 'error');
+                    }
+                  }}
                   className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold"
                 >
                   Reopen Order Item
@@ -602,7 +668,13 @@ export function OrderItemDrawer({
                         {parsedBatchQty !== (liveItem.batchQty || liveItem.qty) && (
                           <button
                             type="button"
-                            onClick={() => setOrderBatchQty(liveItem.id, parsedBatchQty)}
+                            onClick={async () => {
+                              try {
+                                await setOrderBatchQty(liveItem.id, parsedBatchQty);
+                              } catch (err) {
+                                showToast(formatFirestoreErrorMessage(err, 'Failed to save batch qty'), 'error');
+                              }
+                            }}
                             className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
                           >
                             Save Batch Plan
@@ -745,15 +817,18 @@ export function OrderItemDrawer({
               ) : canAdvanceCurrent ? (
                 <button
                   type="button"
-                  onClick={handlePrimaryAdvance}
-                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 dark:hover:bg-sky-500 text-white text-sm font-semibold transition-colors"
+                  disabled={savingStage}
+                  onClick={() => void handlePrimaryAdvance()}
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 dark:hover:bg-sky-500 text-white text-sm font-semibold transition-colors disabled:opacity-60"
                 >
                   <span>
-                    {liveItem.stage === 3 && parsedBatchQty !== liveItem.qty
-                      ? `${advanceButtonLabel} (${parsedBatchQty.toLocaleString()} pcs batch)`
-                      : liveItem.stage === 5 && liveItem.finalQty
-                        ? `${advanceButtonLabel} (${liveItem.finalQty.toLocaleString()} pcs)`
-                        : advanceButtonLabel}
+                    {savingStage
+                      ? 'Saving...'
+                      : liveItem.stage === 3 && parsedBatchQty !== liveItem.qty
+                        ? `${advanceButtonLabel} (${parsedBatchQty.toLocaleString()} pcs batch)`
+                        : liveItem.stage === 5 && liveItem.finalQty
+                          ? `${advanceButtonLabel} (${liveItem.finalQty.toLocaleString()} pcs)`
+                          : advanceButtonLabel}
                   </span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
@@ -1167,7 +1242,7 @@ export function OrderItemDrawer({
                                     setDrawerStockCheck({ openKey: null, physicalQty: '', note: '', saving: false });
                                   } catch (err) {
                                     showToast(
-                                      err instanceof Error ? err.message : 'Failed to save physical count',
+                                      formatFirestoreErrorMessage(err, 'Failed to save physical count'),
                                       'error'
                                     );
                                     setDrawerStockCheck((prev) => ({ ...prev, saving: false }));
@@ -1278,7 +1353,7 @@ export function OrderItemDrawer({
                                         });
                                       } catch (err) {
                                         showToast(
-                                          err instanceof Error ? err.message : 'Failed to place order',
+                                          formatFirestoreErrorMessage(err, 'Failed to place order'),
                                           'error'
                                         );
                                       }
@@ -1318,7 +1393,7 @@ export function OrderItemDrawer({
                                       });
                                     } catch (err) {
                                       showToast(
-                                        err instanceof Error ? err.message : 'Failed to use inventory',
+                                        formatFirestoreErrorMessage(err, 'Failed to use inventory'),
                                         'error'
                                       );
                                     }
@@ -1377,10 +1452,19 @@ export function OrderItemDrawer({
                             />
                             <button
                               type="button"
-                              onClick={() => {
+                              onClick={async () => {
                                 const q = Number(receiptInputs[fieldKey]) || 0;
-                                recordMaterialReceipt(liveItem.id, k, idx, q);
-                                setReceiptInputs((prev) => ({ ...prev, [fieldKey]: '' }));
+                                try {
+                                  await recordMaterialReceipt(liveItem.id, k, idx, q);
+                                  if (q > 0) {
+                                    setReceiptInputs((prev) => ({ ...prev, [fieldKey]: '' }));
+                                  }
+                                } catch (err) {
+                                  showToast(
+                                    formatFirestoreErrorMessage(err, 'Failed to save material receipt'),
+                                    'error'
+                                  );
+                                }
                               }}
                               className="px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold"
                             >
@@ -1388,7 +1472,16 @@ export function OrderItemDrawer({
                             </button>
                             <button
                               type="button"
-                              onClick={() => closeMaterialShort(liveItem.id, k, idx)}
+                              onClick={async () => {
+                                try {
+                                  await closeMaterialShort(liveItem.id, k, idx);
+                                } catch (err) {
+                                  showToast(
+                                    formatFirestoreErrorMessage(err, 'Failed to close material short'),
+                                    'error'
+                                  );
+                                }
+                              }}
                               className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                             >
                               Close short
@@ -1510,7 +1603,7 @@ export function OrderItemDrawer({
                       {!editing ? (
                         <button
                           type="button"
-                          onClick={() => setEditing(true)}
+                          onClick={startEditOrder}
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold"
                         >
                           <Edit3 className="w-3.5 h-3.5" />
@@ -1599,13 +1692,15 @@ export function OrderItemDrawer({
                           <div className="flex gap-2">
                             <button
                               type="button"
-                              onClick={handleSaveEdit}
-                              className="px-3 py-1.5 rounded-lg bg-sky-700 text-white text-xs font-semibold"
+                              disabled={savingEdit}
+                              onClick={() => void handleSaveEdit()}
+                              className="px-3 py-1.5 rounded-lg bg-sky-700 text-white text-xs font-semibold disabled:opacity-60"
                             >
-                              Save changes
+                              {savingEdit ? 'Saving...' : 'Save changes'}
                             </button>
                             <button
                               type="button"
+                              disabled={savingEdit}
                               onClick={() => setEditing(false)}
                               className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs"
                             >
@@ -1661,12 +1756,19 @@ export function OrderItemDrawer({
                         </span>
                         <select
                           value={liveItem.pr || ''}
-                          onChange={(e) =>
-                            setManualPriority(
-                              liveItem.id,
-                              e.target.value as '' | 'Critical' | 'High' | 'Medium' | 'Low'
-                            )
-                          }
+                          onChange={async (e) => {
+                            try {
+                              await setManualPriority(
+                                liveItem.id,
+                                e.target.value as '' | 'Critical' | 'High' | 'Medium' | 'Low'
+                              );
+                            } catch (err) {
+                              showToast(
+                                formatFirestoreErrorMessage(err, 'Failed to change priority'),
+                                'error'
+                              );
+                            }
+                          }}
                           className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
                         >
                           <option value="">Auto</option>

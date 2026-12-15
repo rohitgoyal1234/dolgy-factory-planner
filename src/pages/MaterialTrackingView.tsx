@@ -19,6 +19,7 @@ import {
 } from '../lib/factoryLogic';
 import { MaterialStateLabel } from '../components/PriorityLabel';
 import { ProductThumb } from '../components/ProductThumb';
+import { formatFirestoreErrorMessage } from '../lib/firebase';
 
 export function MaterialTrackingView({
   materialFilter,
@@ -370,7 +371,7 @@ export function MaterialTrackingView({
                                   });
                                 } catch (err) {
                                   showToast(
-                                    err instanceof Error ? err.message : 'Failed to place order',
+                                    formatFirestoreErrorMessage(err, 'Failed to place order'),
                                     'error'
                                   );
                                 }
@@ -421,10 +422,19 @@ export function MaterialTrackingView({
                         </button>
                         <button
                           type="button"
-                          onClick={() => {
+                          onClick={async () => {
                             const q = Number(qtyInputs[rowKey]) || 0;
-                            recordMaterialReceipt(item.id, key, index, q);
-                            setQtyInputs((prev) => ({ ...prev, [rowKey]: '' }));
+                            try {
+                              await recordMaterialReceipt(item.id, key, index, q);
+                              if (q > 0) {
+                                setQtyInputs((prev) => ({ ...prev, [rowKey]: '' }));
+                              }
+                            } catch (err) {
+                              showToast(
+                                formatFirestoreErrorMessage(err, 'Failed to save material receipt'),
+                                'error'
+                              );
+                            }
                           }}
                           className="px-3.5 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 text-white text-xs font-semibold"
                         >
@@ -432,7 +442,16 @@ export function MaterialTrackingView({
                         </button>
                         <button
                           type="button"
-                          onClick={() => closeMaterialShort(item.id, key, index)}
+                          onClick={async () => {
+                            try {
+                              await closeMaterialShort(item.id, key, index);
+                            } catch (err) {
+                              showToast(
+                                formatFirestoreErrorMessage(err, 'Failed to close material short'),
+                                'error'
+                              );
+                            }
+                          }}
                           className="text-xs font-medium text-slate-500 hover:text-slate-900 dark:hover:text-white underline ml-auto"
                         >
                           No more coming

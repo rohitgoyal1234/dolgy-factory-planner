@@ -85,6 +85,44 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+export function formatFirestoreErrorMessage(
+  error: unknown,
+  fallback = 'Could not save changes. Please try again.'
+): string {
+  const rawMsg = error instanceof Error ? error.message : String(error || '');
+  let innerMsg = rawMsg;
+
+  if (rawMsg.startsWith('{') && rawMsg.includes('"error"')) {
+    try {
+      const parsed = JSON.parse(rawMsg) as Partial<FirestoreErrorInfo>;
+      if (typeof parsed.error === 'string' && parsed.error.trim()) {
+        innerMsg = parsed.error.trim();
+      }
+    } catch {
+      // Keep rawMsg if not valid JSON
+    }
+  }
+
+  const lower = innerMsg.toLowerCase();
+  if (lower.includes('quota exceeded') || lower.includes('resource-exhausted')) {
+    return 'Database daily write/read quota exceeded on the Spark plan. Quota resets tomorrow (midnight Pacific), or upgrade the Firebase plan in Firebase Console.';
+  }
+  if (lower.includes('permission-denied') || lower.includes('missing or insufficient permissions')) {
+    return 'Save blocked by permissions or invalid field value. Check your role permissions and make sure all fields are filled properly.';
+  }
+  if (lower.includes('the client is offline') || lower.includes('unavailable') || lower.includes('network')) {
+    return 'No internet connection or database temporarily unreachable. Check your connection and try again.';
+  }
+  if (lower.includes('invalid-argument') || lower.includes('exceeds the maximum allowed size')) {
+    return 'Data is too large or invalid to save (for example, a photo file that is too big).';
+  }
+  if (lower.includes('not-found') || lower.includes('no document to update')) {
+    return 'Record no longer exists in the database. Refresh and try again.';
+  }
+
+  return innerMsg.trim() || fallback;
+}
+
 export async function testConnection(): Promise<void> {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));

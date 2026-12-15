@@ -31,6 +31,7 @@ import {
 } from '../lib/factoryLogic';
 import { PriorityLabel } from './PriorityLabel';
 import { ProductThumb } from './ProductThumb';
+import { formatFirestoreErrorMessage } from '../lib/firebase';
 
 type MatFilterId = 'all' | 'l+s' | 'o' | 'b' | 'c' | 't' | 'j';
 
@@ -310,6 +311,8 @@ export function OrderDrilldownModal({
     try {
       await advanceOrderStage(readyModalItem.id, readyRemark, undefined, parsedReadyQty);
       setReadyModalItem(null);
+    } catch (err) {
+      showToast(formatFirestoreErrorMessage(err, 'Failed to move item ready to dispatch'), 'error');
     } finally {
       setSavingReady(false);
     }
@@ -329,6 +332,8 @@ export function OrderDrilldownModal({
       if (q > 0) {
         setQtyInputs((prev) => ({ ...prev, [rowKey]: '' }));
       }
+    } catch (err) {
+      showToast(formatFirestoreErrorMessage(err, 'Failed to save material receipt'), 'error');
     } finally {
       setReceivingKey(null);
     }
@@ -887,7 +892,13 @@ export function OrderDrilldownModal({
                                                   </span>
                                                   <button
                                                     type="button"
-                                                    onClick={() => setOrderBatchQty(o.id, o.qty)}
+                                                    onClick={async () => {
+                                                      try {
+                                                        await setOrderBatchQty(o.id, o.qty);
+                                                      } catch (err) {
+                                                        showToast(formatFirestoreErrorMessage(err, 'Failed to reset batch qty'), 'error');
+                                                      }
+                                                    }}
                                                     className="px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
                                                   >
                                                     Reset to {o.qty.toLocaleString()}
@@ -896,7 +907,13 @@ export function OrderDrilldownModal({
                                               ) : (
                                                 <button
                                                   type="button"
-                                                  onClick={() => setOrderBatchQty(o.id, batchSug.maxBatchQty)}
+                                                  onClick={async () => {
+                                                    try {
+                                                      await setOrderBatchQty(o.id, batchSug.maxBatchQty);
+                                                    } catch (err) {
+                                                      showToast(formatFirestoreErrorMessage(err, 'Failed to update batch qty'), 'error');
+                                                    }
+                                                  }}
                                                   className="px-2.5 py-0.5 rounded bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-semibold tabular-nums"
                                                 >
                                                   Use {batchSug.maxBatchQty.toLocaleString()} Batch (+

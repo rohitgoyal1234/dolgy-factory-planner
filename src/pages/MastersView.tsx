@@ -3,6 +3,7 @@ import { Edit3, Plus, Power, Search } from 'lucide-react';
 import { MasterType, useFactory } from '../context/FactoryContext';
 import { DrilldownState, NavPage, Party, Product, Section, Vendor } from '../types/factory';
 import { formatINR, isActiveItem, toTitleCase } from '../lib/factoryLogic';
+import { formatFirestoreErrorMessage } from '../lib/firebase';
 
 export function MastersView({
   onOpenDrilldown,
@@ -234,7 +235,7 @@ export function MastersView({
       setFormOpen(false);
       resetForm();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Could not save record', 'error');
+      showToast(formatFirestoreErrorMessage(err, 'Could not save record'), 'error');
     } finally {
       setSaving(false);
     }
@@ -801,7 +802,13 @@ export function MastersView({
                         </button>
                         <button
                           type="button"
-                          onClick={() => toggleMasterActive('party', p.id)}
+                          onClick={async () => {
+                            try {
+                              await toggleMasterActive('party', p.id);
+                            } catch (err) {
+                              showToast(formatFirestoreErrorMessage(err, 'Failed to update status'), 'error');
+                            }
+                          }}
                           className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
                           title={p.active ? 'Deactivate' : 'Activate'}
                         >
@@ -869,7 +876,13 @@ export function MastersView({
                       </button>
                       <button
                         type="button"
-                        onClick={() => toggleMasterActive('product', p.id)}
+                        onClick={async () => {
+                          try {
+                            await toggleMasterActive('product', p.id);
+                          } catch (err) {
+                            showToast(formatFirestoreErrorMessage(err, 'Failed to update status'), 'error');
+                          }
+                        }}
                         className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
                         title={p.active ? 'Deactivate' : 'Activate'}
                       >
@@ -917,7 +930,13 @@ export function MastersView({
                       </button>
                       <button
                         type="button"
-                        onClick={() => toggleMasterActive('section', s.id)}
+                        onClick={async () => {
+                          try {
+                            await toggleMasterActive('section', s.id);
+                          } catch (err) {
+                            showToast(formatFirestoreErrorMessage(err, 'Failed to update status'), 'error');
+                          }
+                        }}
                         className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
                         title={s.active ? 'Deactivate' : 'Activate'}
                       >
@@ -978,7 +997,13 @@ export function MastersView({
                       </button>
                       <button
                         type="button"
-                        onClick={() => toggleMasterActive('vendor', v.id)}
+                        onClick={async () => {
+                          try {
+                            await toggleMasterActive('vendor', v.id);
+                          } catch (err) {
+                            showToast(formatFirestoreErrorMessage(err, 'Failed to update status'), 'error');
+                          }
+                        }}
                         className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
                         title={v.active ? 'Deactivate' : 'Activate'}
                       >

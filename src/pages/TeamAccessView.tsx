@@ -26,6 +26,7 @@ import {
   UserProfile,
 } from '../types/factory';
 import { PWAInstallButton } from '../components/PWAInstallButton';
+import { formatFirestoreErrorMessage } from '../lib/firebase';
 
 function buildPermsFromRole(role: string): Permissions {
   const keys = ROLE_PRESETS[role] || [];
@@ -146,7 +147,7 @@ export function TeamAccessView() {
       setEmpName('');
       setEmpPassword(generateStrongPassword());
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to create login';
+      const message = formatFirestoreErrorMessage(err, 'Failed to create login');
       setCreateError(message);
       showToast(message, 'error');
     } finally {
@@ -194,7 +195,7 @@ export function TeamAccessView() {
       await updateTeamUser(editingUser.uid, editName, editRole, editPerms, editActive);
       setEditingUser(null);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to update user', 'error');
+      showToast(formatFirestoreErrorMessage(err, 'Failed to update user'), 'error');
     } finally {
       setSavingUser(false);
     }
@@ -524,7 +525,13 @@ export function TeamAccessView() {
                     <>
                       <button
                         type="button"
-                        onClick={() => toggleTeamUserActive(u.uid)}
+                        onClick={async () => {
+                          try {
+                            await toggleTeamUserActive(u.uid);
+                          } catch (err) {
+                            showToast(formatFirestoreErrorMessage(err, 'Failed to update employee status'), 'error');
+                          }
+                        }}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-200 dark:border-amber-900 text-xs font-semibold text-amber-700 dark:text-amber-400"
                       >
                         <PauseCircle className="w-3.5 h-3.5" />
@@ -598,7 +605,13 @@ export function TeamAccessView() {
                           <>
                             <button
                               type="button"
-                              onClick={() => toggleTeamUserActive(u.uid)}
+                              onClick={async () => {
+                                try {
+                                  await toggleTeamUserActive(u.uid);
+                                } catch (err) {
+                                  showToast(formatFirestoreErrorMessage(err, 'Failed to update employee status'), 'error');
+                                }
+                              }}
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-amber-200 dark:border-amber-900 text-xs font-semibold text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30"
                             >
                               <PauseCircle className="w-3.5 h-3.5" />
@@ -646,7 +659,13 @@ export function TeamAccessView() {
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => toggleTeamUserActive(u.uid)}
+                    onClick={async () => {
+                      try {
+                        await toggleTeamUserActive(u.uid);
+                      } catch (err) {
+                        showToast(formatFirestoreErrorMessage(err, 'Failed to reactivate employee'), 'error');
+                      }
+                    }}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold"
                   >
                     <PlayCircle className="w-3.5 h-3.5" />

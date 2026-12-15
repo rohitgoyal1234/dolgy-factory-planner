@@ -54,7 +54,7 @@ import {
   UserProfile,
   Vendor,
 } from '../types/factory';
-import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../lib/firebase';
+import { auth, db, formatFirestoreErrorMessage, googleProvider, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   canProduceQty,
   formatReadyBatchNote,
@@ -171,7 +171,8 @@ interface FactoryContextValue {
     itemId: string,
     choices: MaterialChoiceInput[],
     designPhoto: string,
-    delayReason?: string
+    delayReason?: string,
+    options?: { photoChanged?: boolean }
   ) => Promise<void>;
   addExtraMaterial: (itemId: string, choice: MaterialChoiceInput) => Promise<void>;
   placePendingMaterialOrder: (itemId: string, key: MaterialKey, index: number, choice: MaterialChoiceInput) => Promise<void>;
@@ -367,13 +368,33 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
   }, [darkMode]);
 
   const toastCounter = useRef(0);
+  const lastToastRef = useRef<{ text: string; tone: string; at: number }>({ text: '', tone: '', at: 0 });
   const showToast = useCallback((text: string, tone: 'info' | 'success' | 'error' = 'info') => {
+    const cleanText = String(text || '').trim();
+    if (!cleanText) return;
+    const now = Date.now();
+    if (
+      lastToastRef.current.text === cleanText &&
+      lastToastRef.current.tone === tone &&
+      now - lastToastRef.current.at < 1500
+    ) {
+      return;
+    }
+    lastToastRef.current = { text: cleanText, tone, at: now };
     const id = ++toastCounter.current;
-    setToasts((prev) => [...prev, { id, text, tone }]);
+    setToasts((prev) => [...prev, { id, text: cleanText, tone }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3600);
+    }, 4200);
   }, []);
+
+  const reportFirestoreError = useCallback(
+    (err: unknown, operationType: OperationType, path: string | null): never => {
+      showToast(formatFirestoreErrorMessage(err), 'error');
+      return handleFirestoreError(err, operationType, path);
+    },
+    [showToast]
+  );
 
   const dismissToast = useCallback((id: number) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -480,7 +501,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           setProfile(newProfile);
         }
       } catch (err) {
-        handleFirestoreError(err, OperationType.GET, `users/${user.uid}`);
+        reportFirestoreError(err, OperationType.GET, `users/${user.uid}`);
       } finally {
         setAuthReady(true);
       }
@@ -508,10 +529,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           });
         }
       },
-      (err) => handleFirestoreError(err, OperationType.GET, `users/${uid}`)
+      (err) => reportFirestoreError(err, OperationType.GET, `users/${uid}`)
     );
     return unsub;
-  }, [authReady, firebaseUser]);
+  }, [authReady, firebaseUser, reportFirestoreError]);
 
   const can = useCallback(
     (perm: PermissionKey) => {
@@ -547,7 +568,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         setActiveStageOrders(snap.docs.map((d) => d.data() as OrderItem));
         markLoaded('activeOrders');
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'orderItems')
+      (err) => reportFirestoreError(err, OperationType.LIST, 'orderItems')
     );
 
     // 2) Live most-recently-updated orders (keeps today's dispatches & newest ORD numbers live)
@@ -557,7 +578,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         setRecentOrders(snap.docs.map((d) => d.data() as OrderItem));
         markLoaded('recentOrders');
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'orderItems')
+      (err) => reportFirestoreError(err, OperationType.LIST, 'orderItems')
     );
 
     // 3) One-time paginated fetch for newest 500 historical/dispatched orders (cursor for Load More)
@@ -569,7 +590,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         historyCursorRef.current = snap.docs.length ? snap.docs[snap.docs.length - 1] : null;
         setHasMoreOrders(snap.docs.length === 500);
       })
-      .catch((err) => handleFirestoreError(err, OperationType.LIST, 'orderItems'));
+      .catch((err) => reportFirestoreError(err, OperationType.LIST, 'orderItems'));
 
     const unsubParties = onSnapshot(
       query(collection(db, 'parties'), limit(1000)),
@@ -577,7 +598,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         setParties(snap.docs.map((d) => d.data() as Party));
         markLoaded('parties');
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'parties')
+      (err) => reportFirestoreError(err, OperationType.LIST, 'parties')
     );
 
     const unsubProducts = onSnapshot(
@@ -586,7 +607,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         setProducts(snap.docs.map((d) => d.data() as Product));
         markLoaded('products');
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'products')
+      (err) => reportFirestoreError(err, OperationType.LIST, 'products')
     );
 
     const unsubSections = onSnapshot(
@@ -595,7 +616,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         setSections(snap.docs.map((d) => d.data() as Section));
         markLoaded('sections');
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'sections')
+      (err) => reportFirestoreError(err, OperationType.LIST, 'sections')
     );
 
     const unsubVendors = onSnapshot(
@@ -604,7 +625,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         setVendors(snap.docs.map((d) => d.data() as Vendor));
         markLoaded('vendors');
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'vendors')
+      (err) => reportFirestoreError(err, OperationType.LIST, 'vendors')
     );
 
     const unsubPackingStock = onSnapshot(
@@ -616,7 +637,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
             .sort((a, b) => a.product.localeCompare(b.product))
         );
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'packingStock')
+      (err) => reportFirestoreError(err, OperationType.LIST, 'packingStock')
     );
 
     const unsubSyncDevices = onSnapshot(
@@ -628,7 +649,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
             .sort((a, b) => a.label.localeCompare(b.label))
         );
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'syncDevices')
+      (err) => reportFirestoreError(err, OperationType.LIST, 'syncDevices')
     );
 
     return () => {
@@ -642,7 +663,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       unsubPackingStock();
       unsubSyncDevices();
     };
-  }, [authReady, firebaseUser, isActiveMember]);
+  }, [authReady, firebaseUser, isActiveMember, reportFirestoreError]);
 
   // Admin-only listeners for Users and Invites
   useEffect(() => {
@@ -652,20 +673,20 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       (snap) => {
         setTeamUsers(snap.docs.map((d) => d.data() as UserProfile));
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'users')
+      (err) => reportFirestoreError(err, OperationType.LIST, 'users')
     );
     const unsubInvites = onSnapshot(
       query(collection(db, 'teamInvites'), limit(250)),
       (snap) => {
         setTeamInvites(snap.docs.map((d) => d.data() as TeamInvite));
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'teamInvites')
+      (err) => reportFirestoreError(err, OperationType.LIST, 'teamInvites')
     );
     return () => {
       unsubUsers();
       unsubInvites();
     };
-  }, [authReady, firebaseUser, isAdmin]);
+  }, [authReady, firebaseUser, isAdmin, reportFirestoreError]);
 
   const loadMoreOrders = useCallback(async (): Promise<number> => {
     if (!authReady || !firebaseUser || !isActiveMember || !historyCursorRef.current || loadingMoreOrders) {
@@ -695,11 +716,11 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       }
       return batchDocs.length;
     } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, 'orderItems');
+      throw reportFirestoreError(err, OperationType.LIST, 'orderItems');
     } finally {
       setLoadingMoreOrders(false);
     }
-  }, [authReady, firebaseUser, isActiveMember, loadingMoreOrders, showToast]);
+  }, [authReady, firebaseUser, isActiveMember, loadingMoreOrders, reportFirestoreError, showToast]);
 
   const loadAllOrders = useCallback(async (): Promise<number> => {
     if (!authReady || !firebaseUser || !isActiveMember || !historyCursorRef.current || loadingMoreOrders) {
@@ -738,11 +759,11 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       }
       return loadedTotal;
     } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, 'orderItems');
+      throw reportFirestoreError(err, OperationType.LIST, 'orderItems');
     } finally {
       setLoadingMoreOrders(false);
     }
-  }, [authReady, firebaseUser, isActiveMember, loadingMoreOrders, showToast]);
+  }, [authReady, firebaseUser, isActiveMember, loadingMoreOrders, reportFirestoreError, showToast]);
 
   const activeSectionNames = useMemo(() => {
     const fromDb = sections.filter((s) => s.active).map((s) => s.name);
@@ -807,7 +828,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         missingMediaRef.current.add(itemId);
         return null;
       } catch (err) {
-        handleFirestoreError(err, OperationType.GET, `orderMedia/${itemId}`);
+        throw reportFirestoreError(err, OperationType.GET, `orderMedia/${itemId}`);
       } finally {
         inflightMediaRef.current.delete(itemId);
       }
@@ -815,7 +836,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
 
     inflightMediaRef.current.set(itemId, req);
     return req;
-  }, [cacheOrderMedia]);
+  }, [cacheOrderMedia, reportFirestoreError]);
 
   const linkedDevice = useMemo(
     () => (linkedMobile ? syncDevices.find((d) => d.id === linkedMobile) || null : null),
@@ -973,10 +994,12 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       if (!can('party') && !can('masters')) {
         throw new Error('You do not have permission to add parties.');
       }
-      const trimmed = name.trim();
+      const trimmed = name.trim().slice(0, 150);
       if (!trimmed) throw new Error('Party name is required.');
+      const cleanMobile = mobile.trim().slice(0, 30);
+      const cleanCity = city.trim().slice(0, 100);
       const dup = parties.some(
-        (p) => p.name.toLowerCase() === trimmed.toLowerCase() && (p.mobile || '') === mobile.trim()
+        (p) => p.name.toLowerCase() === trimmed.toLowerCase() && (p.mobile || '') === cleanMobile
       );
       if (dup) throw new Error('This party already exists.');
 
@@ -984,8 +1007,8 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       const payload = stripUndefined({
         id,
         name: trimmed,
-        mobile: mobile.trim(),
-        city: city.trim(),
+        mobile: cleanMobile,
+        city: cleanCity,
         active: true,
         createdBy: actorUid,
         createdAt: serverTimestamp(),
@@ -996,10 +1019,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         await setDoc(doc(db, 'parties', id), payload);
         showToast(`Party "${trimmed}" saved`, 'success');
       } catch (err) {
-        handleFirestoreError(err, OperationType.CREATE, `parties/${id}`);
+        reportFirestoreError(err, OperationType.CREATE, `parties/${id}`);
       }
     },
-    [actorUid, can, parties, showToast]
+    [actorUid, can, parties, reportFirestoreError, showToast]
   );
 
   const createOrder = useCallback(
@@ -1101,14 +1124,19 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         );
 
         const prodId = existingProd ? existingProd.id : `prd_${now}_${i}`;
+        const cleanProdName = (existingProd ? existingProd.name : it.productName.trim()).slice(0, 150);
+        const cleanSec = (it.sec || 'Syrup').trim().slice(0, 80) || 'Syrup';
+        const cleanRate = Math.max(0, Number(it.rate) || 0);
+        const cleanMrp = Math.max(0, Number(it.mrp) || 0);
+        const cleanMasterPack = (it.pack.trim() || existingProd?.pack || '').slice(0, 100);
         const prodPayload = stripUndefined({
           id: prodId,
-          name: existingProd ? existingProd.name : it.productName.trim(),
-          brand: existingProd?.brand || '',
-          sec: it.sec,
-          pack: it.pack.trim() || existingProd?.pack || '',
-          rate: it.rate,
-          mrp: it.mrp || 0,
+          name: cleanProdName,
+          brand: (existingProd?.brand || '').slice(0, 100),
+          sec: cleanSec,
+          pack: cleanMasterPack,
+          rate: cleanRate,
+          mrp: cleanMrp,
           active: true,
           createdBy: existingProd ? existingProd.createdBy : actorUid,
           createdAt: existingProd ? existingProd.createdAt : serverTimestamp(),
@@ -1121,10 +1149,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           batch.update(
             doc(db, 'products', prodId),
             stripUndefined({
-              rate: it.rate,
-              mrp: it.mrp || 0,
-              sec: it.sec,
-              pack: it.pack.trim() || existingProd.pack || '',
+              rate: cleanRate,
+              mrp: cleanMrp,
+              sec: cleanSec,
+              pack: cleanMasterPack,
               updatedAt: serverTimestamp(),
             })
           );
@@ -1347,10 +1375,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         );
         return { ordId: ord, items: createdItems };
       } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `orderItems/${ord}`);
+        throw reportFirestoreError(err, OperationType.WRITE, `orderItems/${ord}`);
       }
     },
-    [actorName, actorUid, cacheOrderMedia, can, fetchOrderMedia, orders, parties, products, showToast]
+    [actorName, actorUid, cacheOrderMedia, can, fetchOrderMedia, orders, parties, products, reportFirestoreError, showToast]
   );
 
   const advanceOrderStage = useCallback(
@@ -1526,10 +1554,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           'success'
         );
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
+        reportFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
       }
     },
-    [actorName, can, loadOrInitStockDraft, orders, showToast, writeStockDraftsToBatch]
+    [actorName, can, loadOrInitStockDraft, orders, reportFirestoreError, showToast, writeStockDraftsToBatch]
   );
 
   const setOrderBatchQty = useCallback(
@@ -1585,10 +1613,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           'success'
         );
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
+        reportFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
       }
     },
-    [actorName, can, orders, showToast]
+    [actorName, can, orders, reportFirestoreError, showToast]
   );
 
   const moveToAwaitingMaterials = useCallback(
@@ -1596,7 +1624,8 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       itemId: string,
       choices: MaterialChoiceInput[],
       designPhoto: string,
-      delayReason?: string
+      delayReason?: string,
+      options?: { photoChanged?: boolean }
     ) => {
       const o = orders.find((x) => x.id === itemId);
       if (!o) throw new Error('Order item not found.');
@@ -1793,16 +1822,18 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         updatedAt: serverTimestamp(),
       };
       if (canSetDesignMeta && lateDays > 0 && delayReason?.trim()) {
-        itemUpdate.delayWhy = delayReason.trim();
+        itemUpdate.delayWhy = delayReason.trim().slice(0, 300);
         itemUpdate.dDelay = lateDays;
         itemUpdate.delayLogged = true;
       }
 
       batch.update(doc(db, 'orderItems', itemId), stripUndefined(itemUpdate));
 
+      const canWriteMedia = can('order') || can('design');
       let updatedMedia: OrderMedia | null = null;
-      if (designPhoto) {
-        const existingMedia = mediaCache[itemId];
+      if (canWriteMedia && designPhoto && (options?.photoChanged || (!mediaCache[itemId]?.designPhoto && !o.hasPhoto))) {
+        const existingMedia =
+          mediaCache[itemId] || (await fetchOrderMedia(itemId).catch(() => null));
         updatedMedia = {
           itemId,
           refPhoto: existingMedia?.refPhoto || '',
@@ -1810,14 +1841,18 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           updatedBy: actorUid,
           updatedAt: serverTimestamp(),
         };
-        batch.set(doc(db, 'orderMedia', itemId), updatedMedia);
+        batch.set(doc(db, 'orderMedia', itemId), stripUndefined(updatedMedia));
       }
 
-      // Save packing preference on product master
-      const prod = products.find((p) => p.name.toLowerCase() === o.product.toLowerCase());
-      if (prod) {
+      // Save packing preference on product master (only for roles permitted to update products)
+      const canUpdateProd = can('masters') || can('order') || can('design');
+      const prod = canUpdateProd
+        ? products.find((p) => p.name.toLowerCase() === o.product.toLowerCase())
+        : undefined;
+      const nextPk = selectedLabels.join(', ').slice(0, 150);
+      if (prod && nextPk !== (prod.pk || '')) {
         batch.update(doc(db, 'products', prod.id), {
-          pk: selectedLabels.join(', '),
+          pk: nextPk,
           updatedAt: serverTimestamp(),
         });
       }
@@ -1836,10 +1871,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           'success'
         );
       } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `orderItems/${itemId}`);
+        reportFirestoreError(err, OperationType.WRITE, `orderItems/${itemId}`);
       }
     },
-    [actorName, actorUid, cacheOrderMedia, can, mediaCache, orders, products, showToast, vendors]
+    [actorName, actorUid, cacheOrderMedia, can, fetchOrderMedia, mediaCache, orders, products, reportFirestoreError, showToast, vendors]
   );
 
   const addExtraMaterial = useCallback(
@@ -1913,10 +1948,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         });
         showToast(`${ch.label} added`, 'success');
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
+        reportFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
       }
     },
-    [actorName, can, orders, showToast, vendors]
+    [actorName, can, orders, reportFirestoreError, showToast, vendors]
   );
 
   const placePendingMaterialOrder = useCallback(
@@ -2010,10 +2045,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           'success'
         );
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
+        reportFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
       }
     },
-    [actorName, can, orders, showToast, vendors]
+    [actorName, can, orders, reportFirestoreError, showToast, vendors]
   );
 
   const recordMaterialReceipt = useCallback(
@@ -2119,10 +2154,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           'success'
         );
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
+        reportFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
       }
     },
-    [actorName, can, loadOrInitStockDraft, orders, showToast, writeStockDraftsToBatch]
+    [actorName, can, loadOrInitStockDraft, orders, reportFirestoreError, showToast, writeStockDraftsToBatch]
   );
 
   const closeMaterialShort = useCallback(
@@ -2176,10 +2211,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         });
         showToast(`${matName} closed short`, 'success');
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
+        reportFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
       }
     },
-    [actorName, can, orders, showToast]
+    [actorName, can, orders, reportFirestoreError, showToast]
   );
 
   const submitVendorBill = useCallback(
@@ -2304,10 +2339,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           'success'
         );
       } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, 'orderItems');
+        reportFirestoreError(err, OperationType.WRITE, 'orderItems');
       }
     },
-    [actorName, can, loadOrInitStockDraft, orders, showToast, writeStockDraftsToBatch]
+    [actorName, can, loadOrInitStockDraft, orders, reportFirestoreError, showToast, writeStockDraftsToBatch]
   );
 
   const reconcilePackingStock = useCallback(
@@ -2410,10 +2445,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
 
         return { bookQty, physicalQty, wastage, excess, isOpening };
       } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `packingStock/${draft.data.id}`);
+        throw reportFirestoreError(err, OperationType.WRITE, `packingStock/${draft.data.id}`);
       }
     },
-    [actorName, can, loadOrInitStockDraft, showToast, writeStockDraftsToBatch]
+    [actorName, can, loadOrInitStockDraft, reportFirestoreError, showToast, writeStockDraftsToBatch]
   );
 
   const addManualStockReceipt = useCallback(
@@ -2484,10 +2519,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           'success'
         );
       } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `packingStock/${draft.data.id}`);
+        reportFirestoreError(err, OperationType.WRITE, `packingStock/${draft.data.id}`);
       }
     },
-    [actorName, can, loadOrInitStockDraft, showToast, writeStockDraftsToBatch]
+    [actorName, can, loadOrInitStockDraft, reportFirestoreError, showToast, writeStockDraftsToBatch]
   );
 
   const deletePackingStock = useCallback(
@@ -2524,7 +2559,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           await deleteDoc(doc(db, 'packingStock', stockId));
           showToast(`"${stock.product}" deleted from packing stock`, 'info');
         } catch (err) {
-          handleFirestoreError(err, OperationType.DELETE, `packingStock/${stockId}`);
+          reportFirestoreError(err, OperationType.DELETE, `packingStock/${stockId}`);
         }
         return;
       }
@@ -2557,10 +2592,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           showToast(`"${stock.product}" removed from Outer Stock`, 'info');
         }
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `packingStock/${stockId}`);
+        reportFirestoreError(err, OperationType.UPDATE, `packingStock/${stockId}`);
       }
     },
-    [can, packingStocks, showToast]
+    [can, packingStocks, reportFirestoreError, showToast]
   );
 
   const saveDesignDelayReason = useCallback(
@@ -2568,7 +2603,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       if (!can('design')) throw new Error('You do not have permission for design actions.');
       const o = orders.find((x) => x.id === itemId);
       if (!o) return;
-      const trimmed = reason.trim();
+      const trimmed = reason.trim().slice(0, 300);
       if (!trimmed) throw new Error('Write the delay reason first.');
       const late = getDesignDelayDays(o);
       const tl = [
@@ -2593,10 +2628,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         });
         showToast('Delay reason logged', 'success');
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
+        reportFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
       }
     },
-    [actorName, can, orders, showToast]
+    [actorName, can, orders, reportFirestoreError, showToast]
   );
 
   const replaceDesignPhoto = useCallback(
@@ -2604,6 +2639,11 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       if (!can('design')) throw new Error('You do not have permission to replace design photos.');
       const o = orders.find((x) => x.id === itemId);
       if (!o) return;
+      if (!photo || photo.length > 250_000) {
+        throw new Error('Image is too large to save. Please select a smaller photo.');
+      }
+      const existingMedia =
+        mediaCache[itemId] || (await fetchOrderMedia(itemId).catch(() => null));
       const batch = writeBatch(db);
       const tl = [
         ...o.tl,
@@ -2622,7 +2662,6 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         tl,
         updatedAt: serverTimestamp(),
       });
-      const existingMedia = mediaCache[itemId];
       const mediaDoc: OrderMedia = {
         itemId,
         refPhoto: existingMedia?.refPhoto || '',
@@ -2637,10 +2676,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         cacheOrderMedia(itemId, mediaDoc);
         showToast('Design photo updated', 'success');
       } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `orderMedia/${itemId}`);
+        reportFirestoreError(err, OperationType.WRITE, `orderMedia/${itemId}`);
       }
     },
-    [actorName, actorUid, cacheOrderMedia, can, mediaCache, orders, showToast]
+    [actorName, actorUid, cacheOrderMedia, can, fetchOrderMedia, mediaCache, orders, reportFirestoreError, showToast]
   );
 
   const updateOrderDetails = useCallback(
@@ -2652,16 +2691,35 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     ) => {
       if (!can('order')) throw new Error('You do not have permission to edit orders.');
       const o = orders.find((x) => x.id === itemId);
-      if (!o) return;
+      if (!o) throw new Error('Order item not found.');
+      if (o.cancel) throw new Error('Cancelled orders cannot be edited. Reopen the order first.');
+      if (o.stage >= 6 && !can('admin')) {
+        throw new Error('Only Admin can edit dispatched orders.');
+      }
+
+      const cleanProduct = updates.product.trim().slice(0, 150);
+      if (!cleanProduct) throw new Error('Product name is required.');
+      const cleanSec = updates.sec.trim().slice(0, 80) || o.sec;
+      const cleanQty = Math.round(Number(updates.qty));
+      if (!Number.isFinite(cleanQty) || cleanQty <= 0 || cleanQty > 100_000_000) {
+        throw new Error('Enter a valid quantity greater than 0.');
+      }
+      const cleanMrp = Math.max(0, Number(updates.mrp) || 0);
+      const cleanRate = Math.max(0, Number(updates.rate) || 0);
+      const cleanPack = updates.pack.trim().slice(0, 120);
+      const cleanDate = updates.d.trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+        throw new Error('Select a valid dispatch date.');
+      }
 
       const changes: string[] = [];
-      if (o.product !== updates.product) changes.push(`Product: ${o.product} -> ${updates.product}`);
-      if (o.sec !== updates.sec) changes.push(`Section: ${o.sec} -> ${updates.sec}`);
-      if (o.qty !== updates.qty) changes.push(`Qty: ${o.qty} -> ${updates.qty}`);
-      if ((o.mrp || 0) !== (updates.mrp || 0)) changes.push('MRP updated');
-      if ((o.rate || 0) !== (updates.rate || 0)) changes.push('Rate updated');
-      if ((o.pack || '') !== (updates.pack || '')) changes.push(`Packing: ${o.pack || '-'} -> ${updates.pack}`);
-      if (o.d !== updates.d) changes.push(`Dispatch: ${formatShortDate(o.d)} -> ${formatShortDate(updates.d)}`);
+      if (o.product !== cleanProduct) changes.push(`Product: ${o.product} -> ${cleanProduct}`);
+      if (o.sec !== cleanSec) changes.push(`Section: ${o.sec} -> ${cleanSec}`);
+      if (o.qty !== cleanQty) changes.push(`Qty: ${o.qty} -> ${cleanQty}`);
+      if ((o.mrp || 0) !== cleanMrp) changes.push('MRP updated');
+      if ((o.rate || 0) !== cleanRate) changes.push('Rate updated');
+      if ((o.pack || '') !== cleanPack) changes.push(`Packing: ${o.pack || '-'} -> ${cleanPack}`);
+      if (o.d !== cleanDate) changes.push(`Dispatch: ${formatShortDate(o.d)} -> ${formatShortDate(cleanDate)}`);
 
       if (!changes.length) {
         showToast('No changes to save.', 'info');
@@ -2683,20 +2741,20 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       ].slice(-80);
 
       batch.update(doc(db, 'orderItems', itemId), {
-        product: updates.product.trim(),
-        sec: updates.sec,
-        qty: updates.qty,
-        mrp: updates.mrp || 0,
-        rate: updates.rate || 0,
-        pack: updates.pack.trim(),
-        d: updates.d,
+        product: cleanProduct,
+        sec: cleanSec,
+        qty: cleanQty,
+        mrp: cleanMrp,
+        rate: cleanRate,
+        pack: cleanPack,
+        d: cleanDate,
         tl,
         updatedAt: serverTimestamp(),
       });
 
       if (applyDateToAllOrderItems) {
         const siblings = orders.filter(
-          (x) => x.ord === o.ord && x.id !== o.id && isActiveItem(x) && x.d !== updates.d
+          (x) => x.ord === o.ord && x.id !== o.id && isActiveItem(x) && x.d !== cleanDate
         );
         for (const sib of siblings) {
           const sibTl = [
@@ -2707,11 +2765,11 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
               by: actorName,
               from: STAGES[sib.stage],
               to: STAGES[sib.stage],
-              note: `Dispatch: ${formatShortDate(sib.d)} -> ${formatShortDate(updates.d)} (applied to whole order)${reason.trim() ? ` · Reason: ${reason.trim()}` : ''}`,
+              note: `Dispatch: ${formatShortDate(sib.d)} -> ${formatShortDate(cleanDate)} (applied to whole order)${reason.trim() ? ` · Reason: ${reason.trim()}` : ''}`,
             },
           ].slice(-80);
           batch.update(doc(db, 'orderItems', sib.id), {
-            d: updates.d,
+            d: cleanDate,
             tl: sibTl,
             updatedAt: serverTimestamp(),
           });
@@ -2722,10 +2780,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         await batch.commit();
         showToast('Order details updated', 'success');
       } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `orderItems/${itemId}`);
+        reportFirestoreError(err, OperationType.WRITE, `orderItems/${itemId}`);
       }
     },
-    [actorName, can, orders, showToast]
+    [actorName, can, orders, reportFirestoreError, showToast]
   );
 
   const moveStageBack = useCallback(
@@ -2826,10 +2884,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         }
         showToast(`Reverted to ${STAGES[targetStage]}`, 'success');
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
+        reportFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
       }
     },
-    [actorName, can, loadOrInitStockDraft, orders, showToast, writeStockDraftsToBatch]
+    [actorName, can, loadOrInitStockDraft, orders, reportFirestoreError, showToast, writeStockDraftsToBatch]
   );
 
   const setManualPriority = useCallback(
@@ -2862,10 +2920,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         });
         showToast(`Priority set to ${nextPr}`, 'success');
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
+        reportFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
       }
     },
-    [actorName, can, orders, showToast]
+    [actorName, can, orders, reportFirestoreError, showToast]
   );
 
   const cancelOrReopenOrder = useCallback(
@@ -2899,10 +2957,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         });
         showToast(cancel ? 'Order cancelled' : 'Order reopened', 'success');
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
+        reportFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
       }
     },
-    [actorName, can, orders, showToast]
+    [actorName, can, orders, reportFirestoreError, showToast]
   );
 
   const saveMaster = useCallback(
@@ -2910,7 +2968,8 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       const allowed = type === 'party' ? can('party') || can('masters') : can('masters');
       if (!allowed) throw new Error('You do not have permission to edit Masters.');
 
-      const name = String(payload.name || '').trim();
+      const maxNameLen = type === 'section' ? 80 : 150;
+      const name = String(payload.name || '').trim().slice(0, maxNameLen);
       if (!name) throw new Error('Name is required.');
 
       const colName =
@@ -2931,21 +2990,61 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
               ? sections
               : vendors;
 
+      const cleanMobileForDup = String(payload.mobile || '').trim().slice(0, 30);
       const dup = list.some(
         (x) =>
           x.id !== editId &&
           x.name.toLowerCase() === name.toLowerCase() &&
-          (type !== 'party' || ((x as Party).mobile || '') === String(payload.mobile || '').trim())
+          (type !== 'party' || ((x as Party).mobile || '') === cleanMobileForDup)
       );
       if (dup) throw new Error(`This ${type} already exists.`);
 
-      const cleanPayload: Record<string, unknown> = { ...payload, name };
-      if (type === 'vendor') {
+      const clipStr = (val: unknown, max: number) =>
+        val === undefined ? undefined : String(val).trim().slice(0, max);
+
+      const cleanPayload: Record<string, unknown> = { name };
+      if (type === 'party') {
+        Object.assign(cleanPayload, {
+          person: clipStr(payload.person, 100),
+          mobile: clipStr(payload.mobile, 30),
+          wa: clipStr(payload.wa, 30),
+          addr: clipStr(payload.addr, 300),
+          city: clipStr(payload.city, 100),
+          state: clipStr(payload.state, 100),
+          gst: clipStr(payload.gst, 30),
+          email: clipStr(payload.email, 150),
+          rem: clipStr(payload.rem, 300),
+        });
+      } else if (type === 'product') {
+        Object.assign(cleanPayload, {
+          brand: clipStr(payload.brand, 100),
+          sec: (clipStr(payload.sec, 80) || activeSectionNames[0] || 'Syrup'),
+          type: clipStr(payload.type, 80),
+          pack: clipStr(payload.pack, 100),
+          cont: clipStr(payload.cont, 100),
+          lab: clipStr(payload.lab, 150),
+          out: clipStr(payload.out, 150),
+          pk: clipStr(payload.pk, 150),
+          mrp: Math.max(0, Number(payload.mrp) || 0),
+          rate: Math.max(0, Number(payload.rate) || 0),
+        });
+      } else if (type === 'section') {
+        Object.assign(cleanPayload, {
+          code: (clipStr(payload.code, 16) || name.slice(0, 3).toUpperCase()).slice(0, 16),
+          desc: clipStr(payload.desc, 200),
+        });
+      } else if (type === 'vendor') {
         const d = Number(payload.days);
-        cleanPayload.days = d > 0 ? d : 15;
-      }
-      if (type === 'section') {
-        cleanPayload.code = String(payload.code || '').trim() || name.slice(0, 3).toUpperCase();
+        Object.assign(cleanPayload, {
+          person: clipStr(payload.person, 100),
+          mobile: clipStr(payload.mobile, 30),
+          wa: clipStr(payload.wa, 30),
+          addr: clipStr(payload.addr, 300),
+          city: clipStr(payload.city, 100),
+          mat: clipStr(payload.mat, 150),
+          days: Math.min(365, Math.max(1, Number.isFinite(d) && d > 0 ? Math.round(d) : 15)),
+          rem: clipStr(payload.rem, 300),
+        });
       }
 
       if (editId) {
@@ -2959,7 +3058,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           );
           showToast('Saved changes', 'success');
         } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `${colName}/${editId}`);
+          reportFirestoreError(err, OperationType.UPDATE, `${colName}/${editId}`);
         }
       } else {
         const id = `${type.slice(0, 3)}_${Date.now()}`;
@@ -2977,11 +3076,11 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           );
           showToast(`${name} added`, 'success');
         } catch (err) {
-          handleFirestoreError(err, OperationType.CREATE, `${colName}/${id}`);
+          reportFirestoreError(err, OperationType.CREATE, `${colName}/${id}`);
         }
       }
     },
-    [actorUid, can, parties, products, sections, showToast, vendors]
+    [activeSectionNames, actorUid, can, parties, products, reportFirestoreError, sections, showToast, vendors]
   );
 
   const toggleMasterActive = useCallback(
@@ -3017,34 +3116,36 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         });
         showToast(target.active ? `${target.name} deactivated` : `${target.name} activated`, 'info');
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `${colName}/${id}`);
+        reportFirestoreError(err, OperationType.UPDATE, `${colName}/${id}`);
       }
     },
-    [can, parties, products, sections, showToast, vendors]
+    [can, parties, products, reportFirestoreError, sections, showToast, vendors]
   );
 
   const inviteTeamMember = useCallback(
     async (email: string, name: string, role: string, perms: Permissions) => {
       if (!can('admin')) throw new Error('Only Admin can invite team members.');
-      const cleanEmail = email.trim().toLowerCase();
+      const cleanEmail = email.trim().toLowerCase().slice(0, 150);
       if (!/^[^/]+@[^/]+\.[^/]+$/.test(cleanEmail)) throw new Error('Enter a valid email address.');
-      if (!name.trim()) throw new Error('Enter the team member name.');
+      const cleanName = name.trim().slice(0, 100);
+      if (!cleanName) throw new Error('Enter the team member name.');
+      const cleanRole = role.trim().slice(0, 50) || 'Staff';
 
       const ref = doc(db, 'teamInvites', cleanEmail);
       try {
         const existingSnap = await getDoc(ref);
         if (existingSnap.exists()) {
           await updateDoc(ref, {
-            name: name.trim(),
-            role,
+            name: cleanName,
+            role: cleanRole,
             perms,
             updatedAt: serverTimestamp(),
           });
         } else {
           const payload: TeamInvite = {
             email: cleanEmail,
-            name: name.trim(),
-            role,
+            name: cleanName,
+            role: cleanRole,
             perms,
             createdBy: actorUid,
             createdAt: serverTimestamp(),
@@ -3054,10 +3155,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         }
         showToast(`Invite saved for ${cleanEmail}`, 'success');
       } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `teamInvites/${cleanEmail}`);
+        reportFirestoreError(err, OperationType.WRITE, `teamInvites/${cleanEmail}`);
       }
     },
-    [actorUid, can, showToast]
+    [actorUid, can, reportFirestoreError, showToast]
   );
 
   const createEmployeeMobileLogin = useCallback(
@@ -3162,6 +3263,9 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
   const updateTeamUser = useCallback(
     async (uid: string, name: string, role: string, perms: Permissions, active: boolean) => {
       if (!can('admin')) throw new Error('Only Admin can update team permissions.');
+      const cleanName = name.trim().slice(0, 100);
+      if (!cleanName) throw new Error('Name is required.');
+      const cleanRole = role.trim().slice(0, 50) || 'Staff';
       if (
         (!perms.admin || !active) &&
         !teamUsers.some((u) => u.uid !== uid && u.perms?.admin && u.active)
@@ -3170,18 +3274,18 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       }
       try {
         await updateDoc(doc(db, 'users', uid), {
-          name: name.trim(),
-          role,
+          name: cleanName,
+          role: cleanRole,
           perms,
           active,
           updatedAt: serverTimestamp(),
         });
         showToast('User permissions updated', 'success');
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
+        reportFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
       }
     },
-    [can, showToast, teamUsers]
+    [can, reportFirestoreError, showToast, teamUsers]
   );
 
   const toggleTeamUserActive = useCallback(
@@ -3211,10 +3315,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           'info'
         );
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
+        reportFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
       }
     },
-    [actorUid, can, showToast, teamUsers]
+    [actorUid, can, reportFirestoreError, showToast, teamUsers]
   );
 
   const registerSyncDevice = useCallback(
@@ -3252,10 +3356,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         }
         showToast(`Mobile ${id} added for sync`, 'success');
       } catch (err) {
-        handleFirestoreError(err, OperationType.CREATE, `syncDevices/${id}`);
+        reportFirestoreError(err, OperationType.CREATE, `syncDevices/${id}`);
       }
     },
-    [actorUid, can, isMainSystemDevice, linkedMobile, showToast, syncDevices]
+    [actorUid, can, isMainSystemDevice, linkedMobile, reportFirestoreError, showToast, syncDevices]
   );
 
   const toggleSyncDeviceActive = useCallback(
@@ -3273,10 +3377,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           'info'
         );
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `syncDevices/${deviceId}`);
+        reportFirestoreError(err, OperationType.UPDATE, `syncDevices/${deviceId}`);
       }
     },
-    [can, showToast, syncDevices]
+    [can, reportFirestoreError, showToast, syncDevices]
   );
 
   const removeSyncDevice = useCallback(
@@ -3286,10 +3390,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         await deleteDoc(doc(db, 'syncDevices', deviceId));
         showToast('Mobile number removed from sync list', 'info');
       } catch (err) {
-        handleFirestoreError(err, OperationType.DELETE, `syncDevices/${deviceId}`);
+        reportFirestoreError(err, OperationType.DELETE, `syncDevices/${deviceId}`);
       }
     },
-    [can, showToast]
+    [can, reportFirestoreError, showToast]
   );
 
   const connectThisMobile = useCallback(
@@ -3304,7 +3408,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           const snap = await getDoc(doc(db, 'syncDevices', id));
           if (snap.exists()) target = snap.data() as SyncDevice;
         } catch (err) {
-          handleFirestoreError(err, OperationType.GET, `syncDevices/${id}`);
+          reportFirestoreError(err, OperationType.GET, `syncDevices/${id}`);
         }
       }
       if (!target) {
@@ -3324,7 +3428,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           updatedAt: serverTimestamp(),
         });
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `syncDevices/${id}`);
+        reportFirestoreError(err, OperationType.UPDATE, `syncDevices/${id}`);
       }
 
       try {
@@ -3338,7 +3442,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       lastHeartbeatRef.current = now;
       showToast(`Connected as ${target.label} (${id})`, 'success');
     },
-    [showToast, syncDevices]
+    [reportFirestoreError, showToast, syncDevices]
   );
 
   const disconnectThisMobile = useCallback(() => {
@@ -3377,10 +3481,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         await deleteDoc(doc(db, 'teamInvites', email));
         showToast('Invite removed', 'info');
       } catch (err) {
-        handleFirestoreError(err, OperationType.DELETE, `teamInvites/${email}`);
+        reportFirestoreError(err, OperationType.DELETE, `teamInvites/${email}`);
       }
     },
-    [can, showToast]
+    [can, reportFirestoreError, showToast]
   );
 
   const removeTeamUser = useCallback(
@@ -3406,10 +3510,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           'info'
         );
       } catch (err) {
-        handleFirestoreError(err, OperationType.DELETE, `users/${uid}`);
+        reportFirestoreError(err, OperationType.DELETE, `users/${uid}`);
       }
     },
-    [actorUid, can, showToast, teamUsers]
+    [actorUid, can, reportFirestoreError, showToast, teamUsers]
   );
 
   const wipeCheckedRef = useRef(false);
@@ -3667,10 +3771,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         showToast(`Restored ${ordersCount} orders & ${mastersCount} master records`, 'success');
         return { ordersCount, mastersCount };
       } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, 'backupRestore');
+        throw reportFirestoreError(err, OperationType.WRITE, 'backupRestore');
       }
     },
-    [actorUid, can, showToast]
+    [actorUid, can, reportFirestoreError, showToast]
   );
 
   const value: FactoryContextValue = {
