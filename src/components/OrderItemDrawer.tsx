@@ -3,16 +3,15 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  CalendarClock,
   Check,
   ChevronDown,
   ChevronUp,
   ClipboardCheck,
   Edit3,
   Image as ImageIcon,
-  Lock,
   Plus,
   RotateCcw,
-  Unlock,
   X,
 } from 'lucide-react';
 import { MaterialChoiceInput, useFactory } from '../context/FactoryContext';
@@ -36,6 +35,7 @@ import {
   getBatchSuggestion,
   getDesignDelayDays,
   getDesignElapsedDays,
+  getExpectedDispatchInfo,
   getFinalDispatchQty,
   getItemStatusText,
   getItemValue,
@@ -48,7 +48,6 @@ import {
   getPlannedBatchQty,
   getProductionWastage,
   getReceiptNote,
-  hasLockedMaterial,
   isActiveItem,
   isMaterialOverdue,
   isUrgentItem,
@@ -83,7 +82,6 @@ export function OrderItemDrawer({
     setOrderBatchQty,
     recordMaterialReceipt,
     closeMaterialShort,
-    toggleMaterialLock,
     addExtraMaterial,
     placePendingMaterialOrder,
     saveDesignDelayReason,
@@ -132,11 +130,10 @@ export function OrderItemDrawer({
   const [extraVendorId, setExtraVendorId] = useState('');
   const [extraQty, setExtraQty] = useState('');
   const [extraInvQty, setExtraInvQty] = useState('');
-  const [extraLocked, setExtraLocked] = useState(false);
 
   // Place PO on pendingOrder items inline
   const [pendingForms, setPendingForms] = useState<
-    Record<string, { mode: 'order' | 'inv'; vendorId: string; qty: string; invQty: string; locked: boolean }>
+    Record<string, { mode: 'order' | 'inv'; vendorId: string; qty: string; invQty: string }>
   >({});
 
   // Inline Physical Stock Check state for Label / Outer
@@ -227,6 +224,7 @@ export function OrderItemDrawer({
   const priority = computePriority(liveItem);
   const statusText = getItemStatusText(liveItem);
   const delayDays = getDesignDelayDays(liveItem);
+  const expectedDispatch = getExpectedDispatchInfo(liveItem);
   const orderSiblings = orders.filter((x) => x.ord === liveItem.ord);
   const activeSiblingsCount = orderSiblings.filter(isActiveItem).length;
 
@@ -361,12 +359,10 @@ export function OrderItemDrawer({
       vendorId: extraVendorId,
       qty: Number(extraQty) || 0,
       invAvailable: Number(extraInvQty) || 0,
-      locked: extraMatMode === 'order' ? extraLocked : false,
     };
     try {
       await addExtraMaterial(liveItem.id, choice);
       setShowAddMat(false);
-      setExtraLocked(false);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to add material', 'error');
     }
@@ -770,7 +766,7 @@ export function OrderItemDrawer({
           )}
 
           {/* Design SLA & Delay Risk */}
-          {!liveItem.cancel && liveItem.stage <= 1 && (
+          {!liveItem.cancel && liveItem.stage <= 1 && !liveItem.rep && (
             delayDays > 0 ? (
               <div className="p-4 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 space-y-2">
                 <div className="flex items-center gap-2 text-red-700 dark:text-red-400 font-semibold text-sm">
@@ -805,6 +801,31 @@ export function OrderItemDrawer({
                 Design SLA: Day {Math.min(getDesignElapsedDays(liveItem) + 1, 7)} of 7 · Packing materials due by{' '}
                 {formatShortDate(liveItem.tl[0].t + 7 * DAY_MS)}
               </div>
+            )
+          )}
+
+          {/* Stage SLA & Expected Dispatch Suggestion */}
+          {!liveItem.cancel && liveItem.stage < 6 && (
+            expectedDispatch.isDelayedVsCurrent ? (
+              <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-900/70 space-y-1.5">
+                <div className="flex items-center gap-2 text-amber-900 dark:text-amber-300 font-semibold text-sm tabular-nums">
+                  <CalendarClock className="w-4 h-4 shrink-0 text-amber-700 dark:text-amber-400" />
+                  Expected Dispatch: {formatShortDate(expectedDispatch.expectedDate)} (+{expectedDispatch.increaseDays}d)
+                </div>
+                <p className="text-xs text-amber-800/90 dark:text-amber-300/90">
+                  {expectedDispatch.reason} · Standard timeline: 7d design + 20d material + 7d production (34d total).
+                </p>
+              </div>
+            ) : (
+              liveItem.stage >= 2 &&
+              liveItem.stage <= 4 &&
+              expectedDispatch.stageMaxDays > 0 && (
+                <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                  {expectedDispatch.stageLabel} SLA: Day{' '}
+                  {Math.min(expectedDispatch.stageElapsedDays + 1, expectedDispatch.stageMaxDays)} of{' '}
+                  {expectedDispatch.stageMaxDays} · On track for {formatShortDate(liveItem.d)} dispatch
+                </div>
+              )
             )
           )}
 
@@ -860,6 +881,11 @@ export function OrderItemDrawer({
                   </span>
                 )}
               </div>
+              {expectedDispatch.isDelayedVsCurrent && (
+                <div className="text-xs font-semibold text-amber-700 dark:text-amber-400 tabular-nums mt-0.5">
+                  Expected: {formatShortDate(expectedDispatch.expectedDate)} (+{expectedDispatch.increaseDays}d)
+                </div>
+              )}
             </div>
             <div>
               <div className="text-xs text-slate-500 dark:text-slate-400">Section</div>
@@ -977,7 +1003,6 @@ export function OrderItemDrawer({
                       vendorId: '',
                       qty: String(liveItem.qty),
                       invQty: '',
-                      locked: false,
                     };
                     const matchingVendors = activeVendors.filter((v) => vendorSupplies(v.mat, matName));
                     const pVendorChoices = matchingVendors.length ? matchingVendors : activeVendors;
@@ -1050,15 +1075,6 @@ export function OrderItemDrawer({
                                 <ClipboardCheck className="w-3.5 h-3.5" />
                                 {isStockCheckOpen ? 'Close Check' : 'Physical Check'}
                               </button>
-                            )}
-                            {m.locked && (
-                              <span
-                                className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 dark:text-amber-400 whitespace-nowrap"
-                                title={m.lockedBy ? `Locked by ${m.lockedBy}` : 'Order locked'}
-                              >
-                                <Lock className="w-3.5 h-3.5 shrink-0" />
-                                Locked
-                              </span>
                             )}
                             <MaterialStateLabel label={statusLbl} />
                           </div>
@@ -1248,21 +1264,7 @@ export function OrderItemDrawer({
                                     className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 tabular-nums"
                                   />
                                 </div>
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
-                                    <input
-                                      type="checkbox"
-                                      checked={pForm.locked}
-                                      onChange={(e) =>
-                                        setPendingForms((prev) => ({
-                                          ...prev,
-                                          [fieldKey]: { ...pForm, locked: e.target.checked },
-                                        }))
-                                      }
-                                    />
-                                    <Lock className="w-3 h-3 text-amber-600 dark:text-amber-400" />
-                                    <span>Lock {matName.toLowerCase()} order</span>
-                                  </label>
+                                <div className="flex justify-end">
                                   <button
                                     type="button"
                                     onClick={async () => {
@@ -1273,7 +1275,6 @@ export function OrderItemDrawer({
                                           mode: 'order',
                                           vendorId: pForm.vendorId,
                                           qty: Number(pForm.qty) || 0,
-                                          locked: pForm.locked,
                                         });
                                       } catch (err) {
                                         showToast(
@@ -1345,43 +1346,16 @@ export function OrderItemDrawer({
                                 style={{ width: `${pct}%` }}
                               />
                             </div>
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div
-                                className={`text-xs tabular-nums ${
-                                  late
-                                    ? 'text-red-600 dark:text-red-400 font-semibold'
-                                    : 'text-slate-500 dark:text-slate-400'
-                                }`}
-                              >
-                                Ordered {formatShortDate(m.od)} · Expected {formatShortDate(m.ed)}
-                                {late ? ' (Overdue)' : ''}
-                              </div>
-                              {active && !m.locked && (can('material') || can('design') || can('admin')) && (
-                                <button
-                                  type="button"
-                                  onClick={() => toggleMaterialLock(liveItem.id, k, idx, true)}
-                                  className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 dark:text-amber-400 hover:underline whitespace-nowrap"
-                                >
-                                  <Lock className="w-3 h-3" />
-                                  Lock {matName} Order
-                                </button>
-                              )}
-                              {active && m.locked && (can('material') || can('admin')) && (
-                                <button
-                                  type="button"
-                                  onClick={() => toggleMaterialLock(liveItem.id, k, idx, false)}
-                                  className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:underline whitespace-nowrap"
-                                >
-                                  <Unlock className="w-3 h-3" />
-                                  Unlock
-                                </button>
-                              )}
+                            <div
+                              className={`text-xs tabular-nums ${
+                                late
+                                  ? 'text-red-600 dark:text-red-400 font-semibold'
+                                  : 'text-slate-500 dark:text-slate-400'
+                              }`}
+                            >
+                              Ordered {formatShortDate(m.od)} · Expected {formatShortDate(m.ed)}
+                              {late ? ' (Overdue)' : ''}
                             </div>
-                            {m.locked && (
-                              <div className="text-[11px] text-amber-700 dark:text-amber-400/90">
-                                Order locked{m.lockedBy ? ` by ${m.lockedBy}` : ''} — protected from close-short, re-order, or move-back to Design.
-                              </div>
-                            )}
                           </>
                         )}
 
@@ -1412,15 +1386,13 @@ export function OrderItemDrawer({
                             >
                               Save receipt
                             </button>
-                            {!m.locked && (
-                              <button
-                                type="button"
-                                onClick={() => closeMaterialShort(liveItem.id, k, idx)}
-                                className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
-                              >
-                                Close short
-                              </button>
-                            )}
+                            <button
+                              type="button"
+                              onClick={() => closeMaterialShort(liveItem.id, k, idx)}
+                              className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                            >
+                              Close short
+                            </button>
                           </div>
                         )}
                       </div>
@@ -1465,37 +1437,26 @@ export function OrderItemDrawer({
                       </div>
 
                       {extraMatMode === 'order' ? (
-                        <div className="space-y-2">
-                          <div className="grid grid-cols-2 gap-3">
-                            <select
-                              value={extraVendorId}
-                              onChange={(e) => setExtraVendorId(e.target.value)}
-                              className="px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
-                            >
-                              <option value="">Choose vendor</option>
-                              {extraVendorChoices.map((v) => (
-                                <option key={v.id} value={v.id}>
-                                  {v.name} ({v.days}d)
-                                </option>
-                              ))}
-                            </select>
-                            <input
-                              type="number"
-                              value={extraQty}
-                              onChange={(e) => setExtraQty(e.target.value)}
-                              placeholder="Order qty"
-                              className="px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 tabular-nums"
-                            />
-                          </div>
-                          <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={extraLocked}
-                              onChange={(e) => setExtraLocked(e.target.checked)}
-                            />
-                            <Lock className="w-3 h-3 text-amber-600 dark:text-amber-400" />
-                            Lock this material order once placed
-                          </label>
+                        <div className="grid grid-cols-2 gap-3">
+                          <select
+                            value={extraVendorId}
+                            onChange={(e) => setExtraVendorId(e.target.value)}
+                            className="px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                          >
+                            <option value="">Choose vendor</option>
+                            {extraVendorChoices.map((v) => (
+                              <option key={v.id} value={v.id}>
+                                {v.name} ({v.days}d)
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            type="number"
+                            value={extraQty}
+                            onChange={(e) => setExtraQty(e.target.value)}
+                            placeholder="Order qty"
+                            className="px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 tabular-nums"
+                          />
                         </div>
                       ) : (
                         <input
@@ -1689,11 +1650,6 @@ export function OrderItemDrawer({
                           Move back
                         </button>
                       </div>
-                      {hasLockedMaterial(liveItem) && revertStage < 2 && (
-                        <p className="text-[11px] text-amber-700 dark:text-amber-400">
-                          A material order is locked — unlock it first before reverting to Design.
-                        </p>
-                      )}
                     </div>
                   )}
 

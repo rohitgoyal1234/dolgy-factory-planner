@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowLeft, CheckCircle2, ClipboardCheck, ImagePlus, Lock, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle2, ClipboardCheck, ImagePlus, X } from 'lucide-react';
 import { MaterialChoiceInput, useFactory } from '../context/FactoryContext';
 import { MATERIAL_TYPES, MaterialKey, OrderItem, StockMaterialType } from '../types/factory';
 import {
@@ -18,7 +18,6 @@ interface MatFormState {
   vendorId: string;
   qty: string;
   invAvailable: string;
-  locked: boolean;
 }
 
 interface InlineStockCheckState {
@@ -52,13 +51,13 @@ export function MaterialOrderModal({
   const [error, setError] = useState('');
 
   const [matState, setMatState] = useState<Record<MaterialKey, MatFormState>>({
-    l: { selected: true, mode: 'order', vendorId: '', qty: '', invAvailable: '', locked: false },
-    o: { selected: true, mode: 'order', vendorId: '', qty: '', invAvailable: '', locked: false },
-    s: { selected: false, mode: 'order', vendorId: '', qty: '', invAvailable: '', locked: false },
-    t: { selected: false, mode: 'order', vendorId: '', qty: '', invAvailable: '', locked: false },
-    b: { selected: false, mode: 'order', vendorId: '', qty: '', invAvailable: '', locked: false },
-    c: { selected: false, mode: 'order', vendorId: '', qty: '', invAvailable: '', locked: false },
-    j: { selected: false, mode: 'order', vendorId: '', qty: '', invAvailable: '', locked: false },
+    l: { selected: true, mode: 'order', vendorId: '', qty: '', invAvailable: '' },
+    o: { selected: true, mode: 'order', vendorId: '', qty: '', invAvailable: '' },
+    s: { selected: false, mode: 'order', vendorId: '', qty: '', invAvailable: '' },
+    t: { selected: false, mode: 'order', vendorId: '', qty: '', invAvailable: '' },
+    b: { selected: false, mode: 'order', vendorId: '', qty: '', invAvailable: '' },
+    c: { selected: false, mode: 'order', vendorId: '', qty: '', invAvailable: '' },
+    j: { selected: false, mode: 'order', vendorId: '', qty: '', invAvailable: '' },
   });
 
   const [stockCheck, setStockCheck] = useState<Record<StockMaterialType, InlineStockCheckState>>({
@@ -119,7 +118,6 @@ export function MaterialOrderModal({
             vendorId: '',
             qty: qtyStr,
             invAvailable: String(existing.rc?.[0]?.q || existing.qty || item.qty),
-            locked: false,
           };
         }
         return {
@@ -128,7 +126,6 @@ export function MaterialOrderModal({
           vendorId: existing.vid || '',
           qty: String(existing.qty || item.qty),
           invAvailable: defaultInv,
-          locked: Boolean(existing.locked),
         };
       }
       return {
@@ -137,7 +134,6 @@ export function MaterialOrderModal({
         vendorId: '',
         qty: qtyStr,
         invAvailable: defaultInv,
-        locked: false,
       };
     };
 
@@ -255,7 +251,6 @@ export function MaterialOrderModal({
         vendorId: st.vendorId,
         qty: Number(st.qty) || 0,
         invAvailable: Number(st.invAvailable) || 0,
-        locked: st.mode === 'order' ? st.locked : false,
       });
     }
 
@@ -676,26 +671,9 @@ export function MaterialOrderModal({
                           />
                         </div>
                       </div>
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
-                          Order date: today · Expected delivery: {formatShortDate(expectedIso)} ({leadDays} days)
-                        </p>
-                        <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer select-none">
-                          <input
-                            type="checkbox"
-                            checked={st.locked}
-                            onChange={(e) =>
-                              setMatState((prev) => ({
-                                ...prev,
-                                [key]: { ...prev[key], locked: e.target.checked },
-                              }))
-                            }
-                            className="rounded border-slate-300 dark:border-slate-700"
-                          />
-                          <Lock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                          <span>Lock {label.toLowerCase()} order</span>
-                        </label>
-                      </div>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        Order date: today · Expected delivery: {formatShortDate(expectedIso)} ({leadDays} days)
+                      </p>
                     </div>
                   ) : st.mode === 'inv' ? (
                     <div className="space-y-1.5">

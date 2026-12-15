@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { CheckCircle2, Lock, Receipt } from 'lucide-react';
+import { CheckCircle2, Receipt } from 'lucide-react';
 import { BillEntryInput, useFactory } from '../context/FactoryContext';
 import {
   collectMaterialEntries,
@@ -179,17 +179,7 @@ export function VendorBillView() {
                           </div>
                         </td>
                         <td className="py-3 px-4 font-medium">
-                          <div className="flex items-center gap-1.5">
-                            <span>{getMaterialDisplayName(ref.item, ref.key)}</span>
-                            {ref.mat.locked && (
-                              <span
-                                className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 dark:text-amber-400"
-                                title="Locked order"
-                              >
-                                <Lock className="w-3 h-3" />
-                              </span>
-                            )}
-                          </div>
+                          {getMaterialDisplayName(ref.item, ref.key)}
                         </td>
                         <td className="py-3 px-4 text-right tabular-nums">
                           {ref.mat.qty.toLocaleString()}
@@ -224,7 +214,6 @@ export function VendorBillView() {
                         <td className="py-3 px-4 text-center">
                           <input
                             type="checkbox"
-                            disabled={Boolean(ref.mat.locked)}
                             checked={Boolean(closeMap[rowKey])}
                             onChange={(e) =>
                               setCloseMap((prev) => ({
@@ -232,7 +221,7 @@ export function VendorBillView() {
                                 [rowKey]: e.target.checked,
                               }))
                             }
-                            title={ref.mat.locked ? 'Locked order cannot be closed short' : 'Close short'}
+                            title="Close short"
                             aria-label="Close short"
                           />
                         </td>

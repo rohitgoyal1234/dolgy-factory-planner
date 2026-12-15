@@ -9,6 +9,7 @@ import {
   formatINR,
   formatShortDate,
   getBatchSuggestion,
+  getExpectedDispatchInfo,
   getItemValue,
   getMaterialReceivedQty,
   getOrderDateLabel,
@@ -256,6 +257,7 @@ export function ProductionPlanningView({
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {filtered.map((o) => {
                   const suggestion = getBatchSuggestion(o);
+                  const expInfo = getExpectedDispatchInfo(o);
                   const canMake = suggestion.maxBatchQty;
                   const d = daysUntilDispatch(o);
                   return (
@@ -292,6 +294,14 @@ export function ProductionPlanningView({
                         >
                           {d < 0 ? `${-d}d late` : `${d}d left`}
                         </div>
+                        {expInfo.isDelayedVsCurrent && (
+                          <div
+                            className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 whitespace-nowrap"
+                            title={expInfo.reason}
+                          >
+                            Exp: {formatShortDate(expInfo.expectedDate)} (+{expInfo.increaseDays}d)
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-4 align-top text-right tabular-nums">
                         <div className="font-medium text-slate-900 dark:text-white">

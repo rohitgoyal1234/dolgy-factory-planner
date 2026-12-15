@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, ChevronDown, ImagePlus, Plus, RotateCcw, Search, Trash2, UserPlus, X } from 'lucide-react';
 import { NewOrderItemInput, useFactory } from '../context/FactoryContext';
-import { MaterialKey, OrderItem } from '../types/factory';
-import { DAY_MS, compressImageFile, formatINR, isoDate, todayMidnightMs, toTitleCase } from '../lib/factoryLogic';
+import { DEFAULT_DISPATCH_DAYS, MaterialKey, OrderItem } from '../types/factory';
+import { addDaysIso, compressImageFile, formatINR, isoDate, todayMidnightMs, toTitleCase } from '../lib/factoryLogic';
 import { ProductThumb } from './ProductThumb';
 
 interface DraftItem {
@@ -85,12 +85,15 @@ export function NewOrderModal({
     showToast,
   } = useFactory();
 
-  const defaultDispatch = useMemo(() => isoDate(todayMidnightMs() + 45 * DAY_MS), []);
+  const todayIso = isoDate(todayMidnightMs());
+  const defaultDispatch = useMemo(() => addDaysIso(todayIso, DEFAULT_DISPATCH_DAYS), [todayIso]);
   const defaultSec = activeSectionNames[0] || 'Syrup';
 
   const [mode, setMode] = useState<'new' | 'repeat'>(initialMode);
   const [partyInput, setPartyInput] = useState('');
+  const [orderDate, setOrderDate] = useState(todayIso);
   const [masterDate, setMasterDate] = useState(defaultDispatch);
+  const [dispatchEditedManually, setDispatchEditedManually] = useState(false);
   const [showQuickParty, setShowQuickParty] = useState(false);
   const [qpName, setQpName] = useState('');
   const [qpMobile, setQpMobile] = useState('');
@@ -114,9 +117,13 @@ export function NewOrderModal({
 
   useEffect(() => {
     if (!open) return;
+    const freshToday = isoDate(todayMidnightMs());
+    const freshDispatch = addDaysIso(freshToday, DEFAULT_DISPATCH_DAYS);
     setMode(initialMode);
     setPartyInput('');
-    setMasterDate(defaultDispatch);
+    setOrderDate(freshToday);
+    setMasterDate(freshDispatch);
+    setDispatchEditedManually(false);
     setShowQuickParty(false);
     setQpName('');
     setQpMobile('');
@@ -127,9 +134,9 @@ export function NewOrderModal({
     setAutoFillSource('');
     setLoadingPhotoRowKey(null);
     setCounter(1);
-    setItems([makeEmptyItem(1, defaultSec, defaultDispatch)]);
+    setItems([makeEmptyItem(1, defaultSec, freshDispatch)]);
     setError('');
-  }, [open, initialMode, defaultDispatch, defaultSec]);
+  }, [open, initialMode, defaultSec]);
 
   useEffect(() => {
     const onDocMouseDown = (e: MouseEvent) => {
@@ -334,7 +341,22 @@ export function NewOrderModal({
     preloadRowPhotos(rowKey, entry.designPhotoOrderId, entry.refPhotoOrderId);
   };
 
-  const handleMasterDateChange = (nextDate: string) => {
+  const handleOrderDateChange = (nextOrderDate: string) => {
+    setOrderDate(nextOrderDate);
+    if (!dispatchEditedManually && /^\d{4}-\d{2}-\d{2}$/.test(nextOrderDate)) {
+      const nextAutoDispatch = addDaysIso(nextOrderDate, DEFAULT_DISPATCH_DAYS);
+      const prevMaster = masterDate;
+      setMasterDate(nextAutoDispatch);
+      setItems((prev) =>
+        prev.map((it) =>
+          it.dispatchDate === prevMaster ? { ...it, dispatchDate: nextAutoDispatch } : it
+        )
+      );
+    }
+  };
+
+  const handleMasterDateChange = (nextDate: string, isAutoReset = false) => {
+    setDispatchEditedManually(!isAutoReset);
     setMasterDate(nextDate);
     setItems((prev) => prev.map((it) => ({ ...it, dispatchDate: nextDate })));
   };
@@ -439,7 +461,10 @@ export function NewOrderModal({
         reusedRefPhoto: isRepeatMode ? it.reusedRefPhoto : undefined,
         materialKeys: isRepeatMode ? it.materialKeys : undefined,
       }));
-      const res = await createOrder(partyInput, masterDate, parsed, { isRepeatMode });
+      const res = await createOrder(partyInput, masterDate, parsed, {
+        isRepeatMode,
+        orderDate,
+      });
       onClose();
       onOrderCreated(res.ordId, res.items, isRepeatMode);
     } catch (err) {
@@ -639,9 +664,9 @@ export function NewOrderModal({
             </div>
           )}
 
-          {/* Step 1: Party & Dispatch */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
+          {/* Step 1: Party, Receiving Date & Dispatch Date */}
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+            <div className="md:col-span-5">
               <div className="flex items-center justify-between mb-1.5">
                 <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                   1. Party / Customer
@@ -670,16 +695,61 @@ export function NewOrderModal({
               </datalist>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                2. Order Dispatch Date
-              </label>
+            <div className="md:col-span-3">
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  2. Order Receiving Date
+                </label>
+                {orderDate !== todayIso && (
+                  <button
+                    type="button"
+                    onClick={() => handleOrderDateChange(todayIso)}
+                    className="text-xs font-semibold text-sky-700 dark:text-sky-400 hover:underline"
+                  >
+                    Today
+                  </button>
+                )}
+              </div>
+              <input
+                type="date"
+                value={orderDate}
+                onChange={(e) => handleOrderDateChange(e.target.value)}
+                className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 focus:border-sky-600 focus:outline-none tabular-nums"
+              />
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                Auto-set to today (editable)
+              </p>
+            </div>
+
+            <div className="md:col-span-4">
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  3. Order Dispatch Date
+                </label>
+                {dispatchEditedManually && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleMasterDateChange(
+                        addDaysIso(orderDate, DEFAULT_DISPATCH_DAYS),
+                        true
+                      )
+                    }
+                    className="text-xs font-semibold text-sky-700 dark:text-sky-400 hover:underline"
+                  >
+                    Reset (+{DEFAULT_DISPATCH_DAYS}d)
+                  </button>
+                )}
+              </div>
               <input
                 type="date"
                 value={masterDate}
                 onChange={(e) => handleMasterDateChange(e.target.value)}
                 className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 focus:border-sky-600 focus:outline-none tabular-nums"
               />
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                Default +{DEFAULT_DISPATCH_DAYS}d (7d design + 20d material + 7d prod)
+              </p>
             </div>
           </div>
 

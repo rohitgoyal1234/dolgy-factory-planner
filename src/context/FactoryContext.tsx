@@ -66,7 +66,6 @@ import {
   getMissingMaterials,
   getPackingStockId,
   getReceiptNote,
-  hasLockedMaterial,
   isoDate,
   isActiveItem,
   isMaterialsComplete,
@@ -99,7 +98,6 @@ export interface MaterialChoiceInput {
   vendorId?: string;
   qty: number;
   invAvailable?: number;
-  locked?: boolean;
 }
 
 export interface BillEntryInput {
@@ -159,7 +157,7 @@ interface FactoryContextValue {
     partyName: string,
     masterDispatchDate: string,
     items: NewOrderItemInput[],
-    options?: { isRepeatMode?: boolean }
+    options?: { isRepeatMode?: boolean; orderDate?: string }
   ) => Promise<{ ordId: string; items: OrderItem[] }>;
   quickAddParty: (name: string, mobile: string, city: string) => Promise<void>;
   advanceOrderStage: (
@@ -179,7 +177,6 @@ interface FactoryContextValue {
   placePendingMaterialOrder: (itemId: string, key: MaterialKey, index: number, choice: MaterialChoiceInput) => Promise<void>;
   recordMaterialReceipt: (itemId: string, key: MaterialKey, index: number, qty: number, note?: string) => Promise<void>;
   closeMaterialShort: (itemId: string, key: MaterialKey, index: number) => Promise<void>;
-  toggleMaterialLock: (itemId: string, key: MaterialKey, index: number, lock: boolean) => Promise<void>;
   submitVendorBill: (vendorName: string, billNo: string, billDate: string, entries: BillEntryInput[]) => Promise<void>;
   reconcilePackingStock: (input: {
     productName: string;
@@ -1010,10 +1007,14 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       partyName: string,
       masterDispatchDate: string,
       items: NewOrderItemInput[],
-      options?: { isRepeatMode?: boolean }
+      options?: { isRepeatMode?: boolean; orderDate?: string }
     ): Promise<{ ordId: string; items: OrderItem[] }> => {
       if (!can('order')) throw new Error('You do not have permission to create orders.');
       const isRepeatMode = Boolean(options?.isRepeatMode);
+      const rawOrderDate = (options?.orderDate || '').trim();
+      if (rawOrderDate && !/^\d{4}-\d{2}-\d{2}$/.test(rawOrderDate)) {
+        throw new Error('Enter a valid Order Receiving Date.');
+      }
       const pr = parties.find((p) => p.name.toLowerCase() === partyName.trim().toLowerCase() && p.active);
       if (!pr) throw new Error('Please choose an active saved party or add a new one.');
       if (!items.length) throw new Error('Add at least one item.');
@@ -1066,6 +1067,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       const prevPairs = new Set(orders.map((o) => `${o.party}||${o.product}`.toLowerCase()));
       const now = Date.now();
       const todayIso = isoDate(todayMidnightMs());
+      const orderDateIso = rawOrderDate || todayIso;
+      const parsedOrderDateMs =
+        orderDateIso === todayIso ? now : new Date(`${orderDateIso}T12:00:00`).getTime();
+      const receivedTs = Number.isFinite(parsedOrderDateMs) ? parsedOrderDateMs : now;
       const batch = writeBatch(db);
       let repeatCount = 0;
       const createdItems: OrderItem[] = [];
@@ -1158,8 +1163,8 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
                 type: keyToLabel[mk],
                 req: it.qty,
                 qty: 0,
-                od: todayIso,
-                ed: todayIso,
+                od: orderDateIso,
+                ed: orderDateIso,
                 rem: 'Repeat order — check inventory or order from vendor',
                 rc: [],
               },
@@ -1213,7 +1218,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           const hasRefImg = Boolean(resolvedRefPhoto);
           const timeline = [
             {
-              t: now,
+              t: receivedTs,
               act: 'Repeat order received',
               by: actorName,
               from: '—',
@@ -1271,7 +1276,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         } else {
           const timeline = [
             {
-              t: now,
+              t: receivedTs,
               act: STAGE_EVENTS[0],
               by: actorName,
               from: '—',
@@ -1279,7 +1284,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
               note: '',
             },
             {
-              t: now + 1,
+              t: receivedTs + 1,
               act: isRepeat
                 ? 'Repeat item: design already done. Place packing material order only'
                 : STAGE_EVENTS[1],
@@ -1675,13 +1680,11 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
             throw new Error(`${ch.label}: choose a vendor and enter order quantity.`);
           }
           const expIso = isoDate(todayMidnightMs() + (v.days || 15) * DAY_MS);
-          const lockedOrder = Boolean(ch.locked);
           matMap[ch.key] = [
             {
               vid: v.id,
               vendor: v.name,
               type: ch.label,
-              ...(lockedOrder ? { locked: true, lockedBy: actorName, lockedAt: now } : {}),
               req: o.qty,
               qty: ch.qty,
               od: todayIso,
@@ -1726,11 +1729,11 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         } else {
           extraEvents.push({
             t: now + 2,
-            act: `${ch.label} order placed${m.locked ? ' (Locked)' : ''}`,
+            act: `${ch.label} order placed`,
             by: actorName,
             from: STAGES[2],
             to: STAGES[2],
-            note: `Vendor: ${m.vendor} · Qty: ${m.qty.toLocaleString()} · Expected: ${formatShortDate(m.ed)}${m.locked ? ' · Order locked' : ''}`,
+            note: `Vendor: ${m.vendor} · Qty: ${m.qty.toLocaleString()} · Expected: ${formatShortDate(m.ed)}`,
           });
         }
       }
@@ -1846,9 +1849,6 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       if (!can('material') && !(can('design') && o.stage <= 2) && !(can('order') && Boolean(o.rep) && o.stage <= 2)) {
         throw new Error('You do not have permission to add packing materials.');
       }
-      if ((o.mat?.[ch.key] || []).some((m) => m.locked)) {
-        throw new Error(`${ch.label} order is locked. Unlock it first to place another ${ch.label.toLowerCase()} order.`);
-      }
       const todayIso = isoDate(todayMidnightMs());
       const now = Date.now();
 
@@ -1878,7 +1878,6 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           vid: v.id,
           vendor: v.name,
           type: ch.label,
-          ...(ch.locked ? { locked: true, lockedBy: actorName, lockedAt: now } : {}),
           req: o.qty,
           qty: ch.qty,
           od: todayIso,
@@ -1895,13 +1894,13 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         ...o.tl,
         {
           t: now,
-          act: matOrder.inv ? `${ch.label} taken from own inventory` : `${ch.label} order placed${matOrder.locked ? ' (Locked)' : ''}`,
+          act: matOrder.inv ? `${ch.label} taken from own inventory` : `${ch.label} order placed`,
           by: actorName,
           from: STAGES[o.stage],
           to: STAGES[o.stage],
           note: matOrder.inv
             ? `Available: ${matOrder.rc[0].q.toLocaleString()}`
-            : `Vendor: ${matOrder.vendor} · Qty: ${matOrder.qty.toLocaleString()}${matOrder.locked ? ' · Order locked' : ''}`,
+            : `Vendor: ${matOrder.vendor} · Qty: ${matOrder.qty.toLocaleString()}`,
         },
       ].slice(-80);
 
@@ -1957,7 +1956,6 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           vid: v.id,
           vendor: v.name,
           type: matName,
-          ...(ch.locked ? { locked: true, lockedBy: actorName, lockedAt: now } : {}),
           req: o.qty,
           qty: ch.qty,
           od: todayIso,
@@ -1977,13 +1975,13 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         ...o.tl,
         {
           t: now,
-          act: matOrder.inv ? `${matName} taken from own inventory` : `${matName} order placed${matOrder.locked ? ' (Locked)' : ''}`,
+          act: matOrder.inv ? `${matName} taken from own inventory` : `${matName} order placed`,
           by: actorName,
           from: STAGES[o.stage],
           to: STAGES[o.stage],
           note: matOrder.inv
             ? `Available: ${matOrder.rc[0].q.toLocaleString()}`
-            : `Vendor: ${matOrder.vendor} · Qty: ${matOrder.qty.toLocaleString()} · Expected: ${formatShortDate(matOrder.ed)}${matOrder.locked ? ' · Order locked' : ''}`,
+            : `Vendor: ${matOrder.vendor} · Qty: ${matOrder.qty.toLocaleString()} · Expected: ${formatShortDate(matOrder.ed)}`,
         },
       ];
       if (nextStage === 3 && o.stage === 2) {
@@ -2135,10 +2133,6 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       }
       const o = orders.find((x) => x.id === itemId);
       if (!o || !o.mat?.[key]?.[index]) return;
-      if (o.mat[key]![index].locked) {
-        showToast(`${getMaterialDisplayName(o, key)} order is locked. Unlock it first.`, 'error');
-        return;
-      }
 
       const matCopy: Partial<Record<MaterialKey, MaterialOrder[]>> = JSON.parse(JSON.stringify(o.mat));
       const m = matCopy[key]![index];
@@ -2188,62 +2182,6 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     [actorName, can, orders, showToast]
   );
 
-  const toggleMaterialLock = useCallback(
-    async (itemId: string, key: MaterialKey, index: number, lock: boolean) => {
-      if (lock && !can('material') && !can('design') && !can('admin')) {
-        showToast('You do not have permission to lock material orders.', 'error');
-        return;
-      }
-      if (!lock && !can('material') && !can('admin')) {
-        showToast('Only Purchase/Material or Admin can unlock a material order.', 'error');
-        return;
-      }
-      const o = orders.find((x) => x.id === itemId);
-      if (!o || !o.mat?.[key]?.[index]) return;
-
-      const matCopy: Partial<Record<MaterialKey, MaterialOrder[]>> = JSON.parse(JSON.stringify(o.mat));
-      const m = matCopy[key]![index];
-      const now = Date.now();
-      const matName = getMaterialDisplayName(o, key);
-
-      if (lock) {
-        m.locked = true;
-        m.lockedBy = actorName;
-        m.lockedAt = now;
-      } else {
-        m.locked = false;
-        delete m.lockedBy;
-        delete m.lockedAt;
-      }
-
-      const tl = [
-        ...o.tl,
-        {
-          t: now,
-          act: `${matName} order ${lock ? 'locked' : 'unlocked'}`,
-          by: actorName,
-          from: STAGES[o.stage],
-          to: STAGES[o.stage],
-          note: lock
-            ? `Vendor: ${m.vendor} · Qty: ${m.qty.toLocaleString()} locked against changes`
-            : `Vendor: ${m.vendor} · Qty: ${m.qty.toLocaleString()} unlocked`,
-        },
-      ].slice(-80);
-
-      try {
-        await updateDoc(doc(db, 'orderItems', itemId), {
-          mat: matCopy,
-          tl,
-          updatedAt: serverTimestamp(),
-        });
-        showToast(`${matName} order ${lock ? 'locked' : 'unlocked'}`, lock ? 'success' : 'info');
-      } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
-      }
-    },
-    [actorName, can, orders, showToast]
-  );
-
   const submitVendorBill = useCallback(
     async (_vendorName: string, billNo: string, billDate: string, entries: BillEntryInput[]) => {
       if (!can('material')) throw new Error('You do not have permission to enter vendor bills.');
@@ -2254,9 +2192,6 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       const grouped: Record<string, BillEntryInput[]> = {};
       for (const entry of entries) {
         if (entry.qtyReceived < 0) throw new Error('Quantity cannot be negative.');
-        if (entry.closeShort && entry.item.mat?.[entry.key]?.[entry.index]?.locked) {
-          throw new Error(`${getMaterialDisplayName(entry.item, entry.key)} (${entry.item.product}) is locked and cannot be closed short.`);
-        }
         (grouped[entry.item.id] = grouped[entry.item.id] || []).push(entry);
       }
 
@@ -2810,9 +2745,6 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         );
       if (targetStage < 2 && hasAnyReceipts) {
         throw new Error('Material receipts already exist; cannot revert before Awaiting Materials.');
-      }
-      if (targetStage < 2 && hasLockedMaterial(o)) {
-        throw new Error('A packing material order is locked. Unlock it first before moving back to Design.');
       }
 
       const tl = [
@@ -3785,7 +3717,6 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     placePendingMaterialOrder,
     recordMaterialReceipt,
     closeMaterialShort,
-    toggleMaterialLock,
     submitVendorBill,
     reconcilePackingStock,
     addManualStockReceipt,

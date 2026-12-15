@@ -1,9 +1,12 @@
 import {
+  DEFAULT_DISPATCH_DAYS,
   DESIGN_SLA_DAYS,
+  MATERIAL_SLA_DAYS,
   MATERIAL_TYPES,
   MaterialKey,
   MaterialOrder,
   OrderItem,
+  PRODUCTION_SLA_DAYS,
   PriorityLevel,
   STAGES,
 } from '../types/factory';
@@ -22,6 +25,24 @@ export function isoDate(ms: number): string {
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
+}
+
+export function toMidnightMs(ms: number): number {
+  const d = new Date(ms);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+export function parseIsoMidnightMs(iso: string): number {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return Number.NaN;
+  const d = new Date(`${iso}T00:00:00`);
+  return Number.isNaN(d.getTime()) ? Number.NaN : d.getTime();
+}
+
+export function addDaysIso(baseIso: string, days: number): string {
+  const baseMs = parseIsoMidnightMs(baseIso);
+  const start = Number.isFinite(baseMs) ? baseMs : todayMidnightMs();
+  return isoDate(start + days * DAY_MS);
 }
 
 export function formatShortDate(input: number | string): string {
@@ -205,8 +226,170 @@ export function getDesignElapsedDays(o: OrderItem): number {
 }
 
 export function getDesignDelayDays(o: OrderItem): number {
-  if (!o || !o.tl?.length || o.cancel || o.stage > 1) return 0;
+  if (!o || !o.tl?.length || o.cancel || o.stage > 1 || o.rep) return 0;
   return Math.max(0, getDesignElapsedDays(o) - DESIGN_SLA_DAYS);
+}
+
+export interface ExpectedDispatchInfo {
+  expectedDate: string;
+  currentDate: string;
+  isDelayedVsCurrent: boolean;
+  increaseDays: number;
+  stageLabel: 'Designing' | 'Packing Material' | 'Production & Packing' | 'Ready to Dispatch';
+  stageElapsedDays: number;
+  stageMaxDays: number;
+  stageDelayDays: number;
+  reason: string;
+}
+
+function findStageEnteredMidnightMs(o: OrderItem, stageIdx: number): number | null {
+  if (!o.tl?.length) return null;
+  const target = STAGES[stageIdx];
+  for (const ev of o.tl) {
+    if (ev.to === target && ev.t) {
+      return toMidnightMs(ev.t);
+    }
+  }
+  return null;
+}
+
+export function getExpectedDispatchInfo(o: OrderItem): ExpectedDispatchInfo {
+  const today = todayMidnightMs();
+  const currentMs = parseIsoMidnightMs(o.d);
+  const fallbackInfo: ExpectedDispatchInfo = {
+    expectedDate: o.d,
+    currentDate: o.d,
+    isDelayedVsCurrent: false,
+    increaseDays: 0,
+    stageLabel: 'Production & Packing',
+    stageElapsedDays: 0,
+    stageMaxDays: PRODUCTION_SLA_DAYS,
+    stageDelayDays: 0,
+    reason: '',
+  };
+  if (!o || o.cancel || o.stage >= 6) return fallbackInfo;
+
+  const orderStartMs = o.tl?.[0]?.t ? toMidnightMs(o.tl[0].t) : today;
+  const baselineEndMs =
+    orderStartMs + (o.rep ? MATERIAL_SLA_DAYS + PRODUCTION_SLA_DAYS : DEFAULT_DISPATCH_DAYS) * DAY_MS;
+
+  let expectedMs = Number.isFinite(currentMs) ? currentMs : baselineEndMs;
+  let stageLabel: ExpectedDispatchInfo['stageLabel'] = 'Designing';
+  let stageElapsedDays = 0;
+  let stageMaxDays = DESIGN_SLA_DAYS;
+  let stageDelayDays = 0;
+  let reason = '';
+
+  if (o.stage <= 1) {
+    stageLabel = 'Designing';
+    stageMaxDays = o.rep ? 0 : DESIGN_SLA_DAYS;
+    stageElapsedDays = Math.max(0, Math.round((today - orderStartMs) / DAY_MS));
+    const designDueMs = orderStartMs + stageMaxDays * DAY_MS;
+    stageDelayDays = Math.max(0, Math.round((today - designDueMs) / DAY_MS));
+    const expectedDesignDoneMs = Math.max(today, designDueMs);
+    expectedMs = expectedDesignDoneMs + (MATERIAL_SLA_DAYS + PRODUCTION_SLA_DAYS) * DAY_MS;
+    if (stageDelayDays > 0) {
+      reason = o.rep
+        ? `Repeat order material PO pending ${stageDelayDays}d`
+        : `Designing delayed by ${stageDelayDays}d (max ${DESIGN_SLA_DAYS}d)`;
+    }
+  } else if (o.stage === 2) {
+    const stage2StartMs =
+      findStageEnteredMidnightMs(o, 2) ??
+      orderStartMs + (o.rep ? 0 : DESIGN_SLA_DAYS * DAY_MS);
+
+    if (!isMaterialsComplete(o)) {
+      stageLabel = 'Packing Material';
+      stageMaxDays = MATERIAL_SLA_DAYS;
+      const mats = o.mat ? (Object.values(o.mat).flat() as MaterialOrder[]) : [];
+      const placedPendingMats = mats.filter(
+        (m) => !m.inv && !m.pendingOrder && getMaterialPendingQty(m) > 0
+      );
+      const placedOds = mats
+        .filter((m) => !m.inv && !m.pendingOrder && m.od)
+        .map((m) => parseIsoMidnightMs(m.od))
+        .filter((ms) => Number.isFinite(ms));
+      const matBaseMs = placedOds.length ? Math.min(stage2StartMs, ...placedOds) : stage2StartMs;
+
+      stageElapsedDays = Math.max(0, Math.round((today - matBaseMs) / DAY_MS));
+      const matSlaDueMs = matBaseMs + MATERIAL_SLA_DAYS * DAY_MS;
+      const maxVendorEdMs = placedPendingMats
+        .map((m) => parseIsoMidnightMs(m.ed))
+        .filter((ms) => Number.isFinite(ms))
+        .reduce((mx, ms) => Math.max(mx, ms), 0);
+
+      const expectedMatReadyMs = Math.max(today, matSlaDueMs, maxVendorEdMs);
+      expectedMs = expectedMatReadyMs + PRODUCTION_SLA_DAYS * DAY_MS;
+
+      const overSlaDays = Math.max(0, Math.round((today - matSlaDueMs) / DAY_MS));
+      const vendorPushDays =
+        maxVendorEdMs > matSlaDueMs ? Math.round((maxVendorEdMs - matSlaDueMs) / DAY_MS) : 0;
+      stageDelayDays = Math.max(overSlaDays, vendorPushDays);
+
+      if (overSlaDays > 0) {
+        reason = `Material pending ${stageElapsedDays}d (approx ${MATERIAL_SLA_DAYS}d target)`;
+      } else if (vendorPushDays > 0) {
+        reason = `Vendor expected delivery adds +${vendorPushDays}d beyond ${MATERIAL_SLA_DAYS}d`;
+      } else if (Number.isFinite(currentMs) && expectedMs > currentMs) {
+        reason = `Previous stage delay + ${MATERIAL_SLA_DAYS}d material & ${PRODUCTION_SLA_DAYS}d production`;
+      }
+    } else {
+      stageLabel = 'Production & Packing';
+      stageMaxDays = PRODUCTION_SLA_DAYS;
+      stageElapsedDays = 0;
+      expectedMs = Math.max(today, stage2StartMs) + PRODUCTION_SLA_DAYS * DAY_MS;
+      if (Number.isFinite(currentMs) && expectedMs > currentMs) {
+        reason = `Needs ${PRODUCTION_SLA_DAYS}d for production & packing`;
+      }
+    }
+  } else if (o.stage === 3 || o.stage === 4) {
+    stageLabel = 'Production & Packing';
+    stageMaxDays = PRODUCTION_SLA_DAYS;
+    const prodStartMs =
+      findStageEnteredMidnightMs(o, 3) ??
+      findStageEnteredMidnightMs(o, 4) ??
+      orderStartMs + (o.rep ? MATERIAL_SLA_DAYS : DESIGN_SLA_DAYS + MATERIAL_SLA_DAYS) * DAY_MS;
+    stageElapsedDays = Math.max(0, Math.round((today - prodStartMs) / DAY_MS));
+    const prodSlaDueMs = prodStartMs + PRODUCTION_SLA_DAYS * DAY_MS;
+    stageDelayDays = Math.max(0, Math.round((today - prodSlaDueMs) / DAY_MS));
+    expectedMs = Math.max(today, prodSlaDueMs);
+    if (stageDelayDays > 0) {
+      reason = `Production & packing delayed by ${stageDelayDays}d (max ${PRODUCTION_SLA_DAYS}d)`;
+    } else if (Number.isFinite(currentMs) && expectedMs > currentMs) {
+      reason = `Earlier delay + ${PRODUCTION_SLA_DAYS}d production & packing window`;
+    }
+  } else {
+    stageLabel = 'Ready to Dispatch';
+    stageMaxDays = 0;
+    const rtdStartMs = findStageEnteredMidnightMs(o, 5) ?? today;
+    stageElapsedDays = Math.max(0, Math.round((today - rtdStartMs) / DAY_MS));
+    expectedMs = Math.max(today, rtdStartMs);
+    stageDelayDays = Number.isFinite(currentMs) ? Math.max(0, Math.round((today - currentMs) / DAY_MS)) : 0;
+    if (stageDelayDays > 0) {
+      reason = `Ready to dispatch — ${stageDelayDays}d past committed date`;
+    }
+  }
+
+  const expectedDate = isoDate(expectedMs);
+  const increaseDays = Number.isFinite(currentMs)
+    ? Math.max(0, Math.round((expectedMs - currentMs) / DAY_MS))
+    : 0;
+  const isDelayedVsCurrent = increaseDays > 0;
+  if (isDelayedVsCurrent && !reason) {
+    reason = `${stageLabel} timeline pushes dispatch by +${increaseDays}d`;
+  }
+
+  return {
+    expectedDate,
+    currentDate: o.d,
+    isDelayedVsCurrent,
+    increaseDays,
+    stageLabel,
+    stageElapsedDays,
+    stageMaxDays,
+    stageDelayDays,
+    reason,
+  };
 }
 
 export function getItemStatusText(o: OrderItem): string {

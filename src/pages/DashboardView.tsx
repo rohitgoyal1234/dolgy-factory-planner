@@ -1,38 +1,40 @@
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   ArrowUpRight,
+  Boxes,
+  Building2,
   CalendarClock,
   CheckCircle2,
   ClipboardList,
   FileText,
   Layers,
+  Package,
   Plus,
   Receipt,
   RotateCcw,
 } from 'lucide-react';
 import { useFactory } from '../context/FactoryContext';
-import { DrilldownState, MATERIAL_TYPES, MaterialKey, NavPage, OrderItem } from '../types/factory';
+import { DrilldownState, MaterialKey, NavPage, OrderItem } from '../types/factory';
 import {
-  PRIORITY_RANK,
   collectMaterialEntries,
-  computePriority,
   daysUntilDispatch,
   formatShortDate,
-  formatTime,
   getBatchSuggestion,
   getDesignDelayDays,
+  getExpectedDispatchInfo,
+  getItemStatusText,
   getMaterialPendingQty,
-  getMaterialReceivedQty,
   getProductionWastage,
-  getTodayActionItems,
   isActiveItem,
   isMaterialKeyPending,
   isMaterialOverdue,
   isMaterialsComplete,
 } from '../lib/factoryLogic';
-import { PriorityLabel } from '../components/PriorityLabel';
 import { ProductThumb } from '../components/ProductThumb';
+
+type DispatchTab = 'due_soon' | 'overdue' | 'all';
 
 export function DashboardView({
   onOpenDrilldown,
@@ -49,23 +51,20 @@ export function DashboardView({
 }) {
   const {
     orders,
+    packingStocks,
     hasMoreOrders,
     loadingMoreOrders,
     loadMoreOrders,
-    activeSectionNames,
     can,
     dataLoading,
   } = useFactory();
 
-  const [priorityMode, setPriorityMode] = useState<'party' | 'product'>('party');
-  const [vendorTab, setVendorTab] = useState<'all' | MaterialKey>('all');
+  const [dispatchTab, setDispatchTab] = useState<DispatchTab>('due_soon');
 
   const activeOrders = useMemo(() => orders.filter(isActiveItem), [orders]);
 
   const buckets = useMemo(() => {
-    const newOrders = activeOrders.filter((o) => o.stage === 0);
-    const designPending = activeOrders.filter((o) => o.stage === 1 && !o.rep);
-    const repeatPending = activeOrders.filter((o) => o.stage === 1 && Boolean(o.rep));
+    const designing = activeOrders.filter((o) => o.stage <= 1);
     const labelPending = activeOrders.filter(
       (o) => o.stage === 2 && (isMaterialKeyPending(o, 'l') || isMaterialKeyPending(o, 's'))
     );
@@ -81,6 +80,7 @@ export function DashboardView({
     const tubePending = activeOrders.filter(
       (o) => o.stage === 2 && isMaterialKeyPending(o, 't')
     );
+    const followUp = activeOrders.filter((o) => o.stage === 2 && !isMaterialsComplete(o));
     const readyForProd = activeOrders.filter(
       (o) => o.stage === 3 || (o.stage === 2 && isMaterialsComplete(o))
     );
@@ -88,138 +88,69 @@ export function DashboardView({
     const readyToDispatch = activeOrders.filter((o) => o.stage === 5);
     const dispatched = orders.filter((o) => !o.cancel && o.stage === 6);
     const delayed = activeOrders.filter((o) => daysUntilDispatch(o) < 0);
-    const urgent = activeOrders.filter((o) => computePriority(o) === 'Critical');
     const delayRisk = activeOrders.filter((o) => getDesignDelayDays(o) > 0);
-    const cancelled = orders.filter((o) => o.cancel);
-    const followUp = activeOrders.filter((o) => o.stage === 2 && !isMaterialsComplete(o));
     const activePartiesCount = new Set(activeOrders.map((o) => o.party)).size;
 
     return {
-      newOrders,
-      designPending,
-      repeatPending,
+      designing,
       labelPending,
       outerPending,
       bottlePending,
       capPending,
       tubePending,
+      followUp,
       readyForProd,
       inProd,
       readyToDispatch,
       dispatched,
       delayed,
-      urgent,
       delayRisk,
-      cancelled,
-      followUp,
       activePartiesCount,
     };
   }, [activeOrders, orders]);
 
-  const todayQueue = useMemo(() => getTodayActionItems(orders), [orders]);
-
-  const priorityParties = useMemo(() => {
-    const map: Record<string, OrderItem[]> = {};
-    for (const o of activeOrders) {
-      (map[o.party] = map[o.party] || []).push(o);
+  const dispatchList = useMemo(() => {
+    const sorted = [...activeOrders].sort((a, b) => daysUntilDispatch(a) - daysUntilDispatch(b));
+    if (dispatchTab === 'overdue') {
+      return sorted.filter((o) => daysUntilDispatch(o) < 0);
     }
-    return Object.keys(map)
-      .map((party) => {
-        const list = [...map[party]].sort(
-          (a, b) =>
-            PRIORITY_RANK[computePriority(a)] - PRIORITY_RANK[computePriority(b)] ||
-            daysUntilDispatch(a) - daysUntilDispatch(b)
-        );
-        const topPriority = computePriority(list[0]);
-        const minDays = Math.min(...list.map(daysUntilDispatch));
-        const nearestDate = list.map((o) => o.d).sort()[0];
-        const secs = [...new Set(list.map((o) => o.sec || 'Other'))];
-        return { party, list, topPriority, minDays, nearestDate, secs };
-      })
-      .sort((a, b) => PRIORITY_RANK[a.topPriority] - PRIORITY_RANK[b.topPriority] || a.minDays - b.minDays)
-      .slice(0, 12);
-  }, [activeOrders]);
+    if (dispatchTab === 'due_soon') {
+      return sorted.filter((o) => daysUntilDispatch(o) <= 7);
+    }
+    return sorted;
+  }, [activeOrders, dispatchTab]);
 
-  const priorityProducts = useMemo(() => {
-    return [...activeOrders]
-      .sort(
-        (a, b) =>
-          PRIORITY_RANK[computePriority(a)] - PRIORITY_RANK[computePriority(b)] ||
-          daysUntilDispatch(a) - daysUntilDispatch(b)
-      )
-      .slice(0, 12);
-  }, [activeOrders]);
-
-  const sectionStats = useMemo(() => {
-    const names = [...new Set([...activeSectionNames, ...activeOrders.map((o) => o.sec)])];
-    return names
-      .map((sec) => {
-        const list = activeOrders.filter((o) => o.sec === sec);
-        if (!list.length) return null;
-        return {
-          sec,
-          list,
-          total: list.length,
-          designing: list.filter((o) => o.stage <= 1).length,
-          matPending: list.filter((o) => o.stage === 2 && !isMaterialsComplete(o)).length,
-          readyOrProd: list.filter(
-            (o) => o.stage === 3 || o.stage === 4 || (o.stage === 2 && isMaterialsComplete(o))
-          ).length,
-          rtd: list.filter((o) => o.stage === 5).length,
-        };
-      })
-      .filter((x): x is NonNullable<typeof x> => x !== null);
-  }, [activeOrders, activeSectionNames]);
-
-  const upcomingBuckets = useMemo(() => {
-    const overdue = activeOrders.filter((o) => daysUntilDispatch(o) < 0);
-    const windows = [3, 7, 15, 30];
-    let prev = -1;
-    const ranges = windows.map((limitDays) => {
-      const list = activeOrders.filter((o) => {
-        const d = daysUntilDispatch(o);
-        return d >= 0 && d <= limitDays && d > prev;
-      });
-      prev = limitDays;
-      return { days: limitDays, list };
-    });
-    return { overdue, ranges };
-  }, [activeOrders]);
-
-  const vendorPerfRows = useMemo(() => {
-    const entries = collectMaterialEntries(
-      orders,
-      vendorTab === 'all' ? 'all' : vendorTab === 'l' ? 'l+s' : vendorTab
-    );
-    const vendorNames = [...new Set(entries.map((e) => e.mat.vendor))].sort();
-    return vendorNames.map((vendor) => {
-      const mine = entries.filter((e) => e.mat.vendor === vendor);
-      const pending = mine.filter((e) => getMaterialPendingQty(e.mat) > 0).length;
-      const overdue = mine.filter((e) => isMaterialOverdue(e.mat)).length;
-      const completed = mine.filter(
-        (e) => getMaterialPendingQty(e.mat) === 0 && e.mat.rc.length > 0
-      );
-      const avgDays = completed.length
-        ? Math.round(
-            completed.reduce((sum, e) => {
-              const lastRcv = Math.max(...e.mat.rc.map((r) => r.t));
-              const ordMs = new Date(`${e.mat.od}T00:00:00`).getTime();
-              return sum + Math.max(0, (lastRcv - ordMs) / 86_400_000);
-            }, 0) / completed.length
-          )
-        : null;
-      return { vendor, total: mine.length, pending, overdue, avgDays };
-    });
-  }, [orders, vendorTab]);
-
-  const recentActivity = useMemo(() => {
-    const events: { item: OrderItem; t: number; act: string; by: string; from: string; to: string }[] = [];
-    for (const item of orders) {
-      for (const ev of item.tl || []) {
-        events.push({ item, t: ev.t, act: ev.act, by: ev.by, from: ev.from, to: ev.to });
+  const stockSummary = useMemo(() => {
+    let labelPcs = 0;
+    let outerPcs = 0;
+    let labelItems = 0;
+    let outerItems = 0;
+    for (const s of packingStocks) {
+      if (s.labelStock > 0) {
+        labelItems++;
+        labelPcs += s.labelStock;
+      }
+      if (s.outerStock > 0) {
+        outerItems++;
+        outerPcs += s.outerStock;
       }
     }
-    return events.sort((a, b) => b.t - a.t).slice(0, 8);
+    return { labelPcs, outerPcs, labelItems, outerItems };
+  }, [packingStocks]);
+
+  const vendorPendingRows = useMemo(() => {
+    const entries = collectMaterialEntries(orders, 'all');
+    const vendorNames = [...new Set(entries.map((e) => e.mat.vendor))].sort();
+    return vendorNames
+      .map((vendor) => {
+        const mine = entries.filter((e) => e.mat.vendor === vendor);
+        const pending = mine.filter((e) => getMaterialPendingQty(e.mat) > 0).length;
+        const overdue = mine.filter((e) => isMaterialOverdue(e.mat)).length;
+        return { vendor, pending, overdue };
+      })
+      .filter((v) => v.pending > 0 || v.overdue > 0)
+      .sort((a, b) => b.overdue - a.overdue || b.pending - a.pending)
+      .slice(0, 6);
   }, [orders]);
 
   if (dataLoading) {
@@ -238,89 +169,36 @@ export function DashboardView({
     );
   }
 
-  const stageChips: {
-    label: string;
-    count: number;
-    onClick: () => void;
-    tone?: 'crit' | 'warn' | 'ok';
-  }[] = [
+  const pipelineSteps = [
     {
-      label: 'Designing Pending',
-      count: buckets.designPending.length,
+      step: '1',
+      label: 'Designing',
+      sub: 'Artwork & setup',
+      count: buckets.designing.length,
       onClick: () =>
         onOpenDrilldown({
-          title: 'Designing Pending',
-          items: buckets.designPending,
+          title: 'Designing & New Orders',
+          items: buckets.designing,
           hideValues: true,
         }),
     },
     {
-      label: 'Repeat: Packing Order',
-      count: buckets.repeatPending.length,
-      tone: buckets.repeatPending.length ? 'warn' : undefined,
+      step: '2',
+      label: 'Packing Material',
+      sub: 'Waiting from vendor',
+      count: buckets.followUp.length,
+      tone: buckets.followUp.length > 0 ? ('warn' as const) : undefined,
       onClick: () =>
         onOpenDrilldown({
-          title: 'Repeat: Place Packing Order',
-          items: buckets.repeatPending,
+          title: 'Pending Material Follow-up',
+          items: buckets.followUp,
+          enableMaterialBreakdown: true,
         }),
     },
     {
-      label: 'Label Pending',
-      count: buckets.labelPending.length,
-      tone: buckets.labelPending.length ? 'warn' : undefined,
-      onClick: () =>
-        onOpenDrilldown({
-          title: 'Label Pending (incl. Sleeve)',
-          items: buckets.labelPending,
-          materialKeys: ['l', 's'],
-        }),
-    },
-    {
-      label: 'Outer Pending',
-      count: buckets.outerPending.length,
-      tone: buckets.outerPending.length ? 'warn' : undefined,
-      onClick: () =>
-        onOpenDrilldown({
-          title: 'Outer Pending',
-          items: buckets.outerPending,
-          materialKeys: ['o'],
-        }),
-    },
-    {
-      label: 'Bottle Pending',
-      count: buckets.bottlePending.length,
-      tone: buckets.bottlePending.length ? 'warn' : undefined,
-      onClick: () =>
-        onOpenDrilldown({
-          title: 'Bottle Pending',
-          items: buckets.bottlePending,
-          materialKeys: ['b'],
-        }),
-    },
-    {
-      label: 'Cap Pending',
-      count: buckets.capPending.length,
-      tone: buckets.capPending.length ? 'warn' : undefined,
-      onClick: () =>
-        onOpenDrilldown({
-          title: 'Cap Pending',
-          items: buckets.capPending,
-          materialKeys: ['c'],
-        }),
-    },
-    {
-      label: 'Tube Pending',
-      count: buckets.tubePending.length,
-      tone: buckets.tubePending.length ? 'warn' : undefined,
-      onClick: () =>
-        onOpenDrilldown({
-          title: 'Tube Pending',
-          items: buckets.tubePending,
-          materialKeys: ['t'],
-        }),
-    },
-    {
-      label: 'Ready for Production',
+      step: '3',
+      label: 'Ready to Make',
+      sub: 'Materials received',
       count: buckets.readyForProd.length,
       onClick: () =>
         onOpenDrilldown({
@@ -330,71 +208,162 @@ export function DashboardView({
         }),
     },
     {
+      step: '4',
       label: 'In Production',
+      sub: 'Currently manufacturing',
       count: buckets.inProd.length,
-      onClick: () => onOpenDrilldown({ title: 'Production In Progress', items: buckets.inProd }),
+      onClick: () => onOpenDrilldown({ title: 'In Production', items: buckets.inProd }),
     },
     {
+      step: '5',
       label: 'Ready to Dispatch',
+      sub: 'Packed & ready',
       count: buckets.readyToDispatch.length,
-      tone: buckets.readyToDispatch.length ? 'ok' : undefined,
+      tone: buckets.readyToDispatch.length > 0 ? ('ok' as const) : undefined,
       onClick: () =>
         onOpenDrilldown({ title: 'Ready to Dispatch', items: buckets.readyToDispatch }),
     },
+  ];
+
+  const materialQuickLinks: {
+    key: MaterialKey;
+    label: string;
+    page: NavPage;
+    items: OrderItem[];
+  }[] = [
+    { key: 'l', label: 'Label', page: 'mat-l', items: buckets.labelPending },
+    { key: 'o', label: 'Outer', page: 'mat-o', items: buckets.outerPending },
+    { key: 't', label: 'Tube', page: 'mat-t', items: buckets.tubePending },
+    { key: 'b', label: 'Bottle', page: 'mat-b', items: buckets.bottlePending },
+    { key: 'c', label: 'Cap', page: 'mat-c', items: buckets.capPending },
+  ];
+
+  const shortcutItems: {
+    label: string;
+    detail: string;
+    icon: React.ComponentType<{ className?: string }>;
+    visible: boolean;
+    onClick: () => void;
+  }[] = [
     {
-      label: 'Dispatched',
-      count: buckets.dispatched.length,
-      tone: 'ok',
-      onClick: () => onOpenDrilldown({ title: 'Dispatched', items: buckets.dispatched }),
+      label: 'Pending Orders',
+      detail: `${activeOrders.length} active products`,
+      icon: ClipboardList,
+      visible: true,
+      onClick: () => onNavigate('pending'),
     },
     {
-      label: 'Delay Risk (>7d)',
-      count: buckets.delayRisk.length,
-      tone: buckets.delayRisk.length ? 'crit' : undefined,
-      onClick: () => onOpenDrilldown({ title: 'Design Delay Risk', items: buckets.delayRisk }),
+      label: 'Active Parties',
+      detail: `${buckets.activePartiesCount} parties with open orders`,
+      icon: Building2,
+      visible: true,
+      onClick: () => onNavigate('parties'),
     },
     {
-      label: 'Cancelled',
-      count: buckets.cancelled.length,
-      onClick: () => onOpenDrilldown({ title: 'Cancelled Orders', items: buckets.cancelled }),
+      label: 'Production Planning',
+      detail: `${buckets.readyForProd.length} ready · ${buckets.inProd.length} running`,
+      icon: Layers,
+      visible: true,
+      onClick: () => onNavigate('planning'),
+    },
+    {
+      label: 'Label Stock',
+      detail: `${stockSummary.labelPcs.toLocaleString()} pcs (${stockSummary.labelItems} items)`,
+      icon: Boxes,
+      visible: can('material') || can('production') || can('order') || can('design'),
+      onClick: () => onNavigate('stock-l'),
+    },
+    {
+      label: 'Outer Stock',
+      detail: `${stockSummary.outerPcs.toLocaleString()} pcs (${stockSummary.outerItems} items)`,
+      icon: Boxes,
+      visible: can('material') || can('production') || can('order') || can('design'),
+      onClick: () => onNavigate('stock-o'),
+    },
+    {
+      label: 'Vendor Bill Entry',
+      detail: 'Receive packing materials by bill',
+      icon: Receipt,
+      visible: can('material'),
+      onClick: () => onNavigate('bills'),
+    },
+    {
+      label: 'Daily & Pending Reports',
+      detail: 'Download & share daily summaries',
+      icon: FileText,
+      visible: true,
+      onClick: () => onNavigate('reports'),
     },
   ];
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
+      {/* Header + Clean Primary Shortcuts */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900 dark:text-white font-display">
+            Factory Overview
+          </h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400 tabular-nums">
+            {activeOrders.length} active items across {buckets.activePartiesCount} parties
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {can('order') && (
+            <button
+              type="button"
+              onClick={onOpenNewOrder}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 dark:hover:bg-sky-500 text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-4 h-4 shrink-0" />
+              New Order
+            </button>
+          )}
+          {can('order') && onOpenRepeatOrder && (
+            <button
+              type="button"
+              onClick={onOpenRepeatOrder}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+            >
+              <RotateCcw className="w-3.5 h-3.5 text-sky-700 dark:text-sky-400 shrink-0" />
+              Repeat Order
+            </button>
+          )}
+          {can('material') && (
+            <button
+              type="button"
+              onClick={() => onNavigate('bills')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Receipt className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              Vendor Bill
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* Empty State Onboarding */}
       {orders.length === 0 && (
         <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
           <div className="space-y-1">
-            <h1 className="text-xl font-bold text-slate-900 dark:text-white">
+            <h2 className="text-lg font-bold text-slate-900 dark:text-white">
               Welcome to Dolgy Factory Planner
-            </h1>
+            </h2>
             <p className="text-sm text-slate-600 dark:text-slate-400">
               Start by adding your Parties and Vendors in Masters, then create your first customer order.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
             {can('order') && (
-              <>
-                <button
-                  type="button"
-                  onClick={onOpenNewOrder}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-sm font-semibold"
-                >
-                  <Plus className="w-4 h-4" />
-                  Create First Order
-                </button>
-                {onOpenRepeatOrder && (
-                  <button
-                    type="button"
-                    onClick={onOpenRepeatOrder}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-800"
-                  >
-                    <RotateCcw className="w-4 h-4 text-sky-700 dark:text-sky-400" />
-                    Repeat Order
-                  </button>
-                )}
-              </>
+              <button
+                type="button"
+                onClick={onOpenNewOrder}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-sm font-semibold"
+              >
+                <Plus className="w-4 h-4" />
+                Create First Order
+              </button>
             )}
             {(can('masters') || can('party')) && (
               <button
@@ -409,37 +378,14 @@ export function DashboardView({
         </section>
       )}
 
-      {/* Critical Alert Banner (if Design Delay Risk or Overdue Dispatch exists) */}
-      {(buckets.delayRisk.length > 0 || buckets.delayed.length > 0) && (
+      {/* Attention Alerts (only when Overdue or Design SLA Alert exists) */}
+      {(buckets.delayed.length > 0 || buckets.delayRisk.length > 0) && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {buckets.delayRisk.length > 0 && (
-            <button
-              type="button"
-              onClick={() =>
-                onOpenDrilldown({ title: 'Design Delay Risk', items: buckets.delayRisk })
-              }
-              className="flex items-center justify-between gap-4 p-4 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-left hover:bg-red-100/70 dark:hover:bg-red-950/60 transition-colors"
-            >
-              <div className="flex items-center gap-3">
-                <AlertTriangle className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0" />
-                <div>
-                  <div className="text-sm font-bold text-red-800 dark:text-red-300 tabular-nums">
-                    Delay Risk: {buckets.delayRisk.length} item
-                    {buckets.delayRisk.length > 1 ? 's' : ''} exceeded 7-day design SLA
-                  </div>
-                  <div className="text-xs text-red-700/80 dark:text-red-400">
-                    Tap to review and log delay reasons
-                  </div>
-                </div>
-              </div>
-              <ArrowUpRight className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0" />
-            </button>
-          )}
           {buckets.delayed.length > 0 && (
             <button
               type="button"
               onClick={() =>
-                onOpenDrilldown({ title: 'Delayed Products', items: buckets.delayed })
+                onOpenDrilldown({ title: 'Overdue Orders', items: buckets.delayed })
               }
               className="flex items-center justify-between gap-4 p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 text-left hover:bg-amber-100/70 dark:hover:bg-amber-950/50 transition-colors"
             >
@@ -447,688 +393,434 @@ export function DashboardView({
                 <CalendarClock className="w-5 h-5 text-amber-700 dark:text-amber-400 shrink-0" />
                 <div>
                   <div className="text-sm font-bold text-amber-900 dark:text-amber-300 tabular-nums">
-                    {buckets.delayed.length} product{buckets.delayed.length > 1 ? 's' : ''} past
-                    dispatch date
+                    {buckets.delayed.length} product{buckets.delayed.length > 1 ? 's' : ''} past dispatch date
                   </div>
                   <div className="text-xs text-amber-800/80 dark:text-amber-400">
-                    Tap to reschedule or expedite dispatch
+                    Click to view overdue items
                   </div>
                 </div>
               </div>
               <ArrowUpRight className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
             </button>
           )}
+          {buckets.delayRisk.length > 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                onOpenDrilldown({ title: 'Design Delay (>7 days)', items: buckets.delayRisk })
+              }
+              className="flex items-center justify-between gap-4 p-4 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-left hover:bg-red-100/70 dark:hover:bg-red-950/60 transition-colors"
+            >
+              <div className="flex items-center gap-3">
+                <AlertTriangle className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0" />
+                <div>
+                  <div className="text-sm font-bold text-red-800 dark:text-red-300 tabular-nums">
+                    {buckets.delayRisk.length} design{buckets.delayRisk.length > 1 ? 's' : ''} waiting over 7 days
+                  </div>
+                  <div className="text-xs text-red-700/80 dark:text-red-400">
+                    Click to review pending designs
+                  </div>
+                </div>
+              </div>
+              <ArrowUpRight className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0" />
+            </button>
+          )}
         </div>
       )}
 
-      {/* Quick Action Bar */}
-      <div className="flex flex-wrap items-center gap-2.5">
+      {/* 4 Clear Summary Cards */}
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <button
           type="button"
           onClick={() =>
-            onOpenDrilldown({
-              title: "Today's Planning",
-              items: todayQueue.map((t) => t.item),
-            })
+            onOpenDrilldown({ title: 'All Active Orders', items: activeOrders })
           }
-          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+          className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-left hover:border-sky-500/60 transition-colors"
         >
-          <ClipboardList className="w-4 h-4 text-sky-700 dark:text-sky-400" />
-          Today&apos;s Planning ({todayQueue.length})
+          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            Active Orders
+          </div>
+          <div className="text-3xl font-bold text-slate-900 dark:text-white mt-1.5 tabular-nums font-display">
+            {activeOrders.length}
+          </div>
+          <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+            {buckets.activePartiesCount} parties · {buckets.delayed.length} overdue
+          </div>
         </button>
+
         <button
           type="button"
           onClick={() =>
             onOpenDrilldown({
-              title: 'Pending Material Follow-up',
+              title: 'Waiting for Packing Material',
               items: buckets.followUp,
               enableMaterialBreakdown: true,
             })
           }
-          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+          className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-left hover:border-amber-500/60 transition-colors"
         >
-          <Layers className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-          Material Follow-up ({buckets.followUp.length})
+          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            Waiting for Material
+          </div>
+          <div
+            className={`text-3xl font-bold mt-1.5 tabular-nums font-display ${
+              buckets.followUp.length > 0
+                ? 'text-amber-700 dark:text-amber-400'
+                : 'text-slate-900 dark:text-white'
+            }`}
+          >
+            {buckets.followUp.length}
+          </div>
+          <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+            {buckets.labelPending.length} label · {buckets.outerPending.length} outer pending
+          </div>
         </button>
-        {can('material') && (
-          <button
-            type="button"
-            onClick={() => onNavigate('bills')}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
-          >
-            <Receipt className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-            Vendor Bill Entry
-          </button>
-        )}
-        {can('order') && onOpenRepeatOrder && (
-          <button
-            type="button"
-            onClick={onOpenRepeatOrder}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 text-sm font-semibold text-sky-800 dark:text-sky-200 hover:bg-sky-100 dark:hover:bg-sky-900/50 transition-colors whitespace-nowrap"
-          >
-            <RotateCcw className="w-4 h-4 text-sky-700 dark:text-sky-400" />
-            Repeat Order
-          </button>
-        )}
+
         <button
           type="button"
-          onClick={() => onNavigate('reports')}
-          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+          onClick={() => onNavigate('planning')}
+          className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-left hover:border-sky-500/60 transition-colors"
         >
-          <FileText className="w-4 h-4 text-slate-500" />
-          Daily Report
+          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            Production Queue
+          </div>
+          <div className="text-3xl font-bold text-sky-700 dark:text-sky-400 mt-1.5 tabular-nums font-display">
+            {buckets.readyForProd.length + buckets.inProd.length}
+          </div>
+          <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+            {buckets.readyForProd.length} ready · {buckets.inProd.length} in production
+          </div>
         </button>
-      </div>
 
-      {/* Primary KPI Summary Strip */}
-      <section className="space-y-4">
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <button
+          type="button"
+          onClick={() =>
+            onOpenDrilldown({ title: 'Ready to Dispatch', items: buckets.readyToDispatch })
+          }
+          className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-left hover:border-emerald-500/60 transition-colors"
+        >
+          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            Ready to Dispatch
+          </div>
+          <div
+            className={`text-3xl font-bold mt-1.5 tabular-nums font-display ${
+              buckets.readyToDispatch.length > 0
+                ? 'text-emerald-700 dark:text-emerald-400'
+                : 'text-slate-900 dark:text-white'
+            }`}
+          >
+            {buckets.readyToDispatch.length}
+          </div>
+          <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+            {buckets.dispatched.length.toLocaleString()} total dispatched
+          </div>
+        </button>
+      </section>
+
+      {/* Order Stage Progress (Simple 5-Step Flow + Pending Materials Row) */}
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+            Where Orders Stand Right Now
+          </h2>
           <button
             type="button"
             onClick={() =>
-              onOpenDrilldown({ title: 'Total Active Products', items: activeOrders })
+              onOpenDrilldown({ title: 'Dispatched Orders', items: buckets.dispatched })
             }
-            className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-left hover:border-sky-500/60 transition-colors"
+            className="text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-sky-700 dark:hover:text-sky-400 tabular-nums"
           >
-            <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Active Products
-            </div>
-            <div className="text-3xl font-bold text-slate-900 dark:text-white mt-1.5 tabular-nums font-display">
-              {activeOrders.length}
-            </div>
-            <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Across {buckets.activePartiesCount} active parties
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigate('parties')}
-            className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-left hover:border-sky-500/60 transition-colors"
-          >
-            <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Active Parties
-            </div>
-            <div className="text-3xl font-bold text-slate-900 dark:text-white mt-1.5 tabular-nums font-display">
-              {buckets.activePartiesCount}
-            </div>
-            <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              View party-wise dispatch queue
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              onOpenDrilldown({
-                title: 'Ready for Production',
-                items: buckets.readyForProd,
-              })
-            }
-            className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-left hover:border-sky-500/60 transition-colors"
-          >
-            <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Ready for Production
-            </div>
-            <div className="text-3xl font-bold text-sky-700 dark:text-sky-400 mt-1.5 tabular-nums font-display">
-              {buckets.readyForProd.length}
-            </div>
-            <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
-              {buckets.inProd.length} in production · {buckets.readyToDispatch.length} ready to dispatch
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              onOpenDrilldown({ title: 'Critical & Urgent Products', items: buckets.urgent })
-            }
-            className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-left hover:border-red-500/60 transition-colors"
-          >
-            <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Critical Priority
-            </div>
-            <div
-              className={`text-3xl font-bold mt-1.5 tabular-nums font-display ${
-                buckets.urgent.length > 0
-                  ? 'text-red-600 dark:text-red-400'
-                  : 'text-slate-900 dark:text-white'
-              }`}
-            >
-              {buckets.urgent.length}
-            </div>
-            <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
-              {buckets.delayed.length} overdue · {buckets.readyToDispatch.length} ready to ship
-            </div>
+            View Dispatched ({buckets.dispatched.length}) →
           </button>
         </div>
 
-        {/* Stage Pipeline Filter Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
-          {stageChips.map((chip) => (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+          {pipelineSteps.map((s) => (
             <button
-              key={chip.label}
+              key={s.step}
               type="button"
-              onClick={chip.onClick}
-              className="px-3.5 py-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors text-left"
+              onClick={s.onClick}
+              className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 hover:bg-sky-50/70 dark:hover:bg-sky-950/30 border border-slate-200/80 dark:border-slate-700/80 text-left transition-colors"
             >
-              <span className="text-xs font-medium text-slate-600 dark:text-slate-300 truncate">
-                {chip.label}
-              </span>
-              <span
-                className={`text-sm font-bold tabular-nums shrink-0 ${
-                  chip.tone === 'crit'
-                    ? 'text-red-600 dark:text-red-400'
-                    : chip.tone === 'warn'
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                  Step {s.step}
+                </span>
+                <span
+                  className={`text-lg font-bold tabular-nums ${
+                    s.tone === 'warn'
                       ? 'text-amber-700 dark:text-amber-400'
-                      : chip.tone === 'ok'
+                      : s.tone === 'ok'
                         ? 'text-emerald-700 dark:text-emerald-400'
                         : 'text-slate-900 dark:text-white'
-                }`}
+                  }`}
+                >
+                  {s.count}
+                </span>
+              </div>
+              <div className="text-sm font-semibold text-slate-900 dark:text-white mt-1 truncate">
+                {s.label}
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                {s.sub}
+              </div>
+            </button>
+          ))}
+        </div>
+
+        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2">
+          <span className="text-xs font-medium text-slate-500 dark:text-slate-400 mr-1 flex items-center gap-1.5">
+            <Package className="w-3.5 h-3.5" />
+            Material Pending:
+          </span>
+          {materialQuickLinks.map((m) => (
+            <button
+              key={m.key}
+              type="button"
+              onClick={() => {
+                if (can('material')) {
+                  onNavigate(m.page);
+                } else {
+                  onOpenDrilldown({
+                    title: `${m.label} Pending`,
+                    items: m.items,
+                    materialKeys: m.key === 'l' ? ['l', 's'] : [m.key],
+                  });
+                }
+              }}
+              className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors tabular-nums whitespace-nowrap"
+            >
+              {m.label}:{' '}
+              <strong
+                className={
+                  m.items.length > 0 ? 'text-amber-700 dark:text-amber-400' : ''
+                }
               >
-                {chip.count}
-              </span>
+                {m.items.length}
+              </strong>
             </button>
           ))}
         </div>
       </section>
 
-      {/* Priority Product Planning: Make-First Table */}
-      <section className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-bold text-slate-900 dark:text-white">
-              Priority Queue — What Should We Make First?
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Ranked by dispatch deadline, material readiness, and active delays
-            </p>
-          </div>
-          <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg">
-            <button
-              type="button"
-              onClick={() => setPriorityMode('party')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
-                priorityMode === 'party'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              By Party
-            </button>
-            <button
-              type="button"
-              onClick={() => setPriorityMode('product')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
-                priorityMode === 'product'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              By Product
-            </button>
-          </div>
-        </div>
+      {/* Main 2-Column Content: Upcoming Dispatches + Easy Shortcuts */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Upcoming Dispatches */}
+        <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                Dispatch Schedule
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Click any item to check status, materials, or update stage
+              </p>
+            </div>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-          <div className="overflow-x-auto">
-            {priorityMode === 'party' ? (
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-950/30">
-                    <th className="py-3 px-4">Priority</th>
-                    <th className="py-3 px-4">Party</th>
-                    <th className="py-3 px-4">Products</th>
-                    <th className="py-3 px-4 text-right">Items</th>
-                    <th className="py-3 px-4">Sections</th>
-                    <th className="py-3 px-4">Nearest Dispatch</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {priorityParties.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="py-8 text-center text-slate-500 dark:text-slate-400">
-                        No active orders yet.
-                      </td>
-                    </tr>
-                  ) : (
-                    priorityParties.map((row) => (
-                      <tr
-                        key={row.party}
-                        onClick={() =>
-                          onOpenDrilldown({ title: `${row.party} — Active Orders`, items: row.list })
-                        }
-                        className="hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer transition-colors"
-                      >
-                        <td className="py-3 px-4 align-top">
-                          <PriorityLabel priority={row.topPriority} />
-                        </td>
-                        <td className="py-3 px-4 align-top font-semibold text-slate-900 dark:text-white">
-                          {row.party}
-                        </td>
-                        <td className="py-3 px-4 align-top text-slate-600 dark:text-slate-300 max-w-md truncate">
-                          {row.list.map((o) => o.product).join(', ')}
-                        </td>
-                        <td className="py-3 px-4 align-top text-right tabular-nums font-medium">
-                          {row.list.length}
-                        </td>
-                        <td className="py-3 px-4 align-top text-slate-600 dark:text-slate-400">
-                          {row.secs.join(', ')}
-                        </td>
-                        <td className="py-3 px-4 align-top tabular-nums">
-                          <span className="font-medium text-slate-900 dark:text-white">
-                            {formatShortDate(row.nearestDate)}
-                          </span>
-                          <div
-                            className={`text-xs ${
-                              row.minDays < 0
-                                ? 'text-red-600 dark:text-red-400 font-semibold'
-                                : 'text-slate-500 dark:text-slate-400'
-                            }`}
-                          >
-                            {row.minDays < 0 ? `${-row.minDays}d late` : `${row.minDays}d left`}
-                          </div>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            ) : (
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-950/30">
-                    <th className="py-3 px-4">Priority</th>
-                    <th className="py-3 px-4">Product</th>
-                    <th className="py-3 px-4">Section</th>
-                    <th className="py-3 px-4 text-right">Qty</th>
-                    <th className="py-3 px-4">Dispatch</th>
-                    <th className="py-3 px-4">Current Stage</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {priorityProducts.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="py-8 text-center text-slate-500 dark:text-slate-400">
-                        No active orders yet.
-                      </td>
-                    </tr>
-                  ) : (
-                    priorityProducts.map((o) => {
-                      const d = daysUntilDispatch(o);
-                      const batchSug = getBatchSuggestion(o);
-                      return (
-                        <tr
-                          key={o.id}
-                          onClick={() => onSelectOrderItem(o)}
-                          className="hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer transition-colors"
-                        >
-                          <td className="py-3 px-4 align-top">
-                            <PriorityLabel priority={computePriority(o)} />
-                          </td>
-                          <td className="py-3 px-4 align-top">
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <ProductThumb item={o} size="sm" />
-                              <div className="min-w-0">
-                                <div className="font-semibold text-slate-900 dark:text-white truncate">
-                                  {o.product}
-                                </div>
-                                <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                                  {o.party} · {o.id}
-                                </div>
-                              </div>
-                            </div>
-                          </td>
-                          <td className="py-3 px-4 align-top text-slate-600 dark:text-slate-300">
-                            {o.sec}
-                          </td>
-                          <td className="py-3 px-4 align-top text-right tabular-nums font-medium">
-                            <div>{o.qty.toLocaleString()}</div>
-                            {batchSug.hasCustomBatch ? (
-                              <div className="text-[11px] font-semibold text-sky-700 dark:text-sky-400 whitespace-nowrap">
-                                Batch: {batchSug.plannedBatchQty.toLocaleString()}
-                              </div>
-                            ) : (
-                              batchSug.hasExtraBatch &&
-                              o.stage === 3 && (
-                                <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
-                                  Max: {batchSug.maxBatchQty.toLocaleString()}
-                                </div>
-                              )
-                            )}
-                            {o.stage >= 5 && o.finalQty && (
-                              <div className="text-[11px] font-semibold whitespace-nowrap">
-                                <div className="text-emerald-700 dark:text-emerald-400">
-                                  Ready: {o.finalQty.toLocaleString()}
-                                </div>
-                                {getProductionWastage(o) > 0 && (
-                                  <div className="text-amber-700 dark:text-amber-400">
-                                    Wastage: {getProductionWastage(o).toLocaleString()}
-                                  </div>
-                                )}
-                              </div>
-                            )}
-                          </td>
-                          <td className="py-3 px-4 align-top tabular-nums">
-                            <div>{formatShortDate(o.d)}</div>
-                            <div
-                              className={`text-xs ${
-                                d < 0
-                                  ? 'text-red-600 dark:text-red-400 font-semibold'
-                                  : 'text-slate-500 dark:text-slate-400'
-                              }`}
-                            >
-                              {d < 0 ? `${-d}d late` : `${d}d left`}
-                            </div>
-                          </td>
-                          <td className="py-3 px-4 align-top font-medium text-slate-800 dark:text-slate-200">
-                            {o.stage === 2 && !isMaterialsComplete(o)
-                              ? 'Awaiting Materials'
-                              : o.rep && o.stage === 1
-                                ? 'Repeat: Packing Order'
-                                : [
-                                    'New Order',
-                                    'Designing',
-                                    'Materials Ready',
-                                    'Ready for Production',
-                                    'In Production',
-                                    'Ready to Dispatch',
-                                    'Dispatched',
-                                  ][o.stage]}
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            )}
+            <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg">
+              {(
+                [
+                  ['due_soon', 'Next 7 Days'],
+                  ['overdue', `Overdue (${buckets.delayed.length})`],
+                  ['all', 'All Active'],
+                ] as const
+              ).map(([tabId, tabLabel]) => (
+                <button
+                  key={tabId}
+                  type="button"
+                  onClick={() => setDispatchTab(tabId)}
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                    dispatchTab === tabId
+                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {tabLabel}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
-      </section>
 
-      {/* Section-wise Live Workload */}
-      {sectionStats.length > 0 && (
-        <section className="space-y-3">
-          <h2 className="text-base font-bold text-slate-900 dark:text-white">
-            Section-Wise Live Workload
-          </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-            {sectionStats.map((st) => (
-              <button
-                key={st.sec}
-                type="button"
-                onClick={() =>
-                  onOpenDrilldown({ title: `${st.sec} Section`, items: st.list })
-                }
-                className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-left hover:border-sky-500/60 transition-colors space-y-2.5"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-sm text-slate-900 dark:text-white">{st.sec}</span>
-                  <span className="text-xs font-semibold text-sky-700 dark:text-sky-400 tabular-nums">
-                    {st.total} active
-                  </span>
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {dispatchList.length === 0 ? (
+              <div className="p-8 text-center text-sm text-slate-500 dark:text-slate-400 space-y-2">
+                <CheckCircle2 className="w-6 h-6 text-emerald-600 mx-auto" />
+                <div>
+                  {dispatchTab === 'overdue'
+                    ? 'No overdue items right now.'
+                    : dispatchTab === 'due_soon'
+                      ? 'No items due in the next 7 days.'
+                      : 'No active orders right now.'}
                 </div>
-                <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
-                  <div className="flex justify-between text-slate-500 dark:text-slate-400">
-                    <span>Design</span>
-                    <span className="font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
-                      {st.designing}
-                    </span>
-                  </div>
-                  <div className="flex justify-between text-slate-500 dark:text-slate-400">
-                    <span>Material</span>
-                    <span className="font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
-                      {st.matPending}
-                    </span>
-                  </div>
-                  <div className="flex justify-between text-slate-500 dark:text-slate-400">
-                    <span>Production</span>
-                    <span className="font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
-                      {st.readyOrProd}
-                    </span>
-                  </div>
-                  <div className="flex justify-between text-slate-500 dark:text-slate-400">
-                    <span>Dispatch</span>
-                    <span className="font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
-                      {st.rtd}
-                    </span>
-                  </div>
-                </div>
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* 2-Column Split: Today's Work & Upcoming Dispatch */}
-      <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="space-y-3">
-          <h2 className="text-base font-bold text-slate-900 dark:text-white">
-            Today&apos;s Action Queue
-          </h2>
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl divide-y divide-slate-100 dark:divide-slate-800">
-            {todayQueue.length === 0 ? (
-              <div className="p-6 text-sm text-slate-500 dark:text-slate-400 flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                No urgent actions pending for today.
               </div>
             ) : (
-              todayQueue.slice(0, 8).map(({ item, action, urgency }) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => onSelectOrderItem(item)}
-                  className="w-full px-4 py-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50 flex items-center justify-between gap-3 transition-colors"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <ProductThumb item={item} size="xs" />
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-                        {item.product}
-                      </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                        {item.party} · {action}
-                      </div>
-                    </div>
-                  </div>
-                  <PriorityLabel priority={urgency} />
-                </button>
-              ))
-            )}
-          </div>
-        </div>
-
-        <div className="space-y-3">
-          <h2 className="text-base font-bold text-slate-900 dark:text-white">
-            Upcoming Dispatch Horizon
-          </h2>
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-4">
-            {upcomingBuckets.overdue.length > 0 && (
-              <div className="space-y-1.5">
-                <div className="text-xs font-bold text-red-600 dark:text-red-400">
-                  Overdue ({upcomingBuckets.overdue.length})
-                </div>
-                {upcomingBuckets.overdue.slice(0, 4).map((o) => (
+              dispatchList.slice(0, 10).map((o) => {
+                const days = daysUntilDispatch(o);
+                const expInfo = getExpectedDispatchInfo(o);
+                const batchSug = getBatchSuggestion(o);
+                const stageText = getItemStatusText(o);
+                return (
                   <button
                     key={o.id}
                     type="button"
                     onClick={() => onSelectOrderItem(o)}
-                    className="w-full flex items-center justify-between py-1.5 text-sm hover:text-sky-700 dark:hover:text-sky-400 text-left"
+                    className="w-full px-5 py-3.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50 flex items-center justify-between gap-3 transition-colors"
                   >
-                    <span className="font-medium truncate pr-3">
-                      {o.product} <span className="text-xs text-slate-500">· {o.party}</span>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <ProductThumb item={o} size="sm" enableZoom={false} />
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                          {o.product}
+                        </div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400 truncate tabular-nums">
+                          {o.party} · {o.qty.toLocaleString()} pcs
+                          {batchSug.hasCustomBatch
+                            ? ` (Batch ${batchSug.plannedBatchQty.toLocaleString()})`
+                            : ''}
+                          {o.stage >= 5 && o.finalQty
+                            ? ` · Ready ${o.finalQty.toLocaleString()}${getProductionWastage(o) > 0 ? ` (${getProductionWastage(o)} waste)` : ''}`
+                            : ''}
+                        </div>
+                        <div className="text-xs font-medium text-sky-700 dark:text-sky-400 truncate mt-0.5">
+                          {stageText}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="text-right shrink-0 tabular-nums">
+                      <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                        {formatShortDate(o.d)}
+                      </div>
+                      <div
+                        className={`text-xs font-semibold ${
+                          days < 0
+                            ? 'text-red-600 dark:text-red-400'
+                            : days <= 3
+                              ? 'text-amber-700 dark:text-amber-400'
+                              : 'text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        {days < 0
+                          ? `${-days}d late`
+                          : days === 0
+                            ? 'Today'
+                            : `${days}d left`}
+                      </div>
+                      {expInfo.isDelayedVsCurrent && (
+                        <div
+                          className="text-[11px] font-semibold text-amber-700 dark:text-amber-400"
+                          title={expInfo.reason}
+                        >
+                          Exp: {formatShortDate(expInfo.expectedDate)} (+{expInfo.increaseDays}d)
+                        </div>
+                      )}
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+
+          {dispatchList.length > 0 && (
+            <div className="px-5 py-3 bg-slate-50/70 dark:bg-slate-800/30 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
+              <span className="text-slate-500 dark:text-slate-400 tabular-nums">
+                Showing {Math.min(10, dispatchList.length)} of {dispatchList.length} items
+              </span>
+              <button
+                type="button"
+                onClick={() => onNavigate('pending')}
+                className="font-semibold text-sky-700 dark:text-sky-400 hover:underline inline-flex items-center gap-1"
+              >
+                Open Pending Orders
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Quick Go-To & Vendor Pending Summary */}
+        <div className="lg:col-span-5 space-y-6">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+              <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                Quick Navigation
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Jump directly to any section
+              </p>
+            </div>
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              {shortcutItems
+                .filter((s) => s.visible)
+                .map((s) => {
+                  const Icon = s.icon;
+                  return (
+                    <button
+                      key={s.label}
+                      type="button"
+                      onClick={s.onClick}
+                      className="w-full px-5 py-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50 flex items-center justify-between gap-3 transition-colors"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <Icon className="w-4 h-4 text-sky-700 dark:text-sky-400 shrink-0" />
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                            {s.label}
+                          </div>
+                          <div className="text-xs text-slate-500 dark:text-slate-400 truncate tabular-nums">
+                            {s.detail}
+                          </div>
+                        </div>
+                      </div>
+                      <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
+
+          {vendorPendingRows.length > 0 && (
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Vendors With Pending Items
+                </h2>
+                {can('material') && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('mat-all')}
+                    className="text-xs font-semibold text-sky-700 dark:text-sky-400 hover:underline"
+                  >
+                    View all →
+                  </button>
+                )}
+              </div>
+              <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                {vendorPendingRows.map((v) => (
+                  <button
+                    key={v.vendor}
+                    type="button"
+                    onClick={() => can('material') && onNavigate('mat-all')}
+                    className="w-full px-5 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50 flex items-center justify-between gap-3 text-sm"
+                  >
+                    <span className="font-medium text-slate-900 dark:text-white truncate">
+                      {v.vendor}
                     </span>
-                    <span className="text-xs font-semibold text-red-600 dark:text-red-400 tabular-nums shrink-0">
-                      {-daysUntilDispatch(o)}d late
+                    <span className="text-xs tabular-nums shrink-0 text-slate-600 dark:text-slate-300">
+                      {v.pending} pending
+                      {v.overdue > 0 && (
+                        <span className="ml-1.5 font-semibold text-red-600 dark:text-red-400">
+                          · {v.overdue} overdue
+                        </span>
+                      )}
                     </span>
                   </button>
                 ))}
               </div>
-            )}
-
-            <div className="divide-y divide-slate-100 dark:divide-slate-800">
-              {upcomingBuckets.ranges.map((w) => (
-                <div key={w.days} className="py-2.5 first:pt-0 last:pb-0 space-y-1">
-                  <div className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    <span>Next {w.days} days</span>
-                    <span className="tabular-nums text-slate-500 dark:text-slate-400">
-                      {w.list.length} items
-                    </span>
-                  </div>
-                  {w.list.slice(0, 3).map((o) => (
-                    <button
-                      key={o.id}
-                      type="button"
-                      onClick={() => onSelectOrderItem(o)}
-                      className="w-full flex items-center justify-between py-1 text-sm hover:text-sky-700 dark:hover:text-sky-400 text-left"
-                    >
-                      <span className="truncate pr-3 text-slate-700 dark:text-slate-300">
-                        {o.product}
-                      </span>
-                      <span className="text-xs text-slate-500 tabular-nums shrink-0">
-                        {formatShortDate(o.d)}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              ))}
             </div>
-          </div>
+          )}
         </div>
       </section>
-
-      {/* Vendor Performance */}
-      {vendorPerfRows.length > 0 && (
-        <section className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-base font-bold text-slate-900 dark:text-white">
-              Vendor Delivery Performance
-            </h2>
-            <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg">
-              {(
-                [
-                  ['all', 'All Vendors'],
-                  ...MATERIAL_TYPES.filter((m) => m.key !== 's').map((m) => [m.key, m.label] as const),
-                ] as const
-              ).map(([k, label]) => (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => setVendorTab(k)}
-                  className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
-                    vendorTab === k
-                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-950/30">
-                    <th className="py-2.5 px-4">Vendor</th>
-                    <th className="py-2.5 px-4 text-right">Total Orders</th>
-                    <th className="py-2.5 px-4 text-right">Pending</th>
-                    <th className="py-2.5 px-4 text-right">Overdue</th>
-                    <th className="py-2.5 px-4 text-right">Avg Delivery Time</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {vendorPerfRows.map((v) => (
-                    <tr
-                      key={v.vendor}
-                      onClick={() => can('material') && onNavigate('mat-all')}
-                      className="hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer"
-                    >
-                      <td className="py-2.5 px-4 font-semibold text-slate-900 dark:text-white">
-                        {v.vendor}
-                      </td>
-                      <td className="py-2.5 px-4 text-right tabular-nums">{v.total}</td>
-                      <td className="py-2.5 px-4 text-right tabular-nums">{v.pending}</td>
-                      <td
-                        className={`py-2.5 px-4 text-right tabular-nums font-semibold ${
-                          v.overdue > 0 ? 'text-red-600 dark:text-red-400' : ''
-                        }`}
-                      >
-                        {v.overdue}
-                      </td>
-                      <td className="py-2.5 px-4 text-right tabular-nums text-slate-500 dark:text-slate-400">
-                        {v.avgDays !== null ? `${v.avgDays} days` : '—'}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* Recent Floor Activity */}
-      {recentActivity.length > 0 && (
-        <section className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-bold text-slate-900 dark:text-white">
-              Recent Floor Activity
-            </h2>
-            <button
-              type="button"
-              onClick={() => onNavigate('work-log')}
-              className="text-xs font-semibold text-sky-700 dark:text-sky-400 hover:underline"
-            >
-              View full work log →
-            </button>
-          </div>
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-950/30">
-                    <th className="py-2.5 px-4">Product</th>
-                    <th className="py-2.5 px-4">Action</th>
-                    <th className="py-2.5 px-4">Transition</th>
-                    <th className="py-2.5 px-4">By</th>
-                    <th className="py-2.5 px-4 text-right">When</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {recentActivity.map((ev, idx) => (
-                    <tr
-                      key={`${ev.item.id}_${ev.t}_${idx}`}
-                      onClick={() => onSelectOrderItem(ev.item)}
-                      className="hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer"
-                    >
-                      <td className="py-2.5 px-4">
-                        <div className="font-semibold text-slate-900 dark:text-white">
-                          {ev.item.product}
-                        </div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400">
-                          {ev.item.party}
-                        </div>
-                      </td>
-                      <td className="py-2.5 px-4 text-slate-700 dark:text-slate-300">{ev.act}</td>
-                      <td className="py-2.5 px-4 text-xs text-slate-500 dark:text-slate-400">
-                        {ev.from} → {ev.to}
-                      </td>
-                      <td className="py-2.5 px-4 text-slate-700 dark:text-slate-300">{ev.by}</td>
-                      <td className="py-2.5 px-4 text-right text-xs text-slate-500 dark:text-slate-400 tabular-nums whitespace-nowrap">
-                        {formatShortDate(ev.t)} {formatTime(ev.t)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-      )}
 
       {hasMoreOrders && (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">

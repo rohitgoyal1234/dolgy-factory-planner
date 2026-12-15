@@ -305,6 +305,9 @@ export const DEFAULT_SECTIONS = [
 ];
 
 export const DESIGN_SLA_DAYS = 7;
+export const MATERIAL_SLA_DAYS = 20;
+export const PRODUCTION_SLA_DAYS = 7;
+export const DEFAULT_DISPATCH_DAYS = DESIGN_SLA_DAYS + MATERIAL_SLA_DAYS + PRODUCTION_SLA_DAYS;
 
 export const PERMISSION_LABELS: Record<PermissionKey, string> = {
   order: 'Create & edit orders',

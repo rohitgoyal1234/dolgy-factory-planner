@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ChevronDown, ChevronRight, Lock, Search, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronRight, Search, X } from 'lucide-react';
 import { DrilldownState, MaterialKey, OrderItem } from '../types/factory';
 import { useFactory } from '../context/FactoryContext';
 import {
@@ -11,6 +11,7 @@ import {
   formatShortDate,
   getBatchSuggestion,
   getDesignDelayDays,
+  getExpectedDispatchInfo,
   getItemMaterialSortRank,
   getItemMaterialVendors,
   getItemStatusText,
@@ -591,6 +592,7 @@ export function OrderDrilldownModal({
                           {g.items.map((o) => {
                             const d = daysUntilDispatch(o);
                             const delay = getDesignDelayDays(o);
+                            const expInfo = getExpectedDispatchInfo(o);
                             const batchSug = getBatchSuggestion(o);
                             const itemVendors = showVendorCol ? getItemMaterialVendors(o, rowKeysScope) : [];
                             const orig = initialById.get(o.id);
@@ -716,6 +718,14 @@ export function OrderDrilldownModal({
                                       {d < 0 ? `${-d}d late` : `${d}d left`}
                                     </div>
                                   )}
+                                  {expInfo.isDelayedVsCurrent && (
+                                    <div
+                                      className="text-[11px] font-semibold text-amber-700 dark:text-amber-400"
+                                      title={expInfo.reason}
+                                    >
+                                      Exp: {formatShortDate(expInfo.expectedDate)} (+{expInfo.increaseDays}d)
+                                    </div>
+                                  )}
                                 </td>
                                 <td
                                   className={`py-2.5 px-4 align-top ${
@@ -763,12 +773,6 @@ export function OrderDrilldownModal({
                                                 <span className="font-semibold text-slate-800 dark:text-slate-200">
                                                   {matLabel}:
                                                 </span>
-                                              )}
-                                              {mat.locked && (
-                                                <Lock
-                                                  className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0"
-                                                  aria-label="Locked order"
-                                                />
                                               )}
                                               <span className="text-slate-700 dark:text-slate-300">
                                                 Ordered:{' '}
