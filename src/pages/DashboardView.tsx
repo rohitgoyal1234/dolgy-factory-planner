@@ -270,14 +270,14 @@ export function DashboardView({
       label: 'Label Stock',
       detail: `${stockSummary.labelPcs.toLocaleString()} pcs (${stockSummary.labelItems} items)`,
       icon: Boxes,
-      visible: can('material') || can('production') || can('order') || can('design'),
+      visible: true,
       onClick: () => onNavigate('stock-l'),
     },
     {
       label: 'Outer Stock',
       detail: `${stockSummary.outerPcs.toLocaleString()} pcs (${stockSummary.outerItems} items)`,
       icon: Boxes,
-      visible: can('material') || can('production') || can('order') || can('design'),
+      visible: true,
       onClick: () => onNavigate('stock-o'),
     },
     {
