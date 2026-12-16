@@ -390,14 +390,16 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
           isAdmin() ||
-          // Action: Order Edit (active, not dispatched/cancelled)
-          (hasPerm('order') && !existing().cancel && existing().stage < 6 && incoming().diff(existing()).affectedKeys().hasOnly(['product', 'sec', 'qty', 'batchQty', 'mrp', 'rate', 'pack', 'd', 'stage', 'mat', 'l', 'o', 's', 't', 'b', 'c', 'j', 'tl', 'updatedAt'])) ||
+          // Action: Order Edit / Repeat Order Material Placement (active, not dispatched/cancelled)
+          (hasPerm('order') && !existing().cancel && existing().stage < 6 && incoming().diff(existing()).affectedKeys().hasOnly(['product', 'sec', 'qty', 'batchQty', 'mrp', 'rate', 'pack', 'd', 'stage', 'mat', 'l', 'o', 's', 't', 'b', 'c', 'j', 'hasRef', 'hasPhoto', 'tl', 'updatedAt'])) ||
           // Action: Design Update / Move to Awaiting Materials / Follow-up Material Order in Stage 2
           (hasPerm('design') && !existing().cancel && existing().stage <= 2 && incoming().diff(existing()).affectedKeys().hasOnly(['stage', 'mat', 'l', 'o', 's', 't', 'b', 'c', 'j', 'hasRef', 'hasPhoto', 'delayWhy', 'dDelay', 'delayLogged', 'tl', 'updatedAt'])) ||
           // Action: Replace Design Photo or lock placed material order on active item
           (hasPerm('design') && !existing().cancel && existing().stage < 6 && incoming().diff(existing()).affectedKeys().hasOnly(['mat', 'hasPhoto', 'tl', 'updatedAt'])) ||
+          // Action: Add or Replace Missing Final Design Artwork Photo (any non-cancelled stage)
+          ((hasPerm('order') || hasPerm('design') || hasPerm('material') || hasPerm('production')) && !existing().cancel && incoming().diff(existing()).affectedKeys().hasOnly(['hasPhoto', 'tl', 'updatedAt'])) ||
           // Action: Material Order / Receipt / Close Short / Lock / Auto-advance
-          (hasPerm('material') && !existing().cancel && existing().stage < 6 && incoming().diff(existing()).affectedKeys().hasOnly(['stage', 'mat', 'l', 'o', 's', 't', 'b', 'c', 'j', 'tl', 'updatedAt'])) ||
+          (hasPerm('material') && !existing().cancel && existing().stage < 6 && incoming().diff(existing()).affectedKeys().hasOnly(['stage', 'mat', 'l', 'o', 's', 't', 'b', 'c', 'j', 'hasRef', 'hasPhoto', 'tl', 'updatedAt'])) ||
           // Action: Production & Dispatch Step Advance or Revert
           (hasPerm('production') && !existing().cancel && existing().stage >= 2 && existing().stage < 6 && incoming().diff(existing()).affectedKeys().hasOnly(['stage', 'batchQty', 'finalQty', 'prodWastage', 'mat', 'l', 'o', 's', 't', 'b', 'c', 'j', 'tl', 'updatedAt']))
         );
@@ -407,7 +409,7 @@ service cloud.firestore {
     // Order Media (Ref & Design Photos)
     match /orderMedia/{itemId} {
       allow get, list: if isActiveMember();
-      allow create, update: if (hasPerm('order') || hasPerm('design')) && isValidId(itemId) && isValidOrderMedia(incoming()) &&
+      allow create, update: if (hasPerm('order') || hasPerm('design') || hasPerm('material') || hasPerm('production')) && isValidId(itemId) && isValidOrderMedia(incoming()) &&
         incoming().itemId == itemId &&
         incoming().updatedBy == request.auth.uid &&
         incoming().updatedAt == request.time;

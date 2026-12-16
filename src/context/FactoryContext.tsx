@@ -1639,8 +1639,8 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         throw new Error('Place or mark inventory for at least one packing material now (others can be set to Order Later).');
       }
       const hasLater = choices.some((c) => c.mode === 'later');
-      if (!designPhoto && !hasLater && !o.hasPhoto && !o.rep) {
-        throw new Error('Upload the final design photo first (or set pending items to Order Later if ordering Label early).');
+      if (!designPhoto && !o.hasPhoto) {
+        throw new Error('Final Design Artwork photo is mandatory. Please upload it before ordering materials.');
       }
 
       const lateDays = getDesignDelayDays(o);
@@ -1801,7 +1801,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       }
 
       const batch = writeBatch(db);
-      const canSetDesignMeta = can('design') || can('admin');
+      const canSetDesignMeta = can('design') || can('material') || can('admin') || (can('order') && Boolean(o.rep));
       const itemUpdate: Record<string, unknown> = {
         stage: finalStage,
         mat: matMap,
@@ -1829,7 +1829,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
 
       batch.update(doc(db, 'orderItems', itemId), stripUndefined(itemUpdate));
 
-      const canWriteMedia = can('order') || can('design');
+      const canWriteMedia = can('order') || can('design') || can('material') || can('production');
       let updatedMedia: OrderMedia | null = null;
       if (canWriteMedia && designPhoto && (options?.photoChanged || (!mediaCache[itemId]?.designPhoto && !o.hasPhoto))) {
         const existingMedia =
@@ -2636,9 +2636,12 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
 
   const replaceDesignPhoto = useCallback(
     async (itemId: string, photo: string) => {
-      if (!can('design')) throw new Error('You do not have permission to replace design photos.');
+      if (!can('design') && !can('order') && !can('material') && !can('production')) {
+        throw new Error('You do not have permission to upload design artwork photos.');
+      }
       const o = orders.find((x) => x.id === itemId);
-      if (!o) return;
+      if (!o) throw new Error('Order item not found.');
+      if (o.cancel) throw new Error('Cancelled items cannot be updated.');
       if (!photo || photo.length > 250_000) {
         throw new Error('Image is too large to save. Please select a smaller photo.');
       }
@@ -2649,7 +2652,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         ...o.tl,
         {
           t: Date.now(),
-          act: 'Product design photo updated',
+          act: o.hasPhoto ? 'Final design artwork updated' : 'Final design artwork added',
           by: actorName,
           from: STAGES[o.stage],
           to: STAGES[o.stage],
@@ -2674,7 +2677,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       try {
         await batch.commit();
         cacheOrderMedia(itemId, mediaDoc);
-        showToast('Design photo updated', 'success');
+        showToast(o.hasPhoto ? 'Final design artwork updated' : 'Final design artwork photo added', 'success');
       } catch (err) {
         reportFirestoreError(err, OperationType.WRITE, `orderMedia/${itemId}`);
       }

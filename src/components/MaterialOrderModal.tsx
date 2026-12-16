@@ -47,6 +47,7 @@ export function MaterialOrderModal({
   } = useFactory();
 
   const [designPhoto, setDesignPhoto] = useState('');
+  const [sampleRefPhoto, setSampleRefPhoto] = useState('');
   const [photoChanged, setPhotoChanged] = useState(false);
   const [delayReason, setDelayReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -150,10 +151,15 @@ export function MaterialOrderModal({
       j: buildMatRow('j', 'jar'),
     });
 
-    // Try loading design photo from this item or an earlier finalized order of the same product
+    // Load finalized design artwork from this item or an earlier finalized order of the same product (keep sample refPhoto separate)
     let cancelled = false;
+    setDesignPhoto('');
+    setSampleRefPhoto('');
     (async () => {
       const ownMedia = await fetchOrderMedia(item.id);
+      if (!cancelled && ownMedia?.refPhoto) {
+        setSampleRefPhoto(ownMedia.refPhoto);
+      }
       if (!cancelled && ownMedia?.designPhoto) {
         setDesignPhoto(ownMedia.designPhoto);
         return;
@@ -176,10 +182,6 @@ export function MaterialOrderModal({
           setDesignPhoto(prevMedia.designPhoto);
           return;
         }
-      }
-      if (!cancelled && ownMedia?.refPhoto) {
-        setDesignPhoto(ownMedia.refPhoto);
-        return;
       }
       if (!cancelled) setDesignPhoto('');
     })();
@@ -243,6 +245,13 @@ export function MaterialOrderModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+
+    if (!designPhoto && !item.hasPhoto) {
+      const msg = 'Final Design Artwork photo is mandatory. Please upload it before saving.';
+      setError(msg);
+      showToast(msg, 'error');
+      return;
+    }
 
     const chosen: MaterialChoiceInput[] = [];
     for (const { key, label } of MATERIAL_TYPES) {
@@ -335,25 +344,43 @@ export function MaterialOrderModal({
             </div>
           )}
 
-          {/* Final Design Photo */}
-          <div className="space-y-2">
-            <label className="block text-sm font-semibold text-slate-900 dark:text-white">
-              Final Design Artwork Photo{' '}
-              {item.rep
-                ? '(Optional — repeat artwork already approved)'
-                : MATERIAL_TYPES.some(({ key }) => matState[key].selected && matState[key].mode === 'later')
-                  ? '(Optional when ordering partially)'
-                  : '*'}
-            </label>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {item.rep
-                ? 'Reuses the previously approved design automatically. Upload a new photo only if you want to replace it.'
-                : 'Production floor will verify against this approved design. If only ordering Label early, you can upload the full artwork later.'}
+          {/* Final Design Photo (Always Mandatory) */}
+          <div
+            className={`p-4 rounded-xl border space-y-2.5 ${
+              designPhoto || item.hasPhoto
+                ? 'bg-emerald-50/40 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-900/60'
+                : 'bg-amber-50/60 dark:bg-amber-950/25 border-amber-300 dark:border-amber-800'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-sm font-semibold text-slate-900 dark:text-white">
+                Final Design Artwork Photo *
+              </label>
+              <span
+                className={`text-[11px] font-semibold ${
+                  designPhoto || item.hasPhoto
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : 'text-amber-800 dark:text-amber-300'
+                }`}
+              >
+                {designPhoto
+                  ? photoChanged
+                    ? 'Uploaded'
+                    : 'Approved artwork loaded'
+                  : item.hasPhoto
+                    ? 'Artwork on file'
+                    : 'Required before ordering materials'}
+              </span>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-400">
+              {item.rep && designPhoto
+                ? 'Reuses the previously approved final design automatically. Upload a new photo only if you want to replace it.'
+                : 'Production floor verifies against this approved final artwork before printing or packing.'}
             </p>
-            <div className="flex items-center gap-4 pt-1">
-              <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 hover:border-sky-600 cursor-pointer text-xs font-semibold text-slate-700 dark:text-slate-200">
+            <div className="flex flex-wrap items-center gap-4 pt-1">
+              <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 hover:border-sky-600 cursor-pointer text-xs font-semibold text-slate-700 dark:text-slate-200">
                 <ImagePlus className="w-4 h-4 text-sky-700 dark:text-sky-400" />
-                <span>{designPhoto ? 'Replace design photo' : 'Upload final design photo'}</span>
+                <span>{designPhoto ? 'Replace Final Design Artwork' : 'Upload Final Design Artwork *'}</span>
                 <input
                   type="file"
                   accept="image/*"
@@ -365,8 +392,18 @@ export function MaterialOrderModal({
                 <img
                   src={designPhoto}
                   alt="Final design"
-                  className="w-16 h-16 rounded-lg object-cover border border-slate-200 dark:border-slate-700"
+                  className="w-16 h-16 rounded-lg object-cover border border-slate-200 dark:border-slate-700 bg-white"
                 />
+              )}
+              {!designPhoto && sampleRefPhoto && (
+                <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                  <img
+                    src={sampleRefPhoto}
+                    alt="Order sample reference"
+                    className="w-12 h-12 rounded-lg object-cover border border-slate-200 dark:border-slate-700 opacity-80"
+                  />
+                  <span>Order sample photo (upload final artwork separately)</span>
+                </div>
               )}
             </div>
           </div>

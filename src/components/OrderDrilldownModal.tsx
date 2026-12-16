@@ -647,6 +647,11 @@ export function OrderDrilldownModal({
                                           Delay risk — design {delay}d late
                                         </div>
                                       )}
+                                      {!o.hasPhoto && !o.cancel && o.stage >= 2 && (
+                                        <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 mt-0.5">
+                                          Design artwork missing — click to add
+                                        </div>
+                                      )}
                                     </div>
                                   </div>
                                 </td>
