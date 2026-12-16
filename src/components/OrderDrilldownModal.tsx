@@ -11,7 +11,6 @@ import {
   formatShortDate,
   getBatchSuggestion,
   getDesignDelayDays,
-  getExpectedDispatchInfo,
   getItemMaterialSortRank,
   getItemMaterialVendors,
   getItemStatusText,
@@ -597,7 +596,6 @@ export function OrderDrilldownModal({
                           {g.items.map((o) => {
                             const d = daysUntilDispatch(o);
                             const delay = getDesignDelayDays(o);
-                            const expInfo = getExpectedDispatchInfo(o);
                             const batchSug = getBatchSuggestion(o);
                             const itemVendors = showVendorCol ? getItemMaterialVendors(o, rowKeysScope) : [];
                             const orig = initialById.get(o.id);
@@ -726,14 +724,6 @@ export function OrderDrilldownModal({
                                       }`}
                                     >
                                       {d < 0 ? `${-d}d late` : `${d}d left`}
-                                    </div>
-                                  )}
-                                  {expInfo.isDelayedVsCurrent && (
-                                    <div
-                                      className="text-[11px] font-semibold text-amber-700 dark:text-amber-400"
-                                      title={expInfo.reason}
-                                    >
-                                      Exp: {formatShortDate(expInfo.expectedDate)} (+{expInfo.increaseDays}d)
                                     </div>
                                   )}
                                 </td>

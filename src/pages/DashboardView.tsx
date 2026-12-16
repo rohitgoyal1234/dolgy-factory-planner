@@ -23,7 +23,6 @@ import {
   formatShortDate,
   getBatchSuggestion,
   getDesignDelayDays,
-  getExpectedDispatchInfo,
   getItemStatusText,
   getMaterialPendingQty,
   getProductionWastage,
@@ -656,7 +655,6 @@ export function DashboardView({
             ) : (
               dispatchList.slice(0, 10).map((o) => {
                 const days = daysUntilDispatch(o);
-                const expInfo = getExpectedDispatchInfo(o);
                 const batchSug = getBatchSuggestion(o);
                 const stageText = getItemStatusText(o);
                 return (
@@ -706,14 +704,6 @@ export function DashboardView({
                             ? 'Today'
                             : `${days}d left`}
                       </div>
-                      {expInfo.isDelayedVsCurrent && (
-                        <div
-                          className="text-[11px] font-semibold text-amber-700 dark:text-amber-400"
-                          title={expInfo.reason}
-                        >
-                          Exp: {formatShortDate(expInfo.expectedDate)} (+{expInfo.increaseDays}d)
-                        </div>
-                      )}
                     </div>
                   </button>
                 );

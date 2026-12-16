@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
-  CalendarClock,
   Check,
   ChevronDown,
   ChevronUp,
@@ -35,7 +34,6 @@ import {
   getBatchSuggestion,
   getDesignDelayDays,
   getDesignElapsedDays,
-  getExpectedDispatchInfo,
   getFinalDispatchQty,
   getItemStatusText,
   getItemValue,
@@ -260,7 +258,6 @@ export function OrderItemDrawer({
   const priority = computePriority(liveItem);
   const statusText = getItemStatusText(liveItem);
   const delayDays = getDesignDelayDays(liveItem);
-  const expectedDispatch = getExpectedDispatchInfo(liveItem);
   const orderSiblings = orders.filter((x) => x.ord === liveItem.ord);
   const activeSiblingsCount = orderSiblings.filter(isActiveItem).length;
 
@@ -876,31 +873,6 @@ export function OrderItemDrawer({
             )
           )}
 
-          {/* Stage SLA & Expected Dispatch Suggestion */}
-          {!liveItem.cancel && liveItem.stage < 6 && (
-            expectedDispatch.isDelayedVsCurrent ? (
-              <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-900/70 space-y-1.5">
-                <div className="flex items-center gap-2 text-amber-900 dark:text-amber-300 font-semibold text-sm tabular-nums">
-                  <CalendarClock className="w-4 h-4 shrink-0 text-amber-700 dark:text-amber-400" />
-                  Expected Dispatch: {formatShortDate(expectedDispatch.expectedDate)} (+{expectedDispatch.increaseDays}d)
-                </div>
-                <p className="text-xs text-amber-800/90 dark:text-amber-300/90">
-                  {expectedDispatch.reason} · Standard timeline: 7d design + 20d material + 7d production (34d total).
-                </p>
-              </div>
-            ) : (
-              liveItem.stage >= 2 &&
-              liveItem.stage <= 4 &&
-              expectedDispatch.stageMaxDays > 0 && (
-                <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                  {expectedDispatch.stageLabel} SLA: Day{' '}
-                  {Math.min(expectedDispatch.stageElapsedDays + 1, expectedDispatch.stageMaxDays)} of{' '}
-                  {expectedDispatch.stageMaxDays} · On track for {formatShortDate(liveItem.d)} dispatch
-                </div>
-              )
-            )
-          )}
-
           {/* Key Specs Grid */}
           <div className="grid grid-cols-2 gap-4 py-4 border-y border-slate-100 dark:border-slate-800 text-sm">
             <div>
@@ -953,11 +925,6 @@ export function OrderItemDrawer({
                   </span>
                 )}
               </div>
-              {expectedDispatch.isDelayedVsCurrent && (
-                <div className="text-xs font-semibold text-amber-700 dark:text-amber-400 tabular-nums mt-0.5">
-                  Expected: {formatShortDate(expectedDispatch.expectedDate)} (+{expectedDispatch.increaseDays}d)
-                </div>
-              )}
             </div>
             <div>
               <div className="text-xs text-slate-500 dark:text-slate-400">Section</div>

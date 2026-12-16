@@ -9,7 +9,6 @@ import {
   formatINR,
   formatShortDate,
   getBatchSuggestion,
-  getExpectedDispatchInfo,
   getItemStatusText,
   getItemValue,
   getOrderDateLabel,
@@ -222,7 +221,6 @@ export function PendingOrdersView({
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {grp.items.map((o) => {
                       const d = daysUntilDispatch(o);
-                      const expInfo = getExpectedDispatchInfo(o);
                       const batchSug = getBatchSuggestion(o);
                       return (
                         <tr
@@ -289,14 +287,6 @@ export function PendingOrdersView({
                             <div className={`text-xs ${d < 0 ? 'text-red-600 dark:text-red-400 font-semibold' : 'text-slate-500'}`}>
                               {d < 0 ? `${-d}d late` : `${d}d left`}
                             </div>
-                            {expInfo.isDelayedVsCurrent && (
-                              <div
-                                className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 whitespace-nowrap"
-                                title={expInfo.reason}
-                              >
-                                Exp: {formatShortDate(expInfo.expectedDate)} (+{expInfo.increaseDays}d)
-                              </div>
-                            )}
                           </td>
                           <td className="py-3 px-4 align-top">
                             <div className="font-medium text-slate-900 dark:text-white">
