@@ -39,9 +39,11 @@ export function MaterialOrderModal({
     vendors,
     products,
     orders,
+    getOrderType,
     getProductPackingStock,
     reconcilePackingStock,
     fetchOrderMedia,
+    findSavedProductDesignPhoto,
     moveToAwaitingMaterials,
     showToast,
   } = useFactory();
@@ -164,6 +166,11 @@ export function MaterialOrderModal({
         setDesignPhoto(ownMedia.designPhoto);
         return;
       }
+      const savedDesign = await findSavedProductDesignPhoto(item.product, item.party).catch(() => '');
+      if (!cancelled && savedDesign) {
+        setDesignPhoto(savedDesign);
+        return;
+      }
       const itemProdLower = item.product.trim().toLowerCase();
       const itemPartyLower = item.party.trim().toLowerCase();
       const candidates = orders
@@ -189,12 +196,13 @@ export function MaterialOrderModal({
     return () => {
       cancelled = true;
     };
-  }, [fetchOrderMedia, item?.id]);
+  }, [fetchOrderMedia, findSavedProductDesignPhoto, item?.id]);
 
   const activeVendors = useMemo(() => vendors.filter((v) => v.active), [vendors]);
 
   if (!item) return null;
 
+  const isOwnOrder = getOrderType(item) === 'own';
   const lateDays = getDesignDelayDays(item);
 
   const handlePhotoPick = async (file: File | undefined) => {
@@ -294,7 +302,7 @@ export function MaterialOrderModal({
             </button>
             <div className="min-w-0">
               <h2 className="text-lg font-bold text-slate-900 dark:text-white truncate">
-                {item.rep && item.stage === 2
+                {(item.rep || isOwnOrder) && item.stage === 2
                   ? 'Check Inventory & Order Materials'
                   : 'Order Packing Materials'}
               </h2>
@@ -334,10 +342,12 @@ export function MaterialOrderModal({
             </div>
           )}
 
-          {item.rep && (
+          {(item.rep || isOwnOrder) && (
             <div className="p-3.5 rounded-xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-900 text-xs text-sky-900 dark:text-sky-200">
-              <span className="font-semibold">Repeat Order (Awaiting Materials):</span> Check{' '}
-              <span className="font-semibold">Physical Check</span> to verify shelf stock &amp; log wastage, use{' '}
+              <span className="font-semibold">
+                {isOwnOrder ? 'Encyclo Group Order (Inventory Check & Materials):' : 'Repeat Order (Awaiting Materials):'}
+              </span>{' '}
+              Check <span className="font-semibold">Physical Check</span> to verify shelf stock &amp; log wastage, use{' '}
               <span className="font-semibold">Own Inventory</span>, or select{' '}
               <span className="font-semibold">Order Now</span> /{' '}
               <span className="font-semibold">Order Later</span>.
@@ -373,14 +383,14 @@ export function MaterialOrderModal({
               </span>
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-400">
-              {item.rep && designPhoto
-                ? 'Reuses the previously approved final design automatically. Upload a new photo only if you want to replace it.'
+              {(item.rep || isOwnOrder) && designPhoto
+                ? 'Saved product design loaded automatically (stays permanent). Upload a new photo only if you want to edit/replace it.'
                 : 'Production floor verifies against this approved final artwork before printing or packing.'}
             </p>
             <div className="flex flex-wrap items-center gap-4 pt-1">
               <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 hover:border-sky-600 cursor-pointer text-xs font-semibold text-slate-700 dark:text-slate-200">
                 <ImagePlus className="w-4 h-4 text-sky-700 dark:text-sky-400" />
-                <span>{designPhoto ? 'Replace Final Design Artwork' : 'Upload Final Design Artwork *'}</span>
+                <span>{designPhoto ? 'Edit / Replace Final Design Photo' : 'Upload Final Design Artwork *'}</span>
                 <input
                   type="file"
                   accept="image/*"

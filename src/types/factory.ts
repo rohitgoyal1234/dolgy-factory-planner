@@ -317,7 +317,7 @@ export const DEFAULT_DISPATCH_DAYS = DESIGN_SLA_DAYS + MATERIAL_SLA_DAYS + PRODU
 
 export const ENCYCLO_COMPANIES = [
   { id: 'pty_encyclo_healthcare', name: 'Encyclo Healthcare' },
-  { id: 'pty_encyclo_wellness', name: 'Encyclo Wellness' },
+  { id: 'pty_encyclo_wellness', name: 'Encyclo Wellness Pvt. Ltd.' },
   { id: 'pty_encyclo_essentials', name: 'Encyclo Essentials' },
 ] as const;
 

@@ -78,6 +78,7 @@ export function OrderItemDrawer({
     getProductPackingStock,
     reconcilePackingStock,
     fetchOrderMedia,
+    findSavedProductDesignPhoto,
     advanceOrderStage,
     setOrderBatchQty,
     recordMaterialReceipt,
@@ -217,6 +218,19 @@ export function OrderItemDrawer({
         const m = await fetchOrderMedia(cur.id);
         if (cancelled) return;
         if ((cur.stage >= 2 || cur.rep) && !m?.designPhoto) {
+          const permanentPhoto = await findSavedProductDesignPhoto(cur.product, cur.party).catch(
+            () => ''
+          );
+          if (cancelled) return;
+          if (permanentPhoto) {
+            setMedia({
+              itemId: cur.id,
+              refPhoto: m?.refPhoto,
+              designPhoto: permanentPhoto,
+              updatedBy: m?.updatedBy || '',
+            });
+            return;
+          }
           const prodLower = cur.product.trim().toLowerCase();
           const partyLower = cur.party.trim().toLowerCase();
           const candidates = ordersRef.current
@@ -250,7 +264,7 @@ export function OrderItemDrawer({
     return () => {
       cancelled = true;
     };
-  }, [fetchOrderMedia, liveItem?.id, liveItem?.hasPhoto, liveItem?.hasRef, liveItem?.stage, liveItem?.rep]);
+  }, [fetchOrderMedia, findSavedProductDesignPhoto, liveItem?.id, liveItem?.hasPhoto, liveItem?.hasRef, liveItem?.stage, liveItem?.rep]);
 
   if (!liveItem) return null;
 
@@ -266,7 +280,7 @@ export function OrderItemDrawer({
   const canManageMats =
     can('material') ||
     (can('design') && liveItem.stage <= 2) ||
-    (can('order') && Boolean(liveItem.rep) && liveItem.stage <= 2);
+    (can('order') && (Boolean(liveItem.rep) || getOrderType(liveItem) === 'own') && liveItem.stage <= 2);
   const advanceButtonLabel = [
     'Start Designing',
     'Design Done: Order Packing Material',
@@ -982,7 +996,7 @@ export function OrderItemDrawer({
                   </span>
                   {canUploadDesignPhoto && (
                     <label className="text-xs font-semibold text-sky-700 dark:text-sky-400 hover:underline cursor-pointer">
-                      {uploadingDesignPhoto ? 'Uploading...' : 'Replace Artwork'}
+                      {uploadingDesignPhoto ? 'Uploading...' : 'Edit / Replace Artwork'}
                       <input
                         type="file"
                         accept="image/*"

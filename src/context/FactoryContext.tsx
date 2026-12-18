@@ -72,6 +72,7 @@ import {
   getOrderCompanyType,
   getPackingStockId,
   getPartyCompanyType,
+  getProductMediaId,
   getReceiptNote,
   isoDate,
   isActiveItem,
@@ -93,6 +94,7 @@ export interface NewOrderItemInput {
   pack: string;
   dispatchDate: string;
   refPhoto?: string;
+  designPhoto?: string;
   reusedDesignPhoto?: string;
   reusedRefPhoto?: string;
   materialKeys?: MaterialKey[];
@@ -168,6 +170,7 @@ interface FactoryContextValue {
   dismissToast: (id: number) => void;
 
   fetchOrderMedia: (itemId: string) => Promise<OrderMedia | null>;
+  findSavedProductDesignPhoto: (productName: string, partyName?: string) => Promise<string>;
   mediaCache: Record<string, OrderMedia>;
 
   createOrder: (
@@ -363,7 +366,8 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
   });
   const [ownCompanyFilter, setOwnCompanyFilterState] = useState<string>(() => {
     try {
-      return localStorage.getItem('dolgy_own_company_filter') || 'ALL';
+      const saved = localStorage.getItem('dolgy_own_company_filter') || 'ALL';
+      return saved === 'Encyclo Wellness' ? 'Encyclo Wellness Pvt. Ltd.' : saved;
     } catch {
       return 'ALL';
     }
@@ -409,6 +413,8 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     () => orders.filter((o) => doesOrderMatchScope(o, workspaceScope, ownCompanyFilter, parties)),
     [orders, workspaceScope, ownCompanyFilter, parties]
   );
+  const ordersRef = useRef(orders);
+  ordersRef.current = orders;
   const [mediaCache, setMediaCache] = useState<Record<string, OrderMedia>>({});
   const mediaCacheRef = useRef<Record<string, OrderMedia>>({});
   const missingMediaRef = useRef<Set<string>>(new Set());
@@ -912,6 +918,45 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     return req;
   }, [cacheOrderMedia, reportFirestoreError]);
 
+  const findSavedProductDesignPhoto = useCallback(
+    async (productName: string, partyName?: string): Promise<string> => {
+      const cleanName = productName.trim();
+      if (!cleanName) return '';
+      const pmId = getProductMediaId(cleanName);
+      try {
+        const pmMedia = await fetchOrderMedia(pmId);
+        if (pmMedia?.designPhoto) return pmMedia.designPhoto;
+      } catch {
+        // Non-fatal fallback to historical orders
+      }
+
+      const prodLower = cleanName.toLowerCase();
+      const partyLower = (partyName || '').trim().toLowerCase();
+      const candidates = ordersRef.current
+        .filter((o) => o.hasPhoto && o.product.trim().toLowerCase() === prodLower)
+        .sort((a, b) => {
+          if (a.cancel !== b.cancel) return a.cancel ? 1 : -1;
+          if (partyLower) {
+            const aSame = a.party.trim().toLowerCase() === partyLower ? 0 : 1;
+            const bSame = b.party.trim().toLowerCase() === partyLower ? 0 : 1;
+            if (aSame !== bSame) return aSame - bSame;
+          }
+          return (b.tl?.[0]?.t || 0) - (a.tl?.[0]?.t || 0);
+        });
+
+      for (const cand of candidates) {
+        try {
+          const media = await fetchOrderMedia(cand.id);
+          if (media?.designPhoto) return media.designPhoto;
+        } catch {
+          // Continue checking older orders
+        }
+      }
+      return '';
+    },
+    [fetchOrderMedia]
+  );
+
   const linkedDevice = useMemo(
     () => (linkedMobile ? syncDevices.find((d) => d.id === linkedMobile) || null : null),
     [linkedMobile, syncDevices]
@@ -1118,9 +1163,27 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       if (rawOrderDate && !/^\d{4}-\d{2}-\d{2}$/.test(rawOrderDate)) {
         throw new Error('Enter a valid Order Receiving Date.');
       }
-      const pr = parties.find((p) => p.name.toLowerCase() === partyName.trim().toLowerCase() && p.active);
+      const trimmedPartyInput = partyName.trim();
+      const matchedEncyclo = ENCYCLO_COMPANIES.find(
+        (c) =>
+          c.name.toLowerCase() === trimmedPartyInput.toLowerCase() ||
+          (c.id === 'pty_encyclo_wellness' && trimmedPartyInput.toLowerCase() === 'encyclo wellness')
+      );
+      let pr =
+        parties.find((p) => p.name.toLowerCase() === trimmedPartyInput.toLowerCase() && p.active) ||
+        (matchedEncyclo ? parties.find((p) => p.id === matchedEncyclo.id && p.active) : undefined);
+      if (!pr && matchedEncyclo) {
+        pr = {
+          id: matchedEncyclo.id,
+          name: matchedEncyclo.name,
+          companyType: 'own',
+          active: true,
+          createdBy: actorUid,
+        };
+      }
       if (!pr) throw new Error('Please choose an active saved party or add a new one.');
-      const partyCompanyType = getPartyCompanyType(pr);
+      const resolvedPartyName = matchedEncyclo ? matchedEncyclo.name : pr.name;
+      const partyCompanyType: CompanyType = matchedEncyclo ? 'own' : getPartyCompanyType(pr);
       if (!items.length) throw new Error('Add at least one item.');
 
       for (const it of items) {
@@ -1138,7 +1201,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         const duplicateInDb = orders.some(
           (o) =>
             !o.cancel &&
-            o.party === pr.name &&
+            o.party === resolvedPartyName &&
             o.product.toLowerCase() === it.productName.trim().toLowerCase() &&
             o.qty === it.qty &&
             o.d === it.dispatchDate
@@ -1181,6 +1244,38 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         orderDateIso === todayIso ? now : new Date(`${orderDateIso}T12:00:00`).getTime();
       const receivedTs = Number.isFinite(parsedOrderDateMs) ? parsedOrderDateMs : now;
       const batch = writeBatch(db);
+      if (matchedEncyclo && (can('party') || can('masters'))) {
+        const existingInDb = parties.find((p) => p.id === matchedEncyclo.id);
+        if (!existingInDb) {
+          batch.set(doc(db, 'parties', matchedEncyclo.id), {
+            id: matchedEncyclo.id,
+            name: matchedEncyclo.name,
+            person: '',
+            mobile: '',
+            wa: '',
+            addr: '',
+            city: '',
+            state: '',
+            gst: '',
+            email: '',
+            rem: 'Encyclo Group own company',
+            companyType: 'own',
+            active: true,
+            createdBy: actorUid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } else if (
+          existingInDb.name !== matchedEncyclo.name ||
+          existingInDb.companyType !== 'own'
+        ) {
+          batch.update(doc(db, 'parties', matchedEncyclo.id), {
+            name: matchedEncyclo.name,
+            companyType: 'own',
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
       let repeatCount = 0;
       const createdItems: OrderItem[] = [];
 
@@ -1245,14 +1340,20 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         }
 
         const itemId = `${ord}-${i + 1}`;
-        const isRepeat = isRepeatMode || prevPairs.has(`${pr.name}||${prodPayload.name}`.toLowerCase());
+        const isRepeat =
+          isRepeatMode || prevPairs.has(`${resolvedPartyName}||${prodPayload.name}`.toLowerCase());
         if (isRepeat) repeatCount++;
+        const skipDesigning = isRepeatMode || partyCompanyType === 'own';
 
-        if (isRepeatMode) {
+        if (skipDesigning) {
           const prevOrderForProd = orders.find(
-            (o) => o.product.toLowerCase() === prodPayload.name.toLowerCase() && o.mat && Object.keys(o.mat).length > 0
+            (o) =>
+              o.product.toLowerCase() === prodPayload.name.toLowerCase() &&
+              o.mat &&
+              Object.keys(o.mat).length > 0
           );
-          let seedKeys: MaterialKey[] = it.materialKeys && it.materialKeys.length ? it.materialKeys : [];
+          let seedKeys: MaterialKey[] =
+            it.materialKeys && it.materialKeys.length ? it.materialKeys : [];
           if (!seedKeys.length && prevOrderForProd?.mat) {
             seedKeys = Object.keys(prevOrderForProd.mat) as MaterialKey[];
           }
@@ -1279,51 +1380,55 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
                 qty: 0,
                 od: orderDateIso,
                 ed: orderDateIso,
-                rem: 'Repeat order — check inventory or order from vendor',
+                rem:
+                  partyCompanyType === 'own'
+                    ? 'Encyclo Group order — check inventory or order from vendor'
+                    : 'Repeat order — check inventory or order from vendor',
                 rc: [],
               },
             ];
           }
 
-          let resolvedDesignPhoto = it.reusedDesignPhoto || '';
+          let resolvedDesignPhoto = it.designPhoto || it.reusedDesignPhoto || '';
           let resolvedRefPhoto = it.refPhoto || it.reusedRefPhoto || '';
 
-          if (!resolvedDesignPhoto || !resolvedRefPhoto) {
+          if (!resolvedDesignPhoto) {
+            resolvedDesignPhoto = await findSavedProductDesignPhoto(
+              prodPayload.name,
+              resolvedPartyName
+            );
+          }
+
+          if (resolvedDesignPhoto && resolvedDesignPhoto.length > 250_000) {
+            throw new Error(
+              `Final Design Artwork photo for "${prodPayload.name}" is too large. Please select a smaller photo.`
+            );
+          }
+
+          if (partyCompanyType === 'own' && !resolvedDesignPhoto) {
+            throw new Error(
+              `Final Design Artwork photo is mandatory for "${prodPayload.name}". Upload it once and it will stay saved permanently for future orders.`
+            );
+          }
+
+          if (isRepeatMode && !resolvedRefPhoto) {
             const prodLower = prodPayload.name.toLowerCase();
-            const partyLower = pr.name.toLowerCase();
-            const productHistory = orders
-              .filter((o) => o.product.trim().toLowerCase() === prodLower)
+            const partyLower = resolvedPartyName.toLowerCase();
+            const refSource = orders
+              .filter((o) => o.product.trim().toLowerCase() === prodLower && (o.hasRef || o.hasPhoto))
               .sort((a, b) => {
                 if (a.cancel !== b.cancel) return a.cancel ? 1 : -1;
                 const aSameParty = a.party.trim().toLowerCase() === partyLower ? 0 : 1;
                 const bSameParty = b.party.trim().toLowerCase() === partyLower ? 0 : 1;
                 if (aSameParty !== bSameParty) return aSameParty - bSameParty;
                 return (b.tl?.[0]?.t || 0) - (a.tl?.[0]?.t || 0);
-              });
-
-            if (!resolvedDesignPhoto) {
-              const photoSource = productHistory.find((o) => o.hasPhoto);
-              if (photoSource) {
-                try {
-                  const media = await fetchOrderMedia(photoSource.id);
-                  if (media?.designPhoto) resolvedDesignPhoto = media.designPhoto;
-                  if (!resolvedRefPhoto && media?.refPhoto) resolvedRefPhoto = media.refPhoto;
-                } catch {
-                  // Non-fatal fallback
-                }
-              }
-            }
-
-            if (!resolvedRefPhoto) {
-              const refSource = productHistory.find((o) => o.hasRef || o.hasPhoto);
-              if (refSource) {
-                try {
-                  const media = await fetchOrderMedia(refSource.id);
-                  if (media?.refPhoto) resolvedRefPhoto = media.refPhoto;
-                  if (!resolvedDesignPhoto && media?.designPhoto) resolvedDesignPhoto = media.designPhoto;
-                } catch {
-                  // Non-fatal fallback
-                }
+              })[0];
+            if (refSource) {
+              try {
+                const media = await fetchOrderMedia(refSource.id);
+                if (media?.refPhoto) resolvedRefPhoto = media.refPhoto;
+              } catch {
+                // Non-fatal fallback
               }
             }
           }
@@ -1333,18 +1438,22 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           const timeline = [
             {
               t: receivedTs,
-              act: 'Repeat order received',
+              act: isRepeatMode
+                ? 'Repeat order received'
+                : partyCompanyType === 'own'
+                  ? 'Encyclo Group order received'
+                  : 'Order received',
               by: actorName,
               from: '—',
               to: STAGES[2],
-              note: `Design skipped — moved directly to Awaiting Materials (${seedKeys.map((k) => keyToLabel[k]).join(', ')})`,
+              note: `${partyCompanyType === 'own' ? 'Own company — designing skipped' : 'Design skipped'}, moved directly to Awaiting Materials (${seedKeys.map((k) => keyToLabel[k]).join(', ')})`,
             },
           ];
 
           const orderDoc: OrderItem = {
             id: itemId,
             ord,
-            party: pr.name,
+            party: resolvedPartyName,
             companyType: partyCompanyType,
             brand: prodPayload.brand || '',
             product: prodPayload.name,
@@ -1364,7 +1473,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
             ...(seededMat.j ? { j: false } : {}),
             pr: '',
             cancel: false,
-            rep: true,
+            rep: isRepeat,
             hasRef: hasRefImg,
             hasPhoto: hasDesignImg,
             mat: seededMat,
@@ -1387,6 +1496,23 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
             };
             batch.set(doc(db, 'orderMedia', itemId), stripUndefined(mediaDoc));
             cacheOrderMedia(itemId, mediaDoc);
+          }
+
+          if (resolvedDesignPhoto) {
+            const pmId = getProductMediaId(prodPayload.name);
+            const existingPm =
+              mediaCacheRef.current[pmId] || (await fetchOrderMedia(pmId).catch(() => null));
+            if (it.designPhoto || !existingPm?.designPhoto) {
+              const pmDoc: OrderMedia = {
+                itemId: pmId,
+                refPhoto: existingPm?.refPhoto || '',
+                designPhoto: resolvedDesignPhoto,
+                updatedBy: actorUid,
+                updatedAt: serverTimestamp(),
+              };
+              batch.set(doc(db, 'orderMedia', pmId), stripUndefined(pmDoc));
+              cacheOrderMedia(pmId, pmDoc);
+            }
           }
         } else {
           const timeline = [
@@ -1415,7 +1541,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           const orderDoc: OrderItem = {
             id: itemId,
             ord,
-            party: pr.name,
+            party: resolvedPartyName,
             companyType: partyCompanyType,
             brand: prodPayload.brand || '',
             product: prodPayload.name,
@@ -1458,11 +1584,13 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       try {
         await batch.commit();
         showToast(
-          isRepeatMode
-            ? `Repeat order ${ord} moved directly to Awaiting Materials`
-            : repeatCount
-              ? `Order ${ord} saved (${repeatCount} repeat item — packing order only)`
-              : `Order ${ord} created with ${items.length} item(s)`,
+          partyCompanyType === 'own'
+            ? `Encyclo Group order ${ord} moved directly to Awaiting Materials`
+            : isRepeatMode
+              ? `Repeat order ${ord} moved directly to Awaiting Materials`
+              : repeatCount
+                ? `Order ${ord} saved (${repeatCount} repeat item — packing order only)`
+                : `Order ${ord} created with ${items.length} item(s)`,
           'success'
         );
         return { ordId: ord, items: createdItems };
@@ -1470,7 +1598,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         throw reportFirestoreError(err, OperationType.WRITE, `orderItems/${ord}`);
       }
     },
-    [actorName, actorUid, cacheOrderMedia, can, fetchOrderMedia, orders, parties, products, reportFirestoreError, showToast]
+    [actorName, actorUid, cacheOrderMedia, can, fetchOrderMedia, findSavedProductDesignPhoto, orders, parties, products, reportFirestoreError, showToast]
   );
 
   const advanceOrderStage = useCallback(
@@ -1735,7 +1863,8 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     ) => {
       const o = orders.find((x) => x.id === itemId);
       if (!o) throw new Error('Order item not found.');
-      if (!can('design') && !can('material') && !(can('order') && Boolean(o.rep))) {
+      const isOwnCompany = getOrderCompanyType(o, parties) === 'own';
+      if (!can('design') && !can('material') && !(can('order') && (Boolean(o.rep) || isOwnCompany))) {
         throw new Error('You do not have permission for packing material orders.');
       }
       if (!choices.length) throw new Error('Select at least one packing material.');
@@ -1750,7 +1879,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       }
 
       const lateDays = getDesignDelayDays(o);
-      if (lateDays > 0 && !(delayReason || '').trim() && !hasLater && !o.rep) {
+      if (lateDays > 0 && !(delayReason || '').trim() && !hasLater && !o.rep && !isOwnCompany) {
         throw new Error(`Design is ${lateDays} day(s) late. Please enter the delay reason.`);
       }
 
@@ -1835,7 +1964,11 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         t: now + 1,
         act: STAGE_EVENTS[2],
         by: actorName,
-        from: o.rep ? 'Repeat: Place Packing Order' : STAGES[o.stage],
+        from: o.rep
+          ? 'Repeat: Place Packing Order'
+          : isOwnCompany
+            ? 'Encyclo Group: Inventory Check'
+            : STAGES[o.stage],
         to: STAGES[2],
         note: `Packing: ${selectedLabels.join(', ')}`,
       });
@@ -1907,7 +2040,11 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       }
 
       const batch = writeBatch(db);
-      const canSetDesignMeta = can('design') || can('material') || can('admin') || (can('order') && Boolean(o.rep));
+      const canSetDesignMeta =
+        can('design') ||
+        can('material') ||
+        can('admin') ||
+        (can('order') && (Boolean(o.rep) || isOwnCompany));
       const itemUpdate: Record<string, unknown> = {
         stage: finalStage,
         mat: matMap,
@@ -1950,6 +2087,23 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         batch.set(doc(db, 'orderMedia', itemId), stripUndefined(updatedMedia));
       }
 
+      let updatedPmMedia: OrderMedia | null = null;
+      const pmId = getProductMediaId(o.product);
+      if (canWriteMedia && designPhoto) {
+        const existingPm =
+          mediaCacheRef.current[pmId] || (await fetchOrderMedia(pmId).catch(() => null));
+        if (options?.photoChanged || !existingPm?.designPhoto) {
+          updatedPmMedia = {
+            itemId: pmId,
+            refPhoto: existingPm?.refPhoto || '',
+            designPhoto,
+            updatedBy: actorUid,
+            updatedAt: serverTimestamp(),
+          };
+          batch.set(doc(db, 'orderMedia', pmId), stripUndefined(updatedPmMedia));
+        }
+      }
+
       // Save packing preference on product master (only for roles permitted to update products)
       const canUpdateProd = can('masters') || can('order') || can('design');
       const prod = canUpdateProd
@@ -1968,6 +2122,9 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         if (updatedMedia) {
           cacheOrderMedia(itemId, updatedMedia);
         }
+        if (updatedPmMedia) {
+          cacheOrderMedia(pmId, updatedPmMedia);
+        }
         showToast(
           allReady
             ? 'Materials ready from inventory — moved to Ready for Production'
@@ -1980,14 +2137,19 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         reportFirestoreError(err, OperationType.WRITE, `orderItems/${itemId}`);
       }
     },
-    [actorName, actorUid, cacheOrderMedia, can, fetchOrderMedia, mediaCache, orders, products, reportFirestoreError, showToast, vendors]
+    [actorName, actorUid, cacheOrderMedia, can, fetchOrderMedia, mediaCache, orders, parties, products, reportFirestoreError, showToast, vendors]
   );
 
   const addExtraMaterial = useCallback(
     async (itemId: string, ch: MaterialChoiceInput) => {
       const o = orders.find((x) => x.id === itemId);
       if (!o) throw new Error('Order item not found.');
-      if (!can('material') && !(can('design') && o.stage <= 2) && !(can('order') && Boolean(o.rep) && o.stage <= 2)) {
+      const isOwnCompany = getOrderCompanyType(o, parties) === 'own';
+      if (
+        !can('material') &&
+        !(can('design') && o.stage <= 2) &&
+        !(can('order') && (Boolean(o.rep) || isOwnCompany) && o.stage <= 2)
+      ) {
         throw new Error('You do not have permission to add packing materials.');
       }
       const todayIso = isoDate(todayMidnightMs());
@@ -2057,14 +2219,19 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         reportFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
       }
     },
-    [actorName, can, orders, reportFirestoreError, showToast, vendors]
+    [actorName, can, orders, parties, reportFirestoreError, showToast, vendors]
   );
 
   const placePendingMaterialOrder = useCallback(
     async (itemId: string, key: MaterialKey, index: number, ch: MaterialChoiceInput) => {
       const o = orders.find((x) => x.id === itemId);
       if (!o || !o.mat?.[key]?.[index]) throw new Error('Pending material entry not found.');
-      if (!can('material') && !(can('design') && o.stage <= 2) && !(can('order') && Boolean(o.rep) && o.stage <= 2)) {
+      const isOwnCompany = getOrderCompanyType(o, parties) === 'own';
+      if (
+        !can('material') &&
+        !(can('design') && o.stage <= 2) &&
+        !(can('order') && (Boolean(o.rep) || isOwnCompany) && o.stage <= 2)
+      ) {
         throw new Error('You do not have permission to place material orders.');
       }
       const todayIso = isoDate(todayMidnightMs());
@@ -2154,7 +2321,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         reportFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
       }
     },
-    [actorName, can, orders, reportFirestoreError, showToast, vendors]
+    [actorName, can, orders, parties, reportFirestoreError, showToast, vendors]
   );
 
   const recordMaterialReceipt = useCallback(
@@ -2771,6 +2938,9 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         tl,
         updatedAt: serverTimestamp(),
       });
+      const pmId = getProductMediaId(o.product);
+      const existingPm =
+        mediaCacheRef.current[pmId] || (await fetchOrderMedia(pmId).catch(() => null));
       const mediaDoc: OrderMedia = {
         itemId,
         refPhoto: existingMedia?.refPhoto || '',
@@ -2778,11 +2948,20 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         updatedBy: actorUid,
         updatedAt: serverTimestamp(),
       };
+      const pmDoc: OrderMedia = {
+        itemId: pmId,
+        refPhoto: existingPm?.refPhoto || '',
+        designPhoto: photo,
+        updatedBy: actorUid,
+        updatedAt: serverTimestamp(),
+      };
       batch.set(doc(db, 'orderMedia', itemId), mediaDoc);
+      batch.set(doc(db, 'orderMedia', pmId), pmDoc);
 
       try {
         await batch.commit();
         cacheOrderMedia(itemId, mediaDoc);
+        cacheOrderMedia(pmId, pmDoc);
         showToast(o.hasPhoto ? 'Final design artwork updated' : 'Final design artwork photo added', 'success');
       } catch (err) {
         reportFirestoreError(err, OperationType.WRITE, `orderMedia/${itemId}`);
@@ -3679,8 +3858,16 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           const compRef = doc(db, 'parties', comp.id);
           const idSnap = await getDoc(compRef);
           if (idSnap.exists()) {
-            if (idSnap.data()?.companyType !== 'own') {
-              await updateDoc(compRef, { companyType: 'own', updatedAt: serverTimestamp() });
+            const curData = idSnap.data();
+            const needsNameSync =
+              comp.id === 'pty_encyclo_wellness' &&
+              (curData?.name === 'Encyclo Wellness' || curData?.name === 'Encyclo Wellness Pvt.Ltd.');
+            if (curData?.companyType !== 'own' || needsNameSync) {
+              await updateDoc(compRef, {
+                ...(needsNameSync ? { name: comp.name } : {}),
+                companyType: 'own',
+                updatedAt: serverTimestamp(),
+              });
             }
             continue;
           }
@@ -3974,6 +4161,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     showToast,
     dismissToast,
     fetchOrderMedia,
+    findSavedProductDesignPhoto,
     mediaCache,
     createOrder,
     quickAddParty,

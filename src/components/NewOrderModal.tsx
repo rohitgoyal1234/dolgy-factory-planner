@@ -16,8 +16,10 @@ interface DraftItem {
   pack: string;
   dispatchDate: string;
   refPhoto: string;
+  designPhoto: string;
   reusedDesignPhoto?: string;
   reusedRefPhoto?: string;
+  loadedPhotoForProduct?: string;
   materialKeys?: MaterialKey[];
 }
 
@@ -57,6 +59,7 @@ function makeEmptyItem(key: number, defaultSec: string, dispatchDate: string): D
     pack: '',
     dispatchDate,
     refPhoto: '',
+    designPhoto: '',
   };
 }
 
@@ -88,6 +91,7 @@ export function NewOrderModal({
     createOrder,
     quickAddParty,
     fetchOrderMedia,
+    findSavedProductDesignPhoto,
     showToast,
   } = useFactory();
 
@@ -127,11 +131,14 @@ export function NewOrderModal({
     const freshToday = isoDate(todayMidnightMs());
     const freshDispatch = addDaysIso(freshToday, DEFAULT_DISPATCH_DAYS);
     const defaultOrderFor: CompanyType = workspaceScope === 'own' ? 'own' : 'third_party';
+    const matchedOwnFilter = ENCYCLO_COMPANIES.find(
+      (c) => c.name.toLowerCase() === ownCompanyFilter.trim().toLowerCase()
+    );
     setMode(initialMode);
     setOrderFor(defaultOrderFor);
     setPartyInput(
-      defaultOrderFor === 'own' && ownCompanyFilter !== 'ALL' && initialMode !== 'repeat'
-        ? ownCompanyFilter
+      defaultOrderFor === 'own' && matchedOwnFilter && initialMode !== 'repeat'
+        ? matchedOwnFilter.name
         : ''
     );
     setOrderDate(freshToday);
@@ -162,11 +169,6 @@ export function NewOrderModal({
   }, []);
 
   const activeParties = useMemo(() => parties.filter((p) => p.active), [parties]);
-  const activeOwnParties = useMemo(() => {
-    const fromDb = ownParties.filter((p) => p.active);
-    if (fromDb.length > 0) return fromDb;
-    return ENCYCLO_COMPANIES.map((c) => ({ id: c.id, name: c.name, active: true }));
-  }, [ownParties]);
   const activeThirdPartyParties = useMemo(
     () => thirdPartyParties.filter((p) => p.active),
     [thirdPartyParties]
@@ -276,32 +278,91 @@ export function NewOrderModal({
     return set;
   }, [orders]);
 
+  const ownPhotoLookupKey = items
+    .map((it) => `${it.key}:${it.productName.trim().toLowerCase()}`)
+    .join('|');
+
+  useEffect(() => {
+    if (!open || (orderFor !== 'own' && mode !== 'repeat')) return;
+    const pendingRows = items.filter((it) => {
+      const name = it.productName.trim();
+      if (!name) return false;
+      return (it.loadedPhotoForProduct || '').toLowerCase() !== name.toLowerCase();
+    });
+    if (!pendingRows.length) return;
+
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      pendingRows.forEach((row) => {
+        const targetName = row.productName.trim();
+        setLoadingPhotoRowKey(row.key);
+        findSavedProductDesignPhoto(targetName, partyInput)
+          .then((savedDesign) => {
+            if (cancelled) return;
+            setItems((prev) =>
+              prev.map((cur) => {
+                if (cur.key !== row.key) return cur;
+                if (cur.productName.trim().toLowerCase() !== targetName.toLowerCase()) return cur;
+                return {
+                  ...cur,
+                  reusedDesignPhoto: savedDesign || undefined,
+                  loadedPhotoForProduct: targetName,
+                };
+              })
+            );
+          })
+          .catch(() => {
+            if (cancelled) return;
+            setItems((prev) =>
+              prev.map((cur) =>
+                cur.key === row.key &&
+                cur.productName.trim().toLowerCase() === targetName.toLowerCase()
+                  ? { ...cur, loadedPhotoForProduct: targetName }
+                  : cur
+              )
+            );
+          })
+          .finally(() => {
+            if (!cancelled) {
+              setLoadingPhotoRowKey((cur) => (cur === row.key ? null : cur));
+            }
+          });
+      });
+    }, 180);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [findSavedProductDesignPhoto, mode, open, orderFor, ownPhotoLookupKey, partyInput]);
+
   if (!open) return null;
 
   const preloadRowPhotos = (
     rowKey: number,
+    productName: string,
     designPhotoOrderId: string,
     refPhotoOrderId: string
   ) => {
-    if (!designPhotoOrderId && !refPhotoOrderId) return;
     setLoadingPhotoRowKey(rowKey);
     Promise.all([
+      findSavedProductDesignPhoto(productName).catch(() => ''),
       designPhotoOrderId ? fetchOrderMedia(designPhotoOrderId).catch(() => null) : Promise.resolve(null),
       refPhotoOrderId && refPhotoOrderId !== designPhotoOrderId
         ? fetchOrderMedia(refPhotoOrderId).catch(() => null)
         : Promise.resolve(null),
     ])
-      .then(([designMedia, refMedia]) => {
-        const finalDesign = designMedia?.designPhoto || refMedia?.designPhoto || '';
+      .then(([permanentDesign, designMedia, refMedia]) => {
+        const finalDesign = permanentDesign || designMedia?.designPhoto || refMedia?.designPhoto || '';
         const finalRef = designMedia?.refPhoto || refMedia?.refPhoto || '';
-        if (!finalDesign && !finalRef) return;
         setItems((prev) =>
           prev.map((it) =>
             it.key === rowKey
               ? {
                   ...it,
-                  reusedDesignPhoto: finalDesign || it.reusedDesignPhoto,
+                  reusedDesignPhoto: finalDesign || undefined,
                   reusedRefPhoto: finalRef || it.reusedRefPhoto,
+                  loadedPhotoForProduct: productName.trim(),
                 }
               : it
           )
@@ -321,13 +382,26 @@ export function NewOrderModal({
     if (!rowKey) return;
 
     if (autoFillParty && entry.party) {
-      const matchedActiveParty = activeParties.find(
-        (p) => p.name.toLowerCase() === entry.party.toLowerCase()
+      const legacyMapped =
+        entry.party.trim().toLowerCase() === 'encyclo wellness'
+          ? 'Encyclo Wellness Pvt. Ltd.'
+          : entry.party;
+      const matchedEncyclo = ENCYCLO_COMPANIES.find(
+        (c) => c.name.toLowerCase() === legacyMapped.trim().toLowerCase()
       );
-      const nextParty = matchedActiveParty ? matchedActiveParty.name : entry.party;
+      const matchedActiveParty = activeParties.find(
+        (p) => p.name.toLowerCase() === legacyMapped.trim().toLowerCase()
+      );
+      const nextParty = matchedEncyclo
+        ? matchedEncyclo.name
+        : matchedActiveParty
+          ? matchedActiveParty.name
+          : entry.party;
       setPartyInput(nextParty);
       setOrderFor(
-        getPartyType(matchedActiveParty || { name: nextParty }) === 'own' ? 'own' : 'third_party'
+        matchedEncyclo || getPartyType(matchedActiveParty || { name: nextParty }) === 'own'
+          ? 'own'
+          : 'third_party'
       );
     }
 
@@ -364,7 +438,7 @@ export function NewOrderModal({
         : entry.name
     );
 
-    preloadRowPhotos(rowKey, entry.designPhotoOrderId, entry.refPhotoOrderId);
+    preloadRowPhotos(rowKey, entry.name, entry.designPhotoOrderId, entry.refPhotoOrderId);
   };
 
   const handleOrderDateChange = (nextOrderDate: string) => {
@@ -410,6 +484,11 @@ export function NewOrderModal({
 
         if (field === 'productName') {
           const prodLower = nextVal.trim().toLowerCase();
+          if ((updated.loadedPhotoForProduct || '').toLowerCase() !== prodLower) {
+            updated.reusedDesignPhoto = undefined;
+            updated.reusedRefPhoto = undefined;
+            updated.loadedPhotoForProduct = undefined;
+          }
           const matched = activeProducts.find(
             (p) => p.name.toLowerCase() === prodLower
           );
@@ -422,8 +501,8 @@ export function NewOrderModal({
           }
           if (mode === 'repeat' && prodLower) {
             const catMatch = repeatCatalog.find((e) => e.key === prodLower);
-            if (catMatch && (catMatch.designPhotoOrderId || catMatch.refPhotoOrderId)) {
-              preloadRowPhotos(key, catMatch.designPhotoOrderId, catMatch.refPhotoOrderId);
+            if (catMatch) {
+              preloadRowPhotos(key, catMatch.name, catMatch.designPhotoOrderId, catMatch.refPhotoOrderId);
             }
           }
         }
@@ -437,6 +516,16 @@ export function NewOrderModal({
     try {
       const compressed = await compressImageFile(file, 600, 60_000, 95_000);
       setItems((prev) => prev.map((it) => (it.key === key ? { ...it, refPhoto: compressed } : it)));
+    } catch {
+      showToast('Could not process this image. Please try another photo.', 'error');
+    }
+  };
+
+  const handleDesignPhotoUpload = async (key: number, file: File | undefined) => {
+    if (!file) return;
+    try {
+      const compressed = await compressImageFile(file, 800, 100_000, 150_000);
+      setItems((prev) => prev.map((it) => (it.key === key ? { ...it, designPhoto: compressed } : it)));
     } catch {
       showToast('Could not process this image. Please try another photo.', 'error');
     }
@@ -474,19 +563,37 @@ export function NewOrderModal({
     setSubmitting(true);
     try {
       const isRepeatMode = mode === 'repeat';
-      const parsed: NewOrderItemInput[] = items.map((it) => ({
-        productName: it.productName.trim(),
-        sec: it.sec,
-        qty: Number(it.qty) || 0,
-        rate: Number(it.rate) || 0,
-        mrp: Number(it.mrp) || 0,
-        pack: it.pack.trim(),
-        dispatchDate: it.dispatchDate || masterDate,
-        refPhoto: it.refPhoto,
-        reusedDesignPhoto: isRepeatMode ? it.reusedDesignPhoto : undefined,
-        reusedRefPhoto: isRepeatMode ? it.reusedRefPhoto : undefined,
-        materialKeys: isRepeatMode ? it.materialKeys : undefined,
-      }));
+      const isOwnOrder = orderFor === 'own';
+
+      const parsed: NewOrderItemInput[] = await Promise.all(
+        items.map(async (it, idx) => {
+          const prodName = it.productName.trim();
+          let resolvedSavedDesign = it.reusedDesignPhoto;
+          if ((isOwnOrder || isRepeatMode) && !it.designPhoto && !resolvedSavedDesign && prodName) {
+            resolvedSavedDesign = await findSavedProductDesignPhoto(prodName, partyInput).catch(() => '');
+          }
+          if (isOwnOrder && !it.designPhoto && !resolvedSavedDesign) {
+            throw new Error(
+              `Item ${idx + 1}${prodName ? ` (${prodName})` : ''}: Final Design Artwork photo is mandatory for Encyclo Group orders. Upload it once — it will stay saved for all future orders.`
+            );
+          }
+          return {
+            productName: prodName,
+            sec: it.sec,
+            qty: Number(it.qty) || 0,
+            rate: Number(it.rate) || 0,
+            mrp: Number(it.mrp) || 0,
+            pack: it.pack.trim(),
+            dispatchDate: it.dispatchDate || masterDate,
+            refPhoto: it.refPhoto,
+            designPhoto: isOwnOrder ? it.designPhoto || undefined : undefined,
+            reusedDesignPhoto: isOwnOrder || isRepeatMode ? resolvedSavedDesign : undefined,
+            reusedRefPhoto: isRepeatMode ? it.reusedRefPhoto : undefined,
+            materialKeys: isOwnOrder || isRepeatMode ? it.materialKeys : undefined,
+          };
+        })
+      );
+
       const res = await createOrder(partyInput, masterDate, parsed, {
         isRepeatMode,
         orderDate,
@@ -520,9 +627,11 @@ export function NewOrderModal({
                 {mode === 'repeat' ? 'Create Repeat Order' : 'Create New Order'}
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                {mode === 'repeat'
-                  ? 'Search a product to auto-fill details, edit if needed, and go straight to Awaiting Materials'
-                  : 'Select party, dispatch date, and add one or more products'}
+                {orderFor === 'own'
+                  ? 'Encyclo Group order — Final Design Photo is mandatory once (saved permanently) & moves directly to Inventory Check'
+                  : mode === 'repeat'
+                    ? 'Search a product to auto-fill details, edit if needed, and go straight to Awaiting Materials'
+                    : 'Select party, dispatch date, and add one or more products'}
               </p>
             </div>
           </div>
@@ -705,7 +814,14 @@ export function NewOrderModal({
                 type="button"
                 onClick={() => {
                   setOrderFor('third_party');
-                  if (activeOwnParties.some((p) => p.name.toLowerCase() === partyInput.trim().toLowerCase())) {
+                  if (
+                    ENCYCLO_COMPANIES.some(
+                      (c) => c.name.toLowerCase() === partyInput.trim().toLowerCase()
+                    ) ||
+                    ownParties.some(
+                      (p) => p.name.toLowerCase() === partyInput.trim().toLowerCase()
+                    )
+                  ) {
                     setPartyInput('');
                   }
                 }}
@@ -721,14 +837,15 @@ export function NewOrderModal({
                 type="button"
                 onClick={() => {
                   setOrderFor('own');
-                  if (
-                    !activeOwnParties.some(
-                      (p) => p.name.toLowerCase() === partyInput.trim().toLowerCase()
-                    )
-                  ) {
-                    setPartyInput(
-                      ownCompanyFilter !== 'ALL' ? ownCompanyFilter : activeOwnParties[0]?.name || ''
+                  setShowQuickParty(false);
+                  const matchedInput = ENCYCLO_COMPANIES.find(
+                    (c) => c.name.toLowerCase() === partyInput.trim().toLowerCase()
+                  );
+                  if (!matchedInput) {
+                    const matchedFilter = ENCYCLO_COMPANIES.find(
+                      (c) => c.name.toLowerCase() === ownCompanyFilter.trim().toLowerCase()
                     );
+                    setPartyInput(matchedFilter ? matchedFilter.name : '');
                   }
                 }}
                 className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${
@@ -749,54 +866,34 @@ export function NewOrderModal({
                 <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                   {orderFor === 'own' ? '1. Own Company (Encyclo Group)' : '1. Party / Customer'}
                 </label>
-                <button
-                  type="button"
-                  onClick={() => setShowQuickParty((v) => !v)}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 dark:text-sky-400 hover:underline"
-                >
-                  <UserPlus className="w-3.5 h-3.5" />
-                  {showQuickParty
-                    ? 'Cancel'
-                    : orderFor === 'own'
-                      ? 'Add company'
-                      : 'Quick add party'}
-                </button>
+                {orderFor === 'third_party' && (
+                  <button
+                    type="button"
+                    onClick={() => setShowQuickParty((v) => !v)}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 dark:text-sky-400 hover:underline"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    {showQuickParty ? 'Cancel' : 'Quick add party'}
+                  </button>
+                )}
               </div>
               {orderFor === 'own' ? (
-                <div className="space-y-2">
-                  <div className="flex flex-wrap gap-1.5">
-                    {activeOwnParties.map((comp) => {
-                      const selected = partyInput.trim().toLowerCase() === comp.name.toLowerCase();
-                      return (
-                        <button
-                          key={comp.id}
-                          type="button"
-                          onClick={() => setPartyInput(comp.name)}
-                          className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
-                            selected
-                              ? 'border-sky-700 bg-sky-700 text-white'
-                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-200 hover:border-sky-500'
-                          }`}
-                        >
-                          {comp.name}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <input
-                    type="text"
-                    list="order-own-party-list"
-                    value={partyInput}
-                    onChange={(e) => setPartyInput(toTitleCase(e.target.value))}
-                    placeholder="Select own company..."
-                    className="w-full px-3.5 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 focus:border-sky-600 focus:outline-none"
-                  />
-                  <datalist id="order-own-party-list">
-                    {activeOwnParties.map((p) => (
-                      <option key={p.id} value={p.name} />
-                    ))}
-                  </datalist>
-                </div>
+                <select
+                  value={
+                    ENCYCLO_COMPANIES.find(
+                      (c) => c.name.toLowerCase() === partyInput.trim().toLowerCase()
+                    )?.name || ''
+                  }
+                  onChange={(e) => setPartyInput(e.target.value)}
+                  className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white focus:border-sky-600 focus:outline-none"
+                >
+                  <option value="">Select Encyclo company...</option>
+                  {ENCYCLO_COMPANIES.map((comp) => (
+                    <option key={comp.id} value={comp.name}>
+                      {comp.name}
+                    </option>
+                  ))}
+                </select>
               ) : (
                 <>
                   <input
@@ -869,12 +966,14 @@ export function NewOrderModal({
                 className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 focus:border-sky-600 focus:outline-none tabular-nums"
               />
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                Default +{DEFAULT_DISPATCH_DAYS}d (7d design + 20d material + 7d prod)
+                {orderFor === 'own' || mode === 'repeat'
+                  ? 'No Designing phase — moves straight to Inventory Check & Materials'
+                  : `Default +${DEFAULT_DISPATCH_DAYS}d (7d design + 20d material + 7d prod)`}
               </p>
             </div>
           </div>
 
-          {showQuickParty && (
+          {showQuickParty && orderFor === 'third_party' && (
             <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-3">
               <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">
                 Add New Party to Master
@@ -978,7 +1077,7 @@ export function NewOrderModal({
                       )}
                     </div>
 
-                    {mode === 'new' && isRepeatDetected && (
+                    {orderFor !== 'own' && mode === 'new' && isRepeatDetected && (
                       <div className="px-3 py-2 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 text-xs font-medium text-amber-800 dark:text-amber-300 flex flex-wrap items-center justify-between gap-2">
                         <span>
                           Repeat item detected for {partyInput} — artwork design is already completed.
@@ -991,7 +1090,12 @@ export function NewOrderModal({
                               (e) => e.key === it.productName.trim().toLowerCase()
                             );
                             if (match) {
-                              preloadRowPhotos(it.key, match.designPhotoOrderId, match.refPhotoOrderId);
+                              preloadRowPhotos(
+                                it.key,
+                                match.name,
+                                match.designPhotoOrderId,
+                                match.refPhotoOrderId
+                              );
                             }
                           }}
                           className="font-bold underline text-amber-900 dark:text-amber-200"
@@ -1150,55 +1254,137 @@ export function NewOrderModal({
                       </div>
                     </div>
 
-                    {/* Sample photo upload (optional for New Order, auto-loaded final photo for Repeat Order) */}
-                    <div className="flex flex-wrap items-center gap-4 pt-1">
-                      <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 hover:border-sky-600 cursor-pointer text-xs font-medium text-slate-700 dark:text-slate-300">
-                        <ImagePlus className="w-4 h-4 text-sky-700 dark:text-sky-400" />
-                        <span>
-                          {mode === 'repeat'
-                            ? previewPhoto
-                              ? 'Change / replace photo (optional)'
-                              : loadingPhotoRowKey === it.key
-                                ? 'Loading previous final photo...'
-                                : 'Upload photo (optional for repeat order)'
-                            : it.refPhoto
-                              ? 'Change sample photo (optional)'
-                              : 'Upload sample photo (optional)'}
-                        </span>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          className="hidden"
-                          onChange={(e) => handlePhotoUpload(it.key, e.target.files?.[0])}
-                        />
-                      </label>
-                      {previewPhoto && (
-                        <div className="flex items-center gap-2.5">
-                          <img
-                            src={previewPhoto}
-                            alt="Product preview"
-                            className="w-14 h-14 rounded-lg object-cover border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                    {orderFor === 'own' ? (
+                      (() => {
+                        const ownDesignSrc = it.designPhoto || it.reusedDesignPhoto || '';
+                        return (
+                          <div
+                            className={`p-3.5 rounded-xl border space-y-2.5 ${
+                              ownDesignSrc
+                                ? 'bg-emerald-50/40 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-900/60'
+                                : 'bg-amber-50/60 dark:bg-amber-950/25 border-amber-300 dark:border-amber-800'
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-xs font-bold text-slate-900 dark:text-white">
+                                Final Design Artwork Photo *
+                              </span>
+                              <span
+                                className={`text-[11px] font-semibold ${
+                                  ownDesignSrc
+                                    ? 'text-emerald-700 dark:text-emerald-400'
+                                    : 'text-amber-800 dark:text-amber-300'
+                                }`}
+                              >
+                                {it.designPhoto
+                                  ? '✓ Photo ready (stays permanent)'
+                                  : it.reusedDesignPhoto
+                                    ? '✓ Saved artwork loaded (stays permanent)'
+                                    : loadingPhotoRowKey === it.key
+                                      ? 'Checking saved artwork...'
+                                      : 'Mandatory — upload once, saved forever'}
+                              </span>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-3">
+                              <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 hover:border-sky-600 cursor-pointer text-xs font-semibold text-slate-700 dark:text-slate-200">
+                                <ImagePlus className="w-4 h-4 text-sky-700 dark:text-sky-400" />
+                                <span>
+                                  {ownDesignSrc
+                                    ? 'Edit / Change Photo'
+                                    : 'Upload Final Design Photo *'}
+                                </span>
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    void handleDesignPhotoUpload(it.key, e.target.files?.[0]);
+                                    e.target.value = '';
+                                  }}
+                                />
+                              </label>
+
+                              {ownDesignSrc && (
+                                <div className="flex items-center gap-2.5">
+                                  <img
+                                    src={ownDesignSrc}
+                                    alt="Final design artwork"
+                                    className="w-14 h-14 rounded-lg object-cover border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                                  />
+                                  {it.designPhoto && (
+                                    <button
+                                      type="button"
+                                      onClick={() => updateItemField(it.key, 'designPhoto', '')}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                    >
+                                      <X className="w-3 h-3" />
+                                      {it.reusedDesignPhoto ? 'Revert to saved' : 'Remove'}
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              No Designing stage for Encyclo Group — saving opens Inventory Check &amp; Material Order directly.
+                            </p>
+                          </div>
+                        );
+                      })()
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-4 pt-1">
+                        <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 hover:border-sky-600 cursor-pointer text-xs font-medium text-slate-700 dark:text-slate-300">
+                          <ImagePlus className="w-4 h-4 text-sky-700 dark:text-sky-400" />
+                          <span>
+                            {mode === 'repeat'
+                              ? previewPhoto
+                                ? 'Change / replace photo (optional)'
+                                : loadingPhotoRowKey === it.key
+                                  ? 'Loading previous final photo...'
+                                  : 'Upload photo (optional for repeat order)'
+                              : it.refPhoto
+                                ? 'Change sample photo (optional)'
+                                : 'Upload sample photo (optional)'}
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              void handlePhotoUpload(it.key, e.target.files?.[0]);
+                              e.target.value = '';
+                            }}
                           />
-                          {it.refPhoto && (
-                            <button
-                              type="button"
-                              onClick={() => updateItemField(it.key, 'refPhoto', '')}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-                            >
-                              <X className="w-3 h-3" />
-                              Remove
-                            </button>
-                          )}
-                          {mode === 'repeat' && !it.refPhoto && (
-                            <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-                              {it.reusedDesignPhoto
-                                ? '✓ Final approved design photo auto-loaded'
-                                : '✓ Previous sample photo auto-loaded'}
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </div>
+                        </label>
+                        {previewPhoto && (
+                          <div className="flex items-center gap-2.5">
+                            <img
+                              src={previewPhoto}
+                              alt="Product preview"
+                              className="w-14 h-14 rounded-lg object-cover border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                            />
+                            {it.refPhoto && (
+                              <button
+                                type="button"
+                                onClick={() => updateItemField(it.key, 'refPhoto', '')}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                              >
+                                <X className="w-3 h-3" />
+                                Remove
+                              </button>
+                            )}
+                            {mode === 'repeat' && !it.refPhoto && (
+                              <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                                {it.reusedDesignPhoto
+                                  ? '✓ Final approved design photo auto-loaded'
+                                  : '✓ Previous sample photo auto-loaded'}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -1233,8 +1419,8 @@ export function NewOrderModal({
               >
                 {submitting
                   ? 'Saving Order...'
-                  : mode === 'repeat'
-                    ? 'Save & Check Materials'
+                  : orderFor === 'own' || mode === 'repeat'
+                    ? 'Save & Check Inventory'
                     : 'Save Order'}
               </button>
             </div>

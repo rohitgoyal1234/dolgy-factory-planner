@@ -247,7 +247,7 @@ function FactoryWorkspace() {
           if (createdItems.length === 1) {
             setSelectedOrderItem(createdItems[0]);
           }
-          if (isRepeatMode && createdItems.length > 0) {
+          if ((isRepeatMode || createdItems[0]?.stage === 2) && createdItems.length > 0) {
             setSelectedOrderItem(createdItems[0]);
             setMaterialModalItem(createdItems[0]);
           }

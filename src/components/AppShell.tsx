@@ -149,7 +149,7 @@ export function AppShell({
       byOwnCompany[c.name] = 0;
     }
     for (const p of ownParties) {
-      if (p.active && byOwnCompany[p.name] === undefined) {
+      if (p.active && p.id !== 'pty_encyclo_wellness' && byOwnCompany[p.name] === undefined) {
         byOwnCompany[p.name] = 0;
       }
     }
@@ -158,7 +158,11 @@ export function AppShell({
       if (!isActiveItem(o)) continue;
       if (getOrderType(o) === 'own') {
         ownActive++;
-        byOwnCompany[o.party] = (byOwnCompany[o.party] || 0) + 1;
+        const key =
+          o.party.trim().toLowerCase() === 'encyclo wellness'
+            ? 'Encyclo Wellness Pvt. Ltd.'
+            : o.party;
+        byOwnCompany[key] = (byOwnCompany[key] || 0) + 1;
       } else {
         thirdPartyActive++;
       }

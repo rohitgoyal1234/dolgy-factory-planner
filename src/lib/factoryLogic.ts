@@ -287,7 +287,7 @@ export function getDesignElapsedDays(o: OrderItem): number {
 }
 
 export function getDesignDelayDays(o: OrderItem): number {
-  if (!o || !o.tl?.length || o.cancel || o.stage > 1 || o.rep) return 0;
+  if (!o || !o.tl?.length || o.cancel || o.stage > 1 || o.rep || o.companyType === 'own') return 0;
   return Math.max(0, getDesignElapsedDays(o) - DESIGN_SLA_DAYS);
 }
 
@@ -331,8 +331,9 @@ export function getExpectedDispatchInfo(o: OrderItem): ExpectedDispatchInfo {
   if (!o || o.cancel || o.stage >= 6) return fallbackInfo;
 
   const orderStartMs = o.tl?.[0]?.t ? toMidnightMs(o.tl[0].t) : today;
+  const noDesignStage = Boolean(o.rep || o.companyType === 'own');
   const baselineEndMs =
-    orderStartMs + (o.rep ? MATERIAL_SLA_DAYS + PRODUCTION_SLA_DAYS : DEFAULT_DISPATCH_DAYS) * DAY_MS;
+    orderStartMs + (noDesignStage ? MATERIAL_SLA_DAYS + PRODUCTION_SLA_DAYS : DEFAULT_DISPATCH_DAYS) * DAY_MS;
 
   let expectedMs = Number.isFinite(currentMs) ? currentMs : baselineEndMs;
   let stageLabel: ExpectedDispatchInfo['stageLabel'] = 'Designing';
@@ -343,21 +344,21 @@ export function getExpectedDispatchInfo(o: OrderItem): ExpectedDispatchInfo {
 
   if (o.stage <= 1) {
     stageLabel = 'Designing';
-    stageMaxDays = o.rep ? 0 : DESIGN_SLA_DAYS;
+    stageMaxDays = noDesignStage ? 0 : DESIGN_SLA_DAYS;
     stageElapsedDays = Math.max(0, Math.round((today - orderStartMs) / DAY_MS));
     const designDueMs = orderStartMs + stageMaxDays * DAY_MS;
     stageDelayDays = Math.max(0, Math.round((today - designDueMs) / DAY_MS));
     const expectedDesignDoneMs = Math.max(today, designDueMs);
     expectedMs = expectedDesignDoneMs + (MATERIAL_SLA_DAYS + PRODUCTION_SLA_DAYS) * DAY_MS;
     if (stageDelayDays > 0) {
-      reason = o.rep
-        ? `Repeat order material PO pending ${stageDelayDays}d`
+      reason = noDesignStage
+        ? `Material PO pending ${stageDelayDays}d`
         : `Designing delayed by ${stageDelayDays}d (max ${DESIGN_SLA_DAYS}d)`;
     }
   } else if (o.stage === 2) {
     const stage2StartMs =
       findStageEnteredMidnightMs(o, 2) ??
-      orderStartMs + (o.rep ? 0 : DESIGN_SLA_DAYS * DAY_MS);
+      orderStartMs + (noDesignStage ? 0 : DESIGN_SLA_DAYS * DAY_MS);
 
     if (!isMaterialsComplete(o)) {
       stageLabel = 'Packing Material';
@@ -409,7 +410,7 @@ export function getExpectedDispatchInfo(o: OrderItem): ExpectedDispatchInfo {
     const prodStartMs =
       findStageEnteredMidnightMs(o, 3) ??
       findStageEnteredMidnightMs(o, 4) ??
-      orderStartMs + (o.rep ? MATERIAL_SLA_DAYS : DESIGN_SLA_DAYS + MATERIAL_SLA_DAYS) * DAY_MS;
+      orderStartMs + (noDesignStage ? MATERIAL_SLA_DAYS : DESIGN_SLA_DAYS + MATERIAL_SLA_DAYS) * DAY_MS;
     stageElapsedDays = Math.max(0, Math.round((today - prodStartMs) / DAY_MS));
     const prodSlaDueMs = prodStartMs + PRODUCTION_SLA_DAYS * DAY_MS;
     stageDelayDays = Math.max(0, Math.round((today - prodSlaDueMs) / DAY_MS));
@@ -872,6 +873,21 @@ export function getPackingStockId(productName: string): string {
       .replace(/^_+|_+$/g, '')
       .slice(0, 60) || 'item';
   return `stk_${slug}_${(hash >>> 0).toString(36)}`;
+}
+
+export function getProductMediaId(productName: string): string {
+  const normalized = productName.trim().toLowerCase().replace(/\s+/g, ' ');
+  let hash = 2166136261;
+  for (let i = 0; i < normalized.length; i++) {
+    hash ^= normalized.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const slug =
+    normalized
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 60) || 'item';
+  return `pm_${slug}_${(hash >>> 0).toString(36)}`;
 }
 
 export { MATERIAL_TYPES };
