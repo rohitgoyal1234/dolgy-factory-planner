@@ -1046,9 +1046,6 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         if (!it.productName.trim() || !(it.qty > 0) || !(it.rate > 0) || !it.dispatchDate) {
           throw new Error('Every item needs a name, quantity, rate, and dispatch date.');
         }
-        if (!isRepeatMode && !it.refPhoto) {
-          throw new Error(`Sample photo is required for "${it.productName}".`);
-        }
         const duplicateInDb = orders.some(
           (o) =>
             !o.cancel &&
@@ -1323,6 +1320,8 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
             },
           ];
 
+          const hasRefImg = Boolean(it.refPhoto);
+
           const orderDoc: OrderItem = {
             id: itemId,
             ord,
@@ -1341,7 +1340,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
             pr: '',
             cancel: false,
             rep: isRepeat,
-            hasRef: true,
+            hasRef: hasRefImg,
             hasPhoto: false,
             tl: timeline,
             createdBy: actorUid,
@@ -1352,14 +1351,16 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           batch.set(doc(db, 'orderItems', itemId), stripUndefined(orderDoc));
           createdItems.push(orderDoc);
 
-          const mediaDoc: OrderMedia = {
-            itemId,
-            refPhoto: it.refPhoto,
-            updatedBy: actorUid,
-            updatedAt: serverTimestamp(),
-          };
-          batch.set(doc(db, 'orderMedia', itemId), stripUndefined(mediaDoc));
-          cacheOrderMedia(itemId, mediaDoc);
+          if (hasRefImg) {
+            const mediaDoc: OrderMedia = {
+              itemId,
+              refPhoto: it.refPhoto,
+              updatedBy: actorUid,
+              updatedAt: serverTimestamp(),
+            };
+            batch.set(doc(db, 'orderMedia', itemId), stripUndefined(mediaDoc));
+            cacheOrderMedia(itemId, mediaDoc);
+          }
         }
       }
 

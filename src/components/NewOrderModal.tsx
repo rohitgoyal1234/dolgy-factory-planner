@@ -1030,7 +1030,7 @@ export function NewOrderModal({
                       </div>
                     </div>
 
-                    {/* Sample photo upload (required for New Order, auto-loaded final photo for Repeat Order) */}
+                    {/* Sample photo upload (optional for New Order, auto-loaded final photo for Repeat Order) */}
                     <div className="flex flex-wrap items-center gap-4 pt-1">
                       <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 hover:border-sky-600 cursor-pointer text-xs font-medium text-slate-700 dark:text-slate-300">
                         <ImagePlus className="w-4 h-4 text-sky-700 dark:text-sky-400" />
@@ -1042,8 +1042,8 @@ export function NewOrderModal({
                                 ? 'Loading previous final photo...'
                                 : 'Upload photo (optional for repeat order)'
                             : it.refPhoto
-                              ? 'Change sample photo'
-                              : 'Upload sample photo (required) *'}
+                              ? 'Change sample photo (optional)'
+                              : 'Upload sample photo (optional)'}
                         </span>
                         <input
                           type="file"
@@ -1059,6 +1059,16 @@ export function NewOrderModal({
                             alt="Product preview"
                             className="w-14 h-14 rounded-lg object-cover border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
                           />
+                          {it.refPhoto && (
+                            <button
+                              type="button"
+                              onClick={() => updateItemField(it.key, 'refPhoto', '')}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                            >
+                              <X className="w-3 h-3" />
+                              Remove
+                            </button>
+                          )}
                           {mode === 'repeat' && !it.refPhoto && (
                             <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
                               {it.reusedDesignPhoto
