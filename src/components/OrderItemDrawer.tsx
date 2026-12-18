@@ -828,7 +828,13 @@ export function OrderItemDrawer({
                 </button>
               ) : (
                 <div className="text-xs text-slate-500 dark:text-slate-400">
-                  View-only for your role at this stage.
+                  View-only for your role — ask Admin to enable{' '}
+                  <strong className="text-slate-700 dark:text-slate-200">
+                    {liveItem.stage <= 1
+                      ? 'Design & move to Awaiting Materials'
+                      : 'Production & dispatch steps'}
+                  </strong>{' '}
+                  permission if you need to update this stage.
                 </div>
               )}
             </div>

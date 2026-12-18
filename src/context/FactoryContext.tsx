@@ -1387,12 +1387,17 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       if (!o || o.cancel || o.stage >= 6) return;
       const permNeeded: PermissionKey = o.stage <= 1 ? 'design' : 'production';
       if (!can(permNeeded)) {
-        showToast('You do not have permission for this step.', 'error');
-        return;
+        const msg =
+          permNeeded === 'design'
+            ? 'Design permission is required for this step.'
+            : 'Production & dispatch permission is required for this step.';
+        showToast(msg, 'error');
+        throw new Error(msg);
       }
       if (o.stage === 2 && !isMaterialsComplete(o) && canProduceQty(o) <= 0) {
-        showToast('Cannot start production. Packing materials are not received yet.', 'error');
-        return;
+        const msg = 'Cannot start production. Packing materials are not received yet.';
+        showToast(msg, 'error');
+        throw new Error(msg);
       }
       const nextStage = o.stage + 1;
       const fromText =
@@ -1418,8 +1423,9 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           Math.round(finalQtyOverride) <= 0 ||
           Math.round(finalQtyOverride) > 100_000_000
         ) {
-          showToast('Enter a valid final ready quantity for dispatch (greater than 0).', 'error');
-          return;
+          const msg = 'Enter a valid final ready quantity for dispatch (greater than 0).';
+          showToast(msg, 'error');
+          throw new Error(msg);
         }
         chosenFinal = Math.round(finalQtyOverride);
         recordedWastage = Math.max(0, plannedBatchQty - chosenFinal);
@@ -1479,11 +1485,19 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         updatedAt: serverTimestamp(),
       };
       if (chosenBatch !== undefined) {
-        updatePayload.batchQty = chosenBatch === o.qty ? deleteField() : chosenBatch;
+        if (chosenBatch !== o.qty) {
+          updatePayload.batchQty = chosenBatch;
+        } else if (o.batchQty !== undefined) {
+          updatePayload.batchQty = deleteField();
+        }
       }
       if (chosenFinal !== undefined) {
         updatePayload.finalQty = chosenFinal;
-        updatePayload.prodWastage = recordedWastage > 0 ? recordedWastage : deleteField();
+        if (recordedWastage > 0) {
+          updatePayload.prodWastage = recordedWastage;
+        } else if (o.prodWastage !== undefined) {
+          updatePayload.prodWastage = deleteField();
+        }
       }
 
       const isDispatchTransition = nextStage === 6 && o.stage < 6;

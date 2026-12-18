@@ -26,6 +26,7 @@ import {
   isActiveItem,
   isMaterialKeyPending,
   isMaterialOverdue,
+  isMaterialsComplete,
   isUrgentItem,
 } from '../lib/factoryLogic';
 import { PriorityLabel } from './PriorityLabel';
@@ -62,6 +63,7 @@ export function OrderDrilldownModal({
   const [readyQtyInput, setReadyQtyInput] = useState('');
   const [readyRemark, setReadyRemark] = useState('');
   const [savingReady, setSavingReady] = useState(false);
+  const [advancingId, setAdvancingId] = useState<string | null>(null);
 
   useEffect(() => {
     setFilterText('');
@@ -72,6 +74,7 @@ export function OrderDrilldownModal({
     setReadyQtyInput('');
     setReadyRemark('');
     setSavingReady(false);
+    setAdvancingId(null);
     setGroupBy('party');
     setSortBy('priority');
     setMatFilter('all');
@@ -338,7 +341,19 @@ export function OrderDrilldownModal({
     }
   };
 
+  const handleQuickAdvanceStage = async (item: OrderItem, batchOverride?: number) => {
+    setAdvancingId(item.id);
+    try {
+      await advanceOrderStage(item.id, '', batchOverride);
+    } catch (err) {
+      showToast(formatFirestoreErrorMessage(err, 'Failed to update stage'), 'error');
+    } finally {
+      setAdvancingId(null);
+    }
+  };
+
   return (
+    <>
     <div className="fixed inset-0 z-40 flex items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-xs">
       <div
         className={`bg-white dark:bg-slate-900 w-full ${
@@ -919,6 +934,32 @@ export function OrderDrilldownModal({
                                           )}
                                         </div>
                                       )}
+                                      {canAdvanceProd && (o.stage === 2 && isMaterialsComplete(o)) && (
+                                        <div onClick={(e) => e.stopPropagation()} className="pt-1">
+                                          <button
+                                            type="button"
+                                            disabled={advancingId === o.id}
+                                            onClick={() => void handleQuickAdvanceStage(o)}
+                                            className="px-2.5 py-1 rounded bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-slate-200 text-white dark:text-slate-900 text-[11px] font-semibold whitespace-nowrap disabled:opacity-60"
+                                          >
+                                            {advancingId === o.id ? 'Saving...' : 'Move to Ready'}
+                                          </button>
+                                        </div>
+                                      )}
+                                      {canAdvanceProd && o.stage === 3 && (
+                                        <div onClick={(e) => e.stopPropagation()} className="pt-1">
+                                          <button
+                                            type="button"
+                                            disabled={advancingId === o.id}
+                                            onClick={() =>
+                                              void handleQuickAdvanceStage(o, getPlannedBatchQty(o))
+                                            }
+                                            className="px-2.5 py-1 rounded bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 dark:hover:bg-sky-500 text-white text-[11px] font-semibold whitespace-nowrap disabled:opacity-60"
+                                          >
+                                            {advancingId === o.id ? 'Saving...' : 'Start Production'}
+                                          </button>
+                                        </div>
+                                      )}
                                       {o.stage === 4 && canAdvanceProd && (
                                         <div onClick={(e) => e.stopPropagation()} className="pt-1">
                                           <button
@@ -927,6 +968,18 @@ export function OrderDrilldownModal({
                                             className="px-2.5 py-1 rounded bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 dark:hover:bg-sky-500 text-white text-[11px] font-semibold whitespace-nowrap"
                                           >
                                             Ready to Dispatch
+                                          </button>
+                                        </div>
+                                      )}
+                                      {o.stage === 5 && canAdvanceProd && (
+                                        <div onClick={(e) => e.stopPropagation()} className="pt-1">
+                                          <button
+                                            type="button"
+                                            disabled={advancingId === o.id}
+                                            onClick={() => void handleQuickAdvanceStage(o)}
+                                            className="px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-[11px] font-semibold whitespace-nowrap disabled:opacity-60"
+                                          >
+                                            {advancingId === o.id ? 'Saving...' : 'Mark Dispatched'}
                                           </button>
                                         </div>
                                       )}
@@ -957,6 +1010,7 @@ export function OrderDrilldownModal({
           )}
         </div>
       </div>
+    </div>
 
       {readyModalItem && (
         <div
@@ -1088,7 +1142,7 @@ export function OrderDrilldownModal({
           </div>
         </div>
       )}
-    </div>
+    </>
   );
 }
 

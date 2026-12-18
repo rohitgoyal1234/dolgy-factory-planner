@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Factory } from 'lucide-react';
+import { Factory, X } from 'lucide-react';
 import { useFactory } from '../context/FactoryContext';
 import { MaterialKey, OrderItem, STAGES } from '../types/factory';
 import {
@@ -10,6 +10,7 @@ import {
   getBatchSuggestion,
   getMaterialReceivedQty,
   getOrderDateLabel,
+  getPlannedBatchQty,
   getProductionWastage,
   getReceiptNote,
   isActiveItem,
@@ -18,15 +19,71 @@ import {
 } from '../lib/factoryLogic';
 import { PriorityLabel } from '../components/PriorityLabel';
 import { ProductThumb } from '../components/ProductThumb';
+import { formatFirestoreErrorMessage } from '../lib/firebase';
 
 export function ProductionPlanningView({
   onSelectOrderItem,
 }: {
   onSelectOrderItem: (item: OrderItem) => void;
 }) {
-  const { orders, activeSectionNames } = useFactory();
+  const { orders, activeSectionNames, can, advanceOrderStage, showToast } = useFactory();
   const [selectedSection, setSelectedSection] = useState<string>('ALL');
   const [focusMode, setFocusMode] = useState<'all' | 'ready' | 'extra'>('all');
+  const [advancingId, setAdvancingId] = useState<string | null>(null);
+  const [readyModalItem, setReadyModalItem] = useState<OrderItem | null>(null);
+  const [readyQtyInput, setReadyQtyInput] = useState('');
+  const [readyRemark, setReadyRemark] = useState('');
+  const [savingReady, setSavingReady] = useState(false);
+
+  const canAdvanceProd = can('production');
+  const readyPlannedBatch = readyModalItem ? getPlannedBatchQty(readyModalItem) : 0;
+  const readyRawNum = Number(readyQtyInput);
+  const isValidReadyQty =
+    readyQtyInput.trim() !== '' &&
+    Number.isFinite(readyRawNum) &&
+    Math.round(readyRawNum) > 0 &&
+    Math.round(readyRawNum) <= 100_000_000;
+  const parsedReadyQty = isValidReadyQty ? Math.round(readyRawNum) : 0;
+  const readyPreviewWastage = isValidReadyQty ? Math.max(0, readyPlannedBatch - parsedReadyQty) : 0;
+  const readyPreviewExtra = isValidReadyQty ? Math.max(0, parsedReadyQty - readyPlannedBatch) : 0;
+  const readyPreviewWastagePct =
+    readyPlannedBatch > 0 && readyPreviewWastage > 0
+      ? ((readyPreviewWastage / readyPlannedBatch) * 100).toFixed(1)
+      : '0';
+
+  const openReadyPrompt = (item: OrderItem) => {
+    setReadyModalItem(item);
+    setReadyQtyInput(String(getPlannedBatchQty(item)));
+    setReadyRemark('');
+    setSavingReady(false);
+  };
+
+  const handleConfirmReadyModal = async () => {
+    if (!readyModalItem || !isValidReadyQty) {
+      showToast('Enter a valid final ready quantity greater than 0.', 'error');
+      return;
+    }
+    setSavingReady(true);
+    try {
+      await advanceOrderStage(readyModalItem.id, readyRemark, undefined, parsedReadyQty);
+      setReadyModalItem(null);
+    } catch (err) {
+      showToast(formatFirestoreErrorMessage(err, 'Failed to move item ready to dispatch'), 'error');
+    } finally {
+      setSavingReady(false);
+    }
+  };
+
+  const handleQuickAdvance = async (item: OrderItem, batchOverride?: number) => {
+    setAdvancingId(item.id);
+    try {
+      await advanceOrderStage(item.id, '', batchOverride);
+    } catch (err) {
+      showToast(formatFirestoreErrorMessage(err, 'Failed to update stage'), 'error');
+    } finally {
+      setAdvancingId(null);
+    }
+  };
 
   const activeOrders = useMemo(
     () =>
@@ -239,6 +296,7 @@ export function ProductionPlanningView({
                   <th className="py-3 px-4 text-right">Jar</th>
                   <th className="py-3 px-4 text-right">Max Batch</th>
                   <th className="py-3 px-4">Stage</th>
+                  {canAdvanceProd && <th className="py-3 px-4 text-right">Action</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -343,6 +401,60 @@ export function ProductionPlanningView({
                       <td className="py-3 px-4 align-top text-xs font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
                         {STAGES[o.stage]}
                       </td>
+                      {canAdvanceProd && (
+                        <td
+                          onClick={(e) => e.stopPropagation()}
+                          className="py-3 px-4 align-top text-right whitespace-nowrap"
+                        >
+                          {o.stage === 2 && isMaterialsComplete(o) ? (
+                            <button
+                              type="button"
+                              disabled={advancingId === o.id}
+                              onClick={() => void handleQuickAdvance(o)}
+                              className="px-2.5 py-1 rounded-md bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-slate-200 text-white dark:text-slate-900 text-xs font-semibold disabled:opacity-60"
+                            >
+                              {advancingId === o.id ? 'Saving...' : 'Move to Ready'}
+                            </button>
+                          ) : o.stage === 3 ? (
+                            <button
+                              type="button"
+                              disabled={advancingId === o.id}
+                              onClick={() =>
+                                void handleQuickAdvance(
+                                  o,
+                                  suggestion.hasCustomBatch
+                                    ? suggestion.plannedBatchQty
+                                    : suggestion.hasExtraBatch
+                                      ? suggestion.maxBatchQty
+                                      : o.qty
+                                )
+                              }
+                              className="px-2.5 py-1 rounded-md bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 dark:hover:bg-sky-500 text-white text-xs font-semibold disabled:opacity-60"
+                            >
+                              {advancingId === o.id ? 'Saving...' : 'Start Production'}
+                            </button>
+                          ) : o.stage === 4 ? (
+                            <button
+                              type="button"
+                              onClick={() => openReadyPrompt(o)}
+                              className="px-2.5 py-1 rounded-md bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 dark:hover:bg-sky-500 text-white text-xs font-semibold"
+                            >
+                              Ready to Dispatch
+                            </button>
+                          ) : o.stage === 5 ? (
+                            <button
+                              type="button"
+                              disabled={advancingId === o.id}
+                              onClick={() => void handleQuickAdvance(o)}
+                              className="px-2.5 py-1 rounded-md bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs font-semibold disabled:opacity-60"
+                            >
+                              {advancingId === o.id ? 'Saving...' : 'Mark Dispatched'}
+                            </button>
+                          ) : (
+                            <span className="text-xs text-slate-400 dark:text-slate-600">—</span>
+                          )}
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
@@ -351,6 +463,137 @@ export function ProductionPlanningView({
           </div>
         )}
       </section>
+
+      {readyModalItem && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
+          onClick={() => !savingReady && setReadyModalItem(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4 shadow-xl"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  Final Ready Quantity for Dispatch
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {readyModalItem.product} · {readyModalItem.party} · {readyModalItem.id}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={savingReady}
+                onClick={() => setReadyModalItem(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 grid grid-cols-2 gap-3 text-xs tabular-nums">
+              <div>
+                <span className="text-slate-500 dark:text-slate-400 block">Customer Order Qty</span>
+                <strong className="text-sm text-slate-900 dark:text-white">
+                  {readyModalItem.qty.toLocaleString()} pcs
+                </strong>
+              </div>
+              <div>
+                <span className="text-slate-500 dark:text-slate-400 block">Planned Batch Qty</span>
+                <strong className="text-sm text-sky-700 dark:text-sky-400">
+                  {readyPlannedBatch.toLocaleString()} pcs
+                </strong>
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Final Ready Qty (pcs) *
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setReadyQtyInput(String(readyPlannedBatch))}
+                  className="text-[11px] font-semibold text-sky-700 dark:text-sky-400 hover:underline tabular-nums"
+                >
+                  Full Batch ({readyPlannedBatch.toLocaleString()})
+                </button>
+              </div>
+              <input
+                type="number"
+                min="1"
+                inputMode="numeric"
+                autoFocus
+                value={readyQtyInput}
+                onChange={(e) => setReadyQtyInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && isValidReadyQty && !savingReady) {
+                    e.preventDefault();
+                    void handleConfirmReadyModal();
+                  }
+                }}
+                placeholder="Enter final finished quantity"
+                className="w-full px-3 py-2 text-sm font-bold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 tabular-nums focus:border-sky-600 focus:outline-none"
+              />
+              <input
+                type="text"
+                value={readyRemark}
+                onChange={(e) => setReadyRemark(e.target.value)}
+                placeholder="Wastage / production remark (optional)"
+                className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 focus:border-sky-600 focus:outline-none"
+              />
+            </div>
+
+            {isValidReadyQty && (
+              <div
+                className={`p-3 rounded-lg border text-xs tabular-nums ${
+                  readyPreviewWastage > 0
+                    ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900/60 text-amber-900 dark:text-amber-200'
+                    : readyPreviewExtra > 0
+                      ? 'bg-sky-50 dark:bg-sky-950/30 border-sky-200 dark:border-sky-900/60 text-sky-900 dark:text-sky-200'
+                      : 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/60 text-emerald-900 dark:text-emerald-200'
+                }`}
+              >
+                {readyPreviewWastage > 0 ? (
+                  <>
+                    Production Wastage: <strong>{readyPreviewWastage.toLocaleString()} pcs</strong> (
+                    {readyPreviewWastagePct}% of {readyPlannedBatch.toLocaleString()} pcs) will be recorded.
+                  </>
+                ) : readyPreviewExtra > 0 ? (
+                  <>
+                    +{readyPreviewExtra.toLocaleString()} extra pcs above {readyPlannedBatch.toLocaleString()} batch · 0 wastage.
+                  </>
+                ) : (
+                  <>0 production wastage — full batch ready to dispatch.</>
+                )}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={savingReady}
+                onClick={() => setReadyModalItem(null)}
+                className="px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!isValidReadyQty || savingReady}
+                onClick={() => void handleConfirmReadyModal()}
+                className="px-4 py-2 rounded-lg bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 text-white text-xs font-semibold disabled:opacity-60 tabular-nums"
+              >
+                {savingReady
+                  ? 'Saving...'
+                  : `Confirm Ready (${parsedReadyQty.toLocaleString()} pcs)`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
