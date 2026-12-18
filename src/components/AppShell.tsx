@@ -27,8 +27,8 @@ import {
   X,
 } from 'lucide-react';
 import { useFactory } from '../context/FactoryContext';
-import { NavPage, OrderItem } from '../types/factory';
-import { computePriority, getItemStatusText } from '../lib/factoryLogic';
+import { ENCYCLO_COMPANIES, NavPage, OrderItem, WorkspaceScope } from '../types/factory';
+import { computePriority, getItemStatusText, isActiveItem } from '../lib/factoryLogic';
 import { PriorityLabel } from './PriorityLabel';
 import { ProductThumb } from './ProductThumb';
 import { OfflineIndicator, PWAInstallButton } from './PWAInstallButton';
@@ -97,6 +97,13 @@ export function AppShell({
     profile,
     can,
     orders,
+    scopedOrders,
+    ownParties,
+    workspaceScope,
+    setWorkspaceScope,
+    ownCompanyFilter,
+    setOwnCompanyFilter,
+    getOrderType,
     darkMode,
     toggleDarkMode,
     signOutUser,
@@ -133,17 +140,51 @@ export function AppShell({
     return () => document.removeEventListener('mousedown', handleClick);
   }, []);
 
+  const workspaceStats = useMemo(() => {
+    let thirdPartyActive = 0;
+    let ownActive = 0;
+    const byOwnCompany: Record<string, number> = {};
+
+    for (const c of ENCYCLO_COMPANIES) {
+      byOwnCompany[c.name] = 0;
+    }
+    for (const p of ownParties) {
+      if (p.active && byOwnCompany[p.name] === undefined) {
+        byOwnCompany[p.name] = 0;
+      }
+    }
+
+    for (const o of orders) {
+      if (!isActiveItem(o)) continue;
+      if (getOrderType(o) === 'own') {
+        ownActive++;
+        byOwnCompany[o.party] = (byOwnCompany[o.party] || 0) + 1;
+      } else {
+        thirdPartyActive++;
+      }
+    }
+
+    const ownCompanies = Object.keys(byOwnCompany);
+    return {
+      thirdPartyActive,
+      ownActive,
+      allActive: thirdPartyActive + ownActive,
+      byOwnCompany,
+      ownCompanies,
+    };
+  }, [getOrderType, orders, ownParties]);
+
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return [];
-    return orders
+    return scopedOrders
       .filter((o) =>
         `${o.product} ${o.party} ${o.ord} ${o.id} ${o.sec} ${getItemStatusText(o)}`
           .toLowerCase()
           .includes(q)
       )
       .slice(0, 8);
-  }, [orders, searchQuery]);
+  }, [scopedOrders, searchQuery]);
 
   const navGroups: NavGroup[] = useMemo(
     () => [
@@ -393,7 +434,8 @@ export function AppShell({
                             {o.product}
                           </div>
                           <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                            {o.id} · {o.party} · {getItemStatusText(o)}
+                            {o.id} · {o.party}
+                            {workspaceScope === 'all' && getOrderType(o) === 'own' ? ' · Own' : ''} · {getItemStatusText(o)}
                           </div>
                         </div>
                       </div>
@@ -401,8 +443,29 @@ export function AppShell({
                     </button>
                   ))
                 ) : (
-                  <div className="px-4 py-6 text-center text-sm text-slate-500 dark:text-slate-400">
-                    No matching orders found.
+                  <div className="px-4 py-5 text-center text-xs text-slate-500 dark:text-slate-400 space-y-2">
+                    <div>
+                      No matching orders in{' '}
+                      <span className="font-semibold">
+                        {workspaceScope === 'own'
+                          ? ownCompanyFilter === 'ALL'
+                            ? 'Encyclo Group'
+                            : ownCompanyFilter
+                          : workspaceScope === 'third_party'
+                            ? 'Third Party'
+                            : 'All Factory'}
+                      </span>
+                      .
+                    </div>
+                    {workspaceScope !== 'all' && (
+                      <button
+                        type="button"
+                        onClick={() => setWorkspaceScope('all')}
+                        className="font-semibold text-sky-700 dark:text-sky-400 hover:underline"
+                      >
+                        Search in All Factory
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -471,6 +534,7 @@ export function AppShell({
                           <div className="text-sm font-semibold truncate">{o.product}</div>
                           <div className="text-xs text-slate-500 truncate">
                             {o.id} · {o.party}
+                            {workspaceScope === 'all' && getOrderType(o) === 'own' ? ' · Own' : ''}
                           </div>
                         </div>
                       </div>
@@ -478,7 +542,29 @@ export function AppShell({
                     </button>
                   ))
                 ) : (
-                  <div className="p-4 text-center text-xs text-slate-500">No match</div>
+                  <div className="p-4 text-center text-xs text-slate-500 space-y-1.5">
+                    <div>
+                      No match in{' '}
+                      <span className="font-semibold">
+                        {workspaceScope === 'own'
+                          ? ownCompanyFilter === 'ALL'
+                            ? 'Encyclo Group'
+                            : ownCompanyFilter
+                          : workspaceScope === 'third_party'
+                            ? 'Third Party'
+                            : 'All Factory'}
+                      </span>
+                    </div>
+                    {workspaceScope !== 'all' && (
+                      <button
+                        type="button"
+                        onClick={() => setWorkspaceScope('all')}
+                        className="font-semibold text-sky-700 dark:text-sky-400 hover:underline"
+                      >
+                        Search in All Factory
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
             )}
@@ -487,6 +573,90 @@ export function AppShell({
 
         {/* Main Viewport */}
         <main className="flex-1 w-full max-w-[1360px] mx-auto px-4 lg:px-8 py-6">
+          {/* Clean Workspace Switcher: Third Party vs Encyclo Group vs All Factory */}
+          <div className="mb-5 pb-3.5 border-b border-slate-200 dark:border-slate-800 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div
+                className="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg bg-slate-200/75 dark:bg-slate-800/90"
+                role="tablist"
+                aria-label="Workspace View"
+              >
+                {(
+                  [
+                    { id: 'third_party', label: 'Third Party', count: workspaceStats.thirdPartyActive },
+                    { id: 'own', label: 'Encyclo Group', count: workspaceStats.ownActive },
+                    { id: 'all', label: 'All Factory', count: workspaceStats.allActive },
+                  ] as { id: WorkspaceScope; label: string; count: number }[]
+                ).map((tab) => {
+                  const active = workspaceScope === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setWorkspaceScope(tab.id)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
+                        active
+                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      <span>{tab.label}</span>
+                      <span
+                        className={`tabular-nums text-[11px] ${
+                          active ? 'text-sky-700 dark:text-sky-400' : 'text-slate-400 dark:text-slate-500'
+                        }`}
+                      >
+                        {tab.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="text-xs text-slate-500 dark:text-slate-400">
+                {workspaceScope === 'third_party' && 'Customer / Third-Party manufacturing orders'}
+                {workspaceScope === 'own' && 'Own brands — Encyclo Group internal manufacturing'}
+                {workspaceScope === 'all' && 'Combined factory floor — Third Party + Encyclo Group'}
+              </div>
+            </div>
+
+            {workspaceScope === 'own' && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setOwnCompanyFilter('ALL')}
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-colors ${
+                    ownCompanyFilter === 'ALL'
+                      ? 'border-sky-700 bg-sky-50 dark:bg-sky-950/50 text-sky-800 dark:text-sky-300 font-semibold'
+                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  All Encyclo ({workspaceStats.ownActive})
+                </button>
+                {workspaceStats.ownCompanies.map((compName) => {
+                  const selected = ownCompanyFilter.toLowerCase() === compName.toLowerCase();
+                  const cnt = workspaceStats.byOwnCompany[compName] || 0;
+                  return (
+                    <button
+                      key={compName}
+                      type="button"
+                      onClick={() => setOwnCompanyFilter(compName)}
+                      className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-colors tabular-nums ${
+                        selected
+                          ? 'border-sky-700 bg-sky-50 dark:bg-sky-950/50 text-sky-800 dark:text-sky-300 font-semibold'
+                          : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {compName} ({cnt})
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
           {children}
         </main>
       </div>

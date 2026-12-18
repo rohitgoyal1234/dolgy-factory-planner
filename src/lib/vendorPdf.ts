@@ -19,6 +19,7 @@ export interface VendorPdfOptions {
   vendorName?: string; // empty/undefined => All Vendors
   vendorInfo?: Vendor;
   overdueOnly?: boolean;
+  scopeLabel?: string;
 }
 
 function pdfDate(input: string | number | undefined): string {
@@ -44,6 +45,7 @@ export function generateVendorPendingPdf({
   vendorName,
   vendorInfo,
   overdueOnly = false,
+  scopeLabel,
 }: VendorPdfOptions): { fileName: string; count: number; totalPending: number } {
   const scoped = entries
     .filter((e) => {
@@ -102,7 +104,8 @@ export function generateVendorPendingPdf({
       : materialFilter === 'all'
         ? 'Material: All Packing Materials'
         : `Material: ${title.replace(/\s*Pending$/i, '')}`;
-  doc.text(`${scopeText}  |  Generated: ${pdfDate(todayIso)}`, margin + 4, 24.5);
+  const workspaceText = scopeLabel ? `  |  Scope: ${scopeLabel}` : '';
+  doc.text(`${scopeText}${workspaceText}  |  Generated: ${pdfDate(todayIso)}`, margin + 4, 24.5);
 
   // Vendor & Summary Box
   const boxY = 31;
@@ -300,7 +303,8 @@ export function generateVendorPendingPdf({
     doc.text(`Page ${i} of ${totalPages}`, pageWidth - margin, pageHeight - 8, { align: 'right' });
   }
 
-  const fileName = `${sanitizeFilePart(title)}_${sanitizeFilePart(
+  const scopePart = scopeLabel ? `_${sanitizeFilePart(scopeLabel)}` : '';
+  const fileName = `${sanitizeFilePart(title)}${scopePart}_${sanitizeFilePart(
     vendorName || 'All_Vendors'
   )}_${todayIso}.pdf`;
 

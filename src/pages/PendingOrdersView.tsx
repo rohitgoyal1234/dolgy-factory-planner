@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ChevronRight, Search } from 'lucide-react';
 import { useFactory } from '../context/FactoryContext';
 import { OrderItem, STAGES } from '../types/factory';
@@ -24,11 +24,17 @@ export function PendingOrdersView({
 }: {
   onSelectOrderItem: (item: OrderItem) => void;
 }) {
-  const { orders, canViewValues } = useFactory();
+  const { scopedOrders: orders, workspaceScope, ownCompanyFilter, getOrderType, canViewValues } = useFactory();
   const [selectedParty, setSelectedParty] = useState<string | null>(null);
   const [searchText, setSearchText] = useState('');
   const [orderFilter, setOrderFilter] = useState<string>('ALL');
   const [stageFilter, setStageFilter] = useState<string>('ALL');
+
+  useEffect(() => {
+    setSelectedParty(null);
+    setOrderFilter('ALL');
+    setStageFilter('ALL');
+  }, [workspaceScope, ownCompanyFilter]);
 
   const activeItems = useMemo(() => orders.filter(isActiveItem), [orders]);
 
@@ -368,6 +374,12 @@ export function PendingOrdersView({
                     </td>
                     <td className="py-3.5 px-4 font-semibold text-slate-900 dark:text-white">
                       {p.party}
+                      {workspaceScope === 'all' &&
+                        activeItems.some((o) => o.party === p.party && getOrderType(o) === 'own') && (
+                          <span className="ml-1.5 text-xs font-medium text-sky-700 dark:text-sky-400">
+                            · Own
+                          </span>
+                        )}
                     </td>
                     <td className="py-3.5 px-4 text-right tabular-nums">{p.orderCount}</td>
                     <td className="py-3.5 px-4 text-right tabular-nums font-medium">{p.itemCount}</td>

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Lock } from 'lucide-react';
 import { useFactory } from '../context/FactoryContext';
 import { DrilldownState, OrderItem } from '../types/factory';
@@ -16,7 +16,10 @@ export function SalesView({
   onOpenDrilldown: (state: DrilldownState) => void;
 }) {
   const {
-    orders,
+    scopedOrders: orders,
+    workspaceScope,
+    ownCompanyFilter,
+    getOrderType,
     canViewValues,
     hasMoreOrders,
     loadingMoreOrders,
@@ -25,6 +28,10 @@ export function SalesView({
   } = useFactory();
   const [monthFilter, setMonthFilter] = useState('ALL');
   const [partyFilter, setPartyFilter] = useState('ALL');
+
+  useEffect(() => {
+    setPartyFilter('ALL');
+  }, [workspaceScope, ownCompanyFilter]);
 
   const nonCancelled = useMemo(() => orders.filter((o) => !o.cancel), [orders]);
 
@@ -60,8 +67,22 @@ export function SalesView({
       .filter((o) => o.stage < 5)
       .reduce((s, o) => s + getItemValue(o), 0);
     const totalOrders = new Set(filtered.map((o) => o.ord)).size;
-    return { totalSales, dispatchedSales, readySales, inProcessSales, totalOrders };
-  }, [filtered]);
+    const thirdPartySales = filtered
+      .filter((o) => getOrderType(o) === 'third_party')
+      .reduce((s, o) => s + getItemValue(o), 0);
+    const ownSales = filtered
+      .filter((o) => getOrderType(o) === 'own')
+      .reduce((s, o) => s + getItemValue(o), 0);
+    return {
+      totalSales,
+      dispatchedSales,
+      readySales,
+      inProcessSales,
+      totalOrders,
+      thirdPartySales,
+      ownSales,
+    };
+  }, [filtered, getOrderType]);
 
   const byMonth = useMemo(() => {
     const map: Record<string, OrderItem[]> = {};
@@ -195,6 +216,34 @@ export function SalesView({
         </div>
       )}
 
+      {/* Split banner when viewing All Factory */}
+      {workspaceScope === 'all' && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3 flex items-center justify-between gap-3">
+            <div>
+              <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                Third-Party Manufacturing
+              </div>
+              <div className="text-lg font-bold tabular-nums text-slate-900 dark:text-white">
+                {formatINR(summary.thirdPartySales, true)}
+              </div>
+            </div>
+            <span className="text-xs text-slate-500 dark:text-slate-400">Customer orders</span>
+          </div>
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3 flex items-center justify-between gap-3">
+            <div>
+              <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                Encyclo Group (Own Brands)
+              </div>
+              <div className="text-lg font-bold tabular-nums text-sky-700 dark:text-sky-400">
+                {formatINR(summary.ownSales, true)}
+              </div>
+            </div>
+            <span className="text-xs text-slate-500 dark:text-slate-400">In-house valuation</span>
+          </div>
+        </div>
+      )}
+
       {/* 5 Summary KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
@@ -282,7 +331,15 @@ export function SalesView({
                     }
                     className="hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer"
                   >
-                    <td className="py-2.5 px-4 font-medium">{p.party}</td>
+                    <td className="py-2.5 px-4 font-medium">
+                      {p.party}
+                      {workspaceScope === 'all' &&
+                        p.list.some((x) => getOrderType(x) === 'own') && (
+                          <span className="ml-1.5 text-xs font-medium text-sky-700 dark:text-sky-400">
+                            · Own
+                          </span>
+                        )}
+                    </td>
                     <td className="py-2.5 px-4 text-right tabular-nums">{p.ordersCount}</td>
                     <td className="py-2.5 px-4 text-right tabular-nums font-semibold">
                       {formatINR(p.total, true)}
@@ -323,7 +380,15 @@ export function SalesView({
                   className="hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer"
                 >
                   <td className="py-2.5 px-4 font-semibold">{o.ord}</td>
-                  <td className="py-2.5 px-4">{o.party}</td>
+                  <td className="py-2.5 px-4">
+                    {o.party}
+                    {workspaceScope === 'all' &&
+                      o.list.some((x) => getOrderType(x) === 'own') && (
+                        <span className="ml-1.5 text-xs font-medium text-sky-700 dark:text-sky-400">
+                          · Own
+                        </span>
+                      )}
+                  </td>
                   <td className="py-2.5 px-4 text-slate-500 tabular-nums">{o.orderDate}</td>
                   <td className="py-2.5 px-4 text-right tabular-nums">{o.itemsCount}</td>
                   <td className="py-2.5 px-4 text-right tabular-nums">

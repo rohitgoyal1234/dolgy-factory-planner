@@ -31,7 +31,10 @@ export function MaterialTrackingView({
   onSelectOrderItem: (item: OrderItem) => void;
 }) {
   const {
-    orders,
+    scopedOrders: orders,
+    workspaceScope,
+    ownCompanyFilter,
+    getOrderType,
     vendors,
     can,
     recordMaterialReceipt,
@@ -215,6 +218,15 @@ export function MaterialTrackingView({
     setPdfModalOpen(true);
   };
 
+  const pdfScopeLabel =
+    workspaceScope === 'own'
+      ? ownCompanyFilter === 'ALL'
+        ? 'Encyclo Group'
+        : ownCompanyFilter
+      : workspaceScope === 'third_party'
+        ? 'Third Party'
+        : undefined;
+
   const handleDownloadVendorPdf = () => {
     try {
       const matchedVendor = pdfVendor
@@ -227,6 +239,7 @@ export function MaterialTrackingView({
         vendorName: pdfVendor || undefined,
         vendorInfo: matchedVendor,
         overdueOnly: pdfOverdueOnly,
+        scopeLabel: pdfScopeLabel,
       });
       setPdfModalOpen(false);
       showToast(
@@ -371,7 +384,8 @@ export function MaterialTrackingView({
                         {item.product}
                       </button>
                       <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                        {item.party} · {item.id} · {matName}
+                        {item.party}
+                        {workspaceScope === 'all' && getOrderType(item) === 'own' ? ' · Own' : ''} · {item.id} · {matName}
                       </div>
                     </div>
                   </div>

@@ -1,4 +1,5 @@
 import {
+  CompanyType,
   DEFAULT_DISPATCH_DAYS,
   DESIGN_SLA_DAYS,
   MATERIAL_SLA_DAYS,
@@ -7,8 +8,10 @@ import {
   MaterialOrder,
   OrderItem,
   PRODUCTION_SLA_DAYS,
+  Party,
   PriorityLevel,
   STAGES,
+  WorkspaceScope,
 } from '../types/factory';
 
 export const DAY_MS = 86_400_000;
@@ -68,6 +71,64 @@ export function daysUntilDispatch(o: OrderItem): number {
 
 export function isActiveItem(o: OrderItem): boolean {
   return !o.cancel && o.stage < 6;
+}
+
+export function getPartyCompanyType(party?: Pick<Party, 'name' | 'companyType'> | null): CompanyType {
+  if (!party) return 'third_party';
+  if (party.companyType === 'own' || party.companyType === 'third_party') {
+    return party.companyType;
+  }
+  return /\bencyclo\b/i.test(party.name || '') ? 'own' : 'third_party';
+}
+
+export function getOrderCompanyType(
+  order: Pick<OrderItem, 'party' | 'companyType'>,
+  parties: Pick<Party, 'name' | 'companyType'>[]
+): CompanyType {
+  const key = (order.party || '').trim().toLowerCase();
+  const matched = parties.find((p) => p.name.trim().toLowerCase() === key);
+  if (matched?.companyType === 'own' || matched?.companyType === 'third_party') {
+    return matched.companyType;
+  }
+  if (order.companyType === 'own' || order.companyType === 'third_party') {
+    return order.companyType;
+  }
+  return /\bencyclo\b/i.test(order.party || '') ? 'own' : 'third_party';
+}
+
+export function doesPartyMatchScope(
+  party: Pick<Party, 'name' | 'companyType'>,
+  scope: WorkspaceScope,
+  ownCompanyFilter = 'ALL'
+): boolean {
+  const type = getPartyCompanyType(party);
+  if (scope === 'third_party') return type === 'third_party';
+  if (scope === 'own') {
+    if (type !== 'own') return false;
+    if (ownCompanyFilter && ownCompanyFilter !== 'ALL') {
+      return party.name.trim().toLowerCase() === ownCompanyFilter.trim().toLowerCase();
+    }
+    return true;
+  }
+  return true;
+}
+
+export function doesOrderMatchScope(
+  order: Pick<OrderItem, 'party' | 'companyType'>,
+  scope: WorkspaceScope,
+  ownCompanyFilter: string,
+  parties: Pick<Party, 'name' | 'companyType'>[]
+): boolean {
+  const type = getOrderCompanyType(order, parties);
+  if (scope === 'third_party') return type === 'third_party';
+  if (scope === 'own') {
+    if (type !== 'own') return false;
+    if (ownCompanyFilter && ownCompanyFilter !== 'ALL') {
+      return order.party.trim().toLowerCase() === ownCompanyFilter.trim().toLowerCase();
+    }
+    return true;
+  }
+  return true;
 }
 
 export function getMaterialReceivedQty(m: MaterialOrder): number {
@@ -700,7 +761,11 @@ export async function compressImageFile(
   return result;
 }
 
-export function buildDailyReportText(orders: OrderItem[], dateIso: string): string {
+export function buildDailyReportText(
+  orders: OrderItem[],
+  dateIso: string,
+  scopeTitle?: string
+): string {
   const activeOrDispatchedToday = orders.filter(
     (o) =>
       !o.cancel &&
@@ -714,7 +779,8 @@ export function buildDailyReportText(orders: OrderItem[], dateIso: string): stri
   const whenLabel =
     dateIso === isoDate(todayMidnightMs()) ? 'today' : `on ${formatShortDate(dateIso)}`;
 
-  const lines: string[] = [`*Dolgy Factory Daily Report — ${formatShortDate(dateIso)}*`];
+  const headingSuffix = scopeTitle ? ` (${scopeTitle})` : '';
+  const lines: string[] = [`*Dolgy Factory Daily Report${headingSuffix} — ${formatShortDate(dateIso)}*`];
   for (const party of Object.keys(byParty).sort()) {
     const list = byParty[party].sort(
       (a, b) => PRIORITY_RANK[computePriority(a)] - PRIORITY_RANK[computePriority(b)] || daysUntilDispatch(a) - daysUntilDispatch(b)

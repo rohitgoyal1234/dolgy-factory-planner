@@ -19,7 +19,7 @@ export function ActivePartiesView({
 }: {
   onOpenDrilldown: (state: DrilldownState) => void;
 }) {
-  const { orders, canViewValues } = useFactory();
+  const { scopedOrders: orders, workspaceScope, getOrderType, canViewValues } = useFactory();
   const [searchText, setSearchText] = useState('');
 
   const partyGroups = useMemo(() => {
@@ -111,7 +111,15 @@ export function ActivePartiesView({
             >
               <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-4 bg-slate-50/60 dark:bg-slate-950/30">
                 <div>
-                  <h2 className="font-bold text-slate-900 dark:text-white">{pg.party}</h2>
+                  <h2 className="font-bold text-slate-900 dark:text-white">
+                    {pg.party}
+                    {workspaceScope === 'all' &&
+                      pg.orderCards.some((c) => c.pendingItems.some((it) => getOrderType(it) === 'own')) && (
+                        <span className="ml-1.5 text-xs font-medium text-sky-700 dark:text-sky-400">
+                          · Own Company
+                        </span>
+                      )}
+                  </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     {pg.orderCards.length} active order(s) · {pg.pendingCount} pending item(s)
                   </p>

@@ -1,5 +1,9 @@
 export type MaterialKey = 'l' | 'o' | 's' | 't' | 'b' | 'c' | 'j';
 
+export type CompanyType = 'third_party' | 'own';
+
+export type WorkspaceScope = 'third_party' | 'own' | 'all';
+
 export type PriorityLevel = 'Critical' | 'High' | 'Medium' | 'Low' | 'Done' | 'Cancelled';
 
 export type PermissionKey =
@@ -48,6 +52,7 @@ export interface Party {
   gst?: string;
   email?: string;
   rem?: string;
+  companyType?: CompanyType;
   active: boolean;
   createdBy: string;
   createdAt?: unknown;
@@ -139,6 +144,7 @@ export interface OrderItem {
   id: string;
   ord: string;
   party: string;
+  companyType?: CompanyType;
   brand?: string;
   product: string;
   sec: string;
@@ -308,6 +314,12 @@ export const DESIGN_SLA_DAYS = 7;
 export const MATERIAL_SLA_DAYS = 20;
 export const PRODUCTION_SLA_DAYS = 7;
 export const DEFAULT_DISPATCH_DAYS = DESIGN_SLA_DAYS + MATERIAL_SLA_DAYS + PRODUCTION_SLA_DAYS;
+
+export const ENCYCLO_COMPANIES = [
+  { id: 'pty_encyclo_healthcare', name: 'Encyclo Healthcare' },
+  { id: 'pty_encyclo_wellness', name: 'Encyclo Wellness' },
+  { id: 'pty_encyclo_essentials', name: 'Encyclo Essentials' },
+] as const;
 
 export const PERMISSION_LABELS: Record<PermissionKey, string> = {
   order: 'Create & edit orders',

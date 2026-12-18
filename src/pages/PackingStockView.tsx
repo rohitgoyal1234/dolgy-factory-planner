@@ -30,7 +30,10 @@ export function PackingStockView({
   const {
     packingStocks,
     products,
-    orders,
+    orders: allOrders,
+    scopedOrders: orders,
+    workspaceScope,
+    getOrderType,
     can,
     reconcilePackingStock,
     addManualStockReceipt,
@@ -105,27 +108,47 @@ export function PackingStockView({
     return map;
   }, [isLabel, orders]);
 
+  // Scope packingStocks cleanly between Third-Party and Encyclo Group
+  const scopedPackingStocks = useMemo(() => {
+    if (workspaceScope === 'all') return packingStocks;
+    const ownProductIds = new Set(
+      allOrders.filter((o) => getOrderType(o) === 'own').map((o) => getPackingStockId(o.product))
+    );
+    const tpProductIds = new Set(
+      allOrders.filter((o) => getOrderType(o) === 'third_party').map((o) => getPackingStockId(o.product))
+    );
+    const activeScopedProductIds = new Set(orders.map((o) => getPackingStockId(o.product)));
+    return packingStocks.filter((s) => {
+      if (workspaceScope === 'own') return activeScopedProductIds.has(s.id);
+      if (ownProductIds.has(s.id) && !tpProductIds.has(s.id)) return false;
+      return true;
+    });
+  }, [allOrders, getOrderType, orders, packingStocks, workspaceScope]);
+
   // Known product catalog for quick-pick when adding stock
   const knownProductNames = useMemo(() => {
     const seen = new Map<string, string>();
-    for (const p of products) {
-      if (p.active && p.name.trim()) {
-        seen.set(getPackingStockId(p.name), p.name.trim());
-      }
-    }
     for (const o of orders) {
       if (o.product.trim()) {
         const k = getPackingStockId(o.product);
         if (!seen.has(k)) seen.set(k, o.product.trim());
       }
     }
-    for (const s of packingStocks) {
+    if (workspaceScope !== 'own') {
+      for (const p of products) {
+        if (p.active && p.name.trim()) {
+          const k = getPackingStockId(p.name);
+          if (!seen.has(k)) seen.set(k, p.name.trim());
+        }
+      }
+    }
+    for (const s of scopedPackingStocks) {
       if (s.product.trim()) {
         seen.set(s.id, s.product.trim());
       }
     }
     return [...seen.values()].sort((a, b) => a.localeCompare(b));
-  }, [orders, packingStocks, products]);
+  }, [orders, products, scopedPackingStocks, workspaceScope]);
 
   const filteredKnownProducts = useMemo(() => {
     const q = newProductSearch.trim().toLowerCase();
@@ -138,7 +161,7 @@ export function PackingStockView({
   // Rows relevant to this material tab (any stock, receipt, dispatch, wastage, or check on this type)
   const stockRows = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return packingStocks
+    return scopedPackingStocks
       .map((s) => {
         const current = isLabel ? s.labelStock : s.outerStock;
         const received = isLabel ? s.labelReceivedTotal : s.outerReceivedTotal;
@@ -181,7 +204,7 @@ export function PackingStockView({
         if (b.current !== a.current) return b.current - a.current;
         return a.stock.product.localeCompare(b.stock.product);
       });
-  }, [filter, isLabel, materialType, packingStocks, productOrderMeta, query]);
+  }, [filter, isLabel, materialType, productOrderMeta, query, scopedPackingStocks]);
 
   const kpis = useMemo(() => {
     let tracked = 0;
@@ -189,7 +212,7 @@ export function PackingStockView({
     let totalReceived = 0;
     let totalDispatched = 0;
     let totalWastage = 0;
-    for (const s of packingStocks) {
+    for (const s of scopedPackingStocks) {
       const cur = isLabel ? s.labelStock : s.outerStock;
       const rcv = isLabel ? s.labelReceivedTotal : s.outerReceivedTotal;
       const dsp = isLabel ? s.labelDispatchedTotal : s.outerDispatchedTotal;
@@ -211,11 +234,11 @@ export function PackingStockView({
     const consumedBase = totalDispatched + totalWastage;
     const wastagePct = consumedBase > 0 ? ((totalWastage / consumedBase) * 100).toFixed(1) : '0.0';
     return { tracked, totalCurrent, totalReceived, totalDispatched, totalWastage, wastagePct };
-  }, [isLabel, materialType, packingStocks]);
+  }, [isLabel, materialType, scopedPackingStocks]);
 
   const labelTrackedCount = useMemo(
     () =>
-      packingStocks.filter(
+      scopedPackingStocks.filter(
         (s) =>
           s.labelStock > 0 ||
           s.labelReceivedTotal > 0 ||
@@ -223,12 +246,12 @@ export function PackingStockView({
           s.labelWastageTotal > 0 ||
           Boolean(s.lastLabelCheckAt)
       ).length,
-    [packingStocks]
+    [scopedPackingStocks]
   );
 
   const outerTrackedCount = useMemo(
     () =>
-      packingStocks.filter(
+      scopedPackingStocks.filter(
         (s) =>
           s.outerStock > 0 ||
           s.outerReceivedTotal > 0 ||
@@ -236,7 +259,7 @@ export function PackingStockView({
           s.outerWastageTotal > 0 ||
           Boolean(s.lastOuterCheckAt)
       ).length,
-    [packingStocks]
+    [scopedPackingStocks]
   );
 
   const activeCheckStock = useMemo(() => {

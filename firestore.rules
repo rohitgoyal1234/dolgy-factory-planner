@@ -119,12 +119,13 @@ service cloud.firestore {
 
     function isValidParty(d) {
       return d.keys().hasAll(['id', 'name', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
-        d.keys().hasOnly(['id', 'name', 'person', 'mobile', 'wa', 'addr', 'city', 'state', 'gst', 'email', 'rem', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
+        d.keys().hasOnly(['id', 'name', 'person', 'mobile', 'wa', 'addr', 'city', 'state', 'gst', 'email', 'rem', 'companyType', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
         isValidId(d.id) &&
         d.name is string && d.name.size() >= 1 && d.name.size() <= 150 &&
         optStr(d, 'person', 100) && optStr(d, 'mobile', 30) && optStr(d, 'wa', 30) &&
         optStr(d, 'addr', 300) && optStr(d, 'city', 100) && optStr(d, 'state', 100) &&
         optStr(d, 'gst', 30) && optStr(d, 'email', 150) && optStr(d, 'rem', 300) &&
+        (!('companyType' in d) || (d.companyType is string && d.companyType.size() <= 20 && d.companyType in ['third_party', 'own'])) &&
         d.active is bool &&
         d.createdBy is string && d.createdBy.size() >= 1 && d.createdBy.size() <= 128 &&
         d.createdAt is timestamp && d.updatedAt is timestamp;
@@ -173,10 +174,11 @@ service cloud.firestore {
 
     function isValidOrderItem(d) {
       return d.keys().hasAll(['id', 'ord', 'party', 'product', 'sec', 'qty', 'd', 'stage', 'l', 'o', 'cancel', 'tl', 'createdBy', 'createdAt', 'updatedAt']) &&
-        d.keys().hasOnly(['id', 'ord', 'party', 'brand', 'product', 'sec', 'pack', 'qty', 'batchQty', 'finalQty', 'prodWastage', 'mrp', 'rate', 'd', 'stage', 'l', 'o', 's', 't', 'b', 'c', 'j', 'pr', 'cancel', 'rep', 'delayWhy', 'dDelay', 'delayLogged', 'hasRef', 'hasPhoto', 'mat', 'tl', 'createdBy', 'createdAt', 'updatedAt']) &&
+        d.keys().hasOnly(['id', 'ord', 'party', 'companyType', 'brand', 'product', 'sec', 'pack', 'qty', 'batchQty', 'finalQty', 'prodWastage', 'mrp', 'rate', 'd', 'stage', 'l', 'o', 's', 't', 'b', 'c', 'j', 'pr', 'cancel', 'rep', 'delayWhy', 'dDelay', 'delayLogged', 'hasRef', 'hasPhoto', 'mat', 'tl', 'createdBy', 'createdAt', 'updatedAt']) &&
         isValidId(d.id) &&
         d.ord is string && d.ord.size() >= 1 && d.ord.size() <= 64 &&
         d.party is string && d.party.size() >= 1 && d.party.size() <= 150 &&
+        (!('companyType' in d) || (d.companyType is string && d.companyType.size() <= 20 && d.companyType in ['third_party', 'own'])) &&
         optStr(d, 'brand', 100) &&
         d.product is string && d.product.size() >= 1 && d.product.size() <= 150 &&
         d.sec is string && d.sec.size() >= 1 && d.sec.size() <= 80 &&

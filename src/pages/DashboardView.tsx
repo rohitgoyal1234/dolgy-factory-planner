@@ -49,7 +49,11 @@ export function DashboardView({
   onOpenRepeatOrder?: () => void;
 }) {
   const {
-    orders,
+    orders: allOrders,
+    scopedOrders: orders,
+    workspaceScope,
+    ownCompanyFilter,
+    getOrderType,
     packingStocks,
     hasMoreOrders,
     loadingMoreOrders,
@@ -120,11 +124,34 @@ export function DashboardView({
   }, [activeOrders, dispatchTab]);
 
   const stockSummary = useMemo(() => {
+    const ownProductNames = new Set(
+      allOrders
+        .filter((o) => getOrderType(o) === 'own')
+        .map((o) => o.product.trim().toLowerCase())
+    );
+    const tpProductNames = new Set(
+      allOrders
+        .filter((o) => getOrderType(o) === 'third_party')
+        .map((o) => o.product.trim().toLowerCase())
+    );
+    const scopedProductNames = new Set(
+      orders.map((o) => o.product.trim().toLowerCase())
+    );
+
+    const filteredStocks = packingStocks.filter((s) => {
+      const k = s.product.trim().toLowerCase();
+      if (workspaceScope === 'all') return true;
+      if (workspaceScope === 'own') return scopedProductNames.has(k);
+      // Third-party scope: hide products that belong exclusively to own-company orders
+      if (ownProductNames.has(k) && !tpProductNames.has(k)) return false;
+      return true;
+    });
+
     let labelPcs = 0;
     let outerPcs = 0;
     let labelItems = 0;
     let outerItems = 0;
-    for (const s of packingStocks) {
+    for (const s of filteredStocks) {
       if (s.labelStock > 0) {
         labelItems++;
         labelPcs += s.labelStock;
@@ -135,7 +162,7 @@ export function DashboardView({
       }
     }
     return { labelPcs, outerPcs, labelItems, outerItems };
-  }, [packingStocks]);
+  }, [allOrders, getOrderType, orders, packingStocks, workspaceScope]);
 
   const vendorPendingRows = useMemo(() => {
     const entries = collectMaterialEntries(orders, 'all');
@@ -301,10 +328,17 @@ export function DashboardView({
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-xl font-bold text-slate-900 dark:text-white font-display">
-            Factory Overview
+            {workspaceScope === 'own'
+              ? ownCompanyFilter === 'ALL'
+                ? 'Encyclo Group Overview'
+                : `${ownCompanyFilter} Overview`
+              : workspaceScope === 'third_party'
+                ? 'Third-Party Overview'
+                : 'All Factory Overview'}
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 tabular-nums">
-            {activeOrders.length} active items across {buckets.activePartiesCount} parties
+            {activeOrders.length} active items across {buckets.activePartiesCount}{' '}
+            {workspaceScope === 'own' ? 'companies' : 'parties'}
           </p>
         </div>
 
@@ -347,10 +381,18 @@ export function DashboardView({
         <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
           <div className="space-y-1">
             <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-              Welcome to Dolgy Factory Planner
+              {workspaceScope === 'own'
+                ? ownCompanyFilter === 'ALL'
+                  ? 'No Encyclo Group Orders Yet'
+                  : `No Orders Yet for ${ownCompanyFilter}`
+                : workspaceScope === 'third_party'
+                  ? 'No Third-Party Orders Yet'
+                  : 'Welcome to Dolgy Factory Planner'}
             </h2>
             <p className="text-sm text-slate-600 dark:text-slate-400">
-              Start by adding your Parties and Vendors in Masters, then create your first customer order.
+              {workspaceScope === 'own'
+                ? 'Your Encyclo companies (Healthcare, Wellness, Essentials) are ready. Create your first in-house manufacturing order.'
+                : 'Start by adding your Parties and Vendors in Masters, then create your first customer order.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
@@ -361,7 +403,7 @@ export function DashboardView({
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-sm font-semibold"
               >
                 <Plus className="w-4 h-4" />
-                Create First Order
+                {workspaceScope === 'own' ? 'Create Encyclo Order' : 'Create First Order'}
               </button>
             )}
             {(can('masters') || can('party')) && (
@@ -671,7 +713,8 @@ export function DashboardView({
                           {o.product}
                         </div>
                         <div className="text-xs text-slate-500 dark:text-slate-400 truncate tabular-nums">
-                          {o.party} · {o.qty.toLocaleString()} pcs
+                          {o.party}
+                          {workspaceScope === 'all' && getOrderType(o) === 'own' ? ' · Own' : ''} · {o.qty.toLocaleString()} pcs
                           {batchSug.hasCustomBatch
                             ? ` (Batch ${batchSug.plannedBatchQty.toLocaleString()})`
                             : ''}

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Receipt } from 'lucide-react';
 import { BillEntryInput, useFactory } from '../context/FactoryContext';
 import {
@@ -12,7 +12,7 @@ import {
 import { formatFirestoreErrorMessage } from '../lib/firebase';
 
 export function VendorBillView() {
-  const { orders, submitVendorBill } = useFactory();
+  const { scopedOrders: orders, workspaceScope, getOrderType, submitVendorBill } = useFactory();
   const [selectedVendor, setSelectedVendor] = useState('');
   const [billNo, setBillNo] = useState('');
   const [billDate, setBillDate] = useState(() => isoDate(todayMidnightMs()));
@@ -33,6 +33,14 @@ export function VendorBillView() {
     () => [...new Set(pendingEntries.map((e) => e.mat.vendor))].sort(),
     [pendingEntries]
   );
+
+  useEffect(() => {
+    if (selectedVendor && !vendorNames.includes(selectedVendor)) {
+      setSelectedVendor('');
+      setQtys({});
+      setCloseMap({});
+    }
+  }, [selectedVendor, vendorNames]);
 
   const vendorItems = useMemo(
     () =>
@@ -176,7 +184,9 @@ export function VendorBillView() {
                             {ref.item.product}
                           </div>
                           <div className="text-xs text-slate-500 dark:text-slate-400">
-                            {ref.item.party} · {ref.item.id}
+                            {ref.item.party}
+                            {workspaceScope === 'all' && getOrderType(ref.item) === 'own' ? ' · Own' : ''} ·{' '}
+                            {ref.item.id}
                           </div>
                         </td>
                         <td className="py-3 px-4 font-medium">

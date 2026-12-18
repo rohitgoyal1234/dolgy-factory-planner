@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, ChevronDown, ImagePlus, Plus, RotateCcw, Search, Trash2, UserPlus, X } from 'lucide-react';
 import { NewOrderItemInput, useFactory } from '../context/FactoryContext';
-import { DEFAULT_DISPATCH_DAYS, MaterialKey, OrderItem } from '../types/factory';
+import { CompanyType, DEFAULT_DISPATCH_DAYS, ENCYCLO_COMPANIES, MaterialKey, OrderItem } from '../types/factory';
 import { addDaysIso, compressImageFile, formatINR, isoDate, todayMidnightMs, toTitleCase } from '../lib/factoryLogic';
 import { ProductThumb } from './ProductThumb';
 import { formatFirestoreErrorMessage } from '../lib/firebase';
@@ -73,6 +73,11 @@ export function NewOrderModal({
 }) {
   const {
     parties,
+    ownParties,
+    thirdPartyParties,
+    workspaceScope,
+    ownCompanyFilter,
+    getPartyType,
     products,
     orders,
     hasMoreOrders,
@@ -91,6 +96,7 @@ export function NewOrderModal({
   const defaultSec = activeSectionNames[0] || 'Syrup';
 
   const [mode, setMode] = useState<'new' | 'repeat'>(initialMode);
+  const [orderFor, setOrderFor] = useState<CompanyType>(workspaceScope === 'own' ? 'own' : 'third_party');
   const [partyInput, setPartyInput] = useState('');
   const [orderDate, setOrderDate] = useState(todayIso);
   const [masterDate, setMasterDate] = useState(defaultDispatch);
@@ -120,8 +126,14 @@ export function NewOrderModal({
     if (!open) return;
     const freshToday = isoDate(todayMidnightMs());
     const freshDispatch = addDaysIso(freshToday, DEFAULT_DISPATCH_DAYS);
+    const defaultOrderFor: CompanyType = workspaceScope === 'own' ? 'own' : 'third_party';
     setMode(initialMode);
-    setPartyInput('');
+    setOrderFor(defaultOrderFor);
+    setPartyInput(
+      defaultOrderFor === 'own' && ownCompanyFilter !== 'ALL' && initialMode !== 'repeat'
+        ? ownCompanyFilter
+        : ''
+    );
     setOrderDate(freshToday);
     setMasterDate(freshDispatch);
     setDispatchEditedManually(false);
@@ -137,7 +149,7 @@ export function NewOrderModal({
     setCounter(1);
     setItems([makeEmptyItem(1, defaultSec, freshDispatch)]);
     setError('');
-  }, [open, initialMode, defaultSec]);
+  }, [open, initialMode, defaultSec, workspaceScope, ownCompanyFilter]);
 
   useEffect(() => {
     const onDocMouseDown = (e: MouseEvent) => {
@@ -150,6 +162,15 @@ export function NewOrderModal({
   }, []);
 
   const activeParties = useMemo(() => parties.filter((p) => p.active), [parties]);
+  const activeOwnParties = useMemo(() => {
+    const fromDb = ownParties.filter((p) => p.active);
+    if (fromDb.length > 0) return fromDb;
+    return ENCYCLO_COMPANIES.map((c) => ({ id: c.id, name: c.name, active: true }));
+  }, [ownParties]);
+  const activeThirdPartyParties = useMemo(
+    () => thirdPartyParties.filter((p) => p.active),
+    [thirdPartyParties]
+  );
   const activeProducts = useMemo(() => products.filter((p) => p.active), [products]);
 
   const repeatCatalog = useMemo<RepeatProductEntry[]>(() => {
@@ -303,7 +324,11 @@ export function NewOrderModal({
       const matchedActiveParty = activeParties.find(
         (p) => p.name.toLowerCase() === entry.party.toLowerCase()
       );
-      setPartyInput(matchedActiveParty ? matchedActiveParty.name : entry.party);
+      const nextParty = matchedActiveParty ? matchedActiveParty.name : entry.party;
+      setPartyInput(nextParty);
+      setOrderFor(
+        getPartyType(matchedActiveParty || { name: nextParty }) === 'own' ? 'own' : 'third_party'
+      );
     }
 
     const nextSec = activeSectionNames.includes(entry.sec) ? entry.sec : defaultSec;
@@ -425,7 +450,7 @@ export function NewOrderModal({
     }
     setQpSaving(true);
     try {
-      await quickAddParty(qpName, qpMobile, qpCity);
+      await quickAddParty(qpName, qpMobile, qpCity, orderFor);
       setPartyInput(qpName.trim());
       setQpName('');
       setQpMobile('');
@@ -665,12 +690,64 @@ export function NewOrderModal({
             </div>
           )}
 
+          {/* Order Classification: Third Party vs Own Company (Encyclo Group) */}
+          <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800">
+            <div>
+              <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                Order Type
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                Keep Third-Party customer orders and Encyclo Group own-brand runs separate
+              </div>
+            </div>
+            <div className="inline-flex p-1 rounded-lg bg-slate-200/80 dark:bg-slate-800">
+              <button
+                type="button"
+                onClick={() => {
+                  setOrderFor('third_party');
+                  if (activeOwnParties.some((p) => p.name.toLowerCase() === partyInput.trim().toLowerCase())) {
+                    setPartyInput('');
+                  }
+                }}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${
+                  orderFor === 'third_party'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                Third Party
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setOrderFor('own');
+                  if (
+                    !activeOwnParties.some(
+                      (p) => p.name.toLowerCase() === partyInput.trim().toLowerCase()
+                    )
+                  ) {
+                    setPartyInput(
+                      ownCompanyFilter !== 'ALL' ? ownCompanyFilter : activeOwnParties[0]?.name || ''
+                    );
+                  }
+                }}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${
+                  orderFor === 'own'
+                    ? 'bg-white dark:bg-slate-900 text-sky-800 dark:text-sky-300 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                Encyclo Group (Own)
+              </button>
+            </div>
+          </div>
+
           {/* Step 1: Party, Receiving Date & Dispatch Date */}
           <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
             <div className="md:col-span-5">
               <div className="flex items-center justify-between mb-1.5">
                 <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  1. Party / Customer
+                  {orderFor === 'own' ? '1. Own Company (Encyclo Group)' : '1. Party / Customer'}
                 </label>
                 <button
                   type="button"
@@ -678,22 +755,65 @@ export function NewOrderModal({
                   className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 dark:text-sky-400 hover:underline"
                 >
                   <UserPlus className="w-3.5 h-3.5" />
-                  {showQuickParty ? 'Cancel new party' : 'Quick add party'}
+                  {showQuickParty
+                    ? 'Cancel'
+                    : orderFor === 'own'
+                      ? 'Add company'
+                      : 'Quick add party'}
                 </button>
               </div>
-              <input
-                type="text"
-                list="order-party-list"
-                value={partyInput}
-                onChange={(e) => setPartyInput(toTitleCase(e.target.value))}
-                placeholder="Type to search party..."
-                className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 focus:border-sky-600 focus:outline-none"
-              />
-              <datalist id="order-party-list">
-                {activeParties.map((p) => (
-                  <option key={p.id} value={p.name} />
-                ))}
-              </datalist>
+              {orderFor === 'own' ? (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {activeOwnParties.map((comp) => {
+                      const selected = partyInput.trim().toLowerCase() === comp.name.toLowerCase();
+                      return (
+                        <button
+                          key={comp.id}
+                          type="button"
+                          onClick={() => setPartyInput(comp.name)}
+                          className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
+                            selected
+                              ? 'border-sky-700 bg-sky-700 text-white'
+                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-200 hover:border-sky-500'
+                          }`}
+                        >
+                          {comp.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <input
+                    type="text"
+                    list="order-own-party-list"
+                    value={partyInput}
+                    onChange={(e) => setPartyInput(toTitleCase(e.target.value))}
+                    placeholder="Select own company..."
+                    className="w-full px-3.5 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 focus:border-sky-600 focus:outline-none"
+                  />
+                  <datalist id="order-own-party-list">
+                    {activeOwnParties.map((p) => (
+                      <option key={p.id} value={p.name} />
+                    ))}
+                  </datalist>
+                </div>
+              ) : (
+                <>
+                  <input
+                    type="text"
+                    list="order-party-list"
+                    value={partyInput}
+                    onChange={(e) => setPartyInput(toTitleCase(e.target.value))}
+                    placeholder="Type to search third-party customer..."
+                    className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 focus:border-sky-600 focus:outline-none"
+                  />
+                  <datalist id="order-party-list">
+                    {activeThirdPartyParties.map((p) => (
+                      <option key={p.id} value={p.name} />
+                    ))}
+                  </datalist>
+                </>
+              )}
             </div>
 
             <div className="md:col-span-3">
@@ -986,7 +1106,7 @@ export function NewOrderModal({
 
                       <div>
                         <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
-                          Rate (₹ / pc) *
+                          {orderFor === 'own' ? 'Internal Rate (₹ / pc, optional)' : 'Rate (₹ / pc) *'}
                         </label>
                         <input
                           type="number"
@@ -995,7 +1115,7 @@ export function NewOrderModal({
                           inputMode="decimal"
                           value={it.rate}
                           onChange={(e) => updateItemField(it.key, 'rate', e.target.value)}
-                          placeholder="e.g. 28"
+                          placeholder={orderFor === 'own' ? 'Optional (0 for in-house)' : 'e.g. 28'}
                           className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 tabular-nums"
                         />
                       </div>

@@ -14,7 +14,9 @@ import {
 export function VendorHistoryView() {
   const {
     vendors,
-    orders,
+    scopedOrders: orders,
+    workspaceScope,
+    getOrderType,
     hasMoreOrders,
     loadingMoreOrders,
     loadMoreOrders,
@@ -34,7 +36,8 @@ export function VendorHistoryView() {
   const ledger = useMemo(() => {
     const events: { date: string; time: number; text: string }[] = [];
     for (const ref of vendorEntries) {
-      const matName = `${ref.item.product} (${getMaterialDisplayName(ref.item, ref.key)})`;
+      const ownTag = workspaceScope === 'all' && getOrderType(ref.item) === 'own' ? ' · Own' : '';
+      const matName = `${ref.item.product} (${getMaterialDisplayName(ref.item, ref.key)} · ${ref.item.party}${ownTag})`;
       if (inRange(ref.mat.od)) {
         events.push({
           date: ref.mat.od,
@@ -59,7 +62,7 @@ export function VendorHistoryView() {
       }
     }
     return events.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.time - b.time));
-  }, [fromDate, toDate, vendorEntries]);
+  }, [fromDate, getOrderType, toDate, vendorEntries, workspaceScope]);
 
   const stats = useMemo(() => {
     const today = isoDate(todayMidnightMs());

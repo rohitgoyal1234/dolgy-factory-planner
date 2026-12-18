@@ -74,6 +74,7 @@ export function OrderItemDrawer({
     activeSectionNames,
     can,
     canViewValues,
+    getOrderType,
     getProductPackingStock,
     reconcilePackingStock,
     fetchOrderMedia,
@@ -466,7 +467,9 @@ export function OrderItemDrawer({
                 <PriorityLabel priority={priority} />
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                {liveItem.party} · {liveItem.id} · Ordered {getOrderDateLabel(liveItem)}
+                {liveItem.party}
+                {getOrderType(liveItem) === 'own' ? ' · Own Company' : ''} · {liveItem.id} · Ordered{' '}
+                {getOrderDateLabel(liveItem)}
               </p>
             </div>
           </div>

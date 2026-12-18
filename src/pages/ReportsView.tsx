@@ -26,14 +26,29 @@ export function ReportsView({
 }: {
   onSelectOrderItem: (item: OrderItem) => void;
 }) {
-  const { orders, showToast } = useFactory();
+  const {
+    scopedOrders: orders,
+    workspaceScope,
+    ownCompanyFilter,
+    getOrderType,
+    showToast,
+  } = useFactory();
   const [tab, setTab] = useState<'daily' | 'pending'>('daily');
   const [reportDate, setReportDate] = useState(isoDate(todayMidnightMs()));
   const [copied, setCopied] = useState(false);
 
+  const scopeTitle =
+    workspaceScope === 'third_party'
+      ? 'Third Party'
+      : workspaceScope === 'own'
+        ? ownCompanyFilter === 'ALL'
+          ? 'Encyclo Group'
+          : ownCompanyFilter
+        : 'All Factory';
+
   const whatsappText = useMemo(
-    () => buildDailyReportText(orders, reportDate),
-    [orders, reportDate]
+    () => buildDailyReportText(orders, reportDate, scopeTitle),
+    [orders, reportDate, scopeTitle]
   );
 
   const dailyByParty = useMemo(() => {
@@ -179,7 +194,12 @@ export function ReportsView({
                   className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden"
                 >
                   <div className="px-5 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/70 dark:bg-slate-950/30">
-                    <h2 className="font-bold text-sm text-slate-900 dark:text-white">{grp.party}</h2>
+                    <h2 className="font-bold text-sm text-slate-900 dark:text-white">
+                      {grp.party}
+                      {workspaceScope === 'all' && grp.items[0] && getOrderType(grp.items[0]) === 'own'
+                        ? ' · Own Company'
+                        : ''}
+                    </h2>
                     <span className="text-xs text-slate-500 dark:text-slate-400">
                       {grp.items.length} item(s)
                     </span>
@@ -285,7 +305,8 @@ export function ReportsView({
                               <div className="min-w-0">
                                 <div className="font-semibold text-slate-900 dark:text-white">{o.product}</div>
                                 <div className="text-xs text-slate-500">
-                                  {o.party} · {o.id}
+                                  {o.party}
+                                  {workspaceScope === 'all' && getOrderType(o) === 'own' ? ' · Own' : ''} · {o.id}
                                 </div>
                               </div>
                             </div>
@@ -335,7 +356,9 @@ export function ReportsView({
                           {o.product}
                         </div>
                         <div className="text-xs text-slate-500 truncate">
-                          {o.party} · {o.id} · {o.qty.toLocaleString()} pcs
+                          {o.party}
+                          {workspaceScope === 'all' && getOrderType(o) === 'own' ? ' · Own' : ''} · {o.id} ·{' '}
+                          {o.qty.toLocaleString()} pcs
                         </div>
                       </div>
                     </div>
@@ -376,7 +399,9 @@ export function ReportsView({
                               {e.item.product}
                             </div>
                             <div className="text-xs text-slate-500 truncate">
-                              {e.mat.vendor} · Due {formatShortDate(e.mat.ed)}
+                              {e.mat.vendor} · {e.item.party}
+                              {workspaceScope === 'all' && getOrderType(e.item) === 'own' ? ' · Own' : ''} · Due{' '}
+                              {formatShortDate(e.mat.ed)}
                             </div>
                           </div>
                         </div>

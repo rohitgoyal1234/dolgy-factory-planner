@@ -34,7 +34,9 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import {
+  CompanyType,
   EMPTY_PERMS,
+  ENCYCLO_COMPANIES,
   MaterialKey,
   MaterialOrder,
   OrderItem,
@@ -53,10 +55,13 @@ import {
   TeamInvite,
   UserProfile,
   Vendor,
+  WorkspaceScope,
 } from '../types/factory';
 import { auth, db, formatFirestoreErrorMessage, googleProvider, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   canProduceQty,
+  doesOrderMatchScope,
+  doesPartyMatchScope,
   formatReadyBatchNote,
   formatShortDate,
   getDesignDelayDays,
@@ -64,7 +69,9 @@ import {
   getMaterialPendingQty,
   getMaterialReceivedQty,
   getMissingMaterials,
+  getOrderCompanyType,
   getPackingStockId,
+  getPartyCompanyType,
   getReceiptNote,
   isoDate,
   isActiveItem,
@@ -128,11 +135,21 @@ interface FactoryContextValue {
   canViewValues: boolean;
 
   orders: OrderItem[];
+  scopedOrders: OrderItem[];
   hasMoreOrders: boolean;
   loadingMoreOrders: boolean;
   loadMoreOrders: () => Promise<number>;
   loadAllOrders: () => Promise<number>;
   parties: Party[];
+  scopedParties: Party[];
+  ownParties: Party[];
+  thirdPartyParties: Party[];
+  workspaceScope: WorkspaceScope;
+  setWorkspaceScope: (scope: WorkspaceScope) => void;
+  ownCompanyFilter: string;
+  setOwnCompanyFilter: (company: string) => void;
+  getPartyType: (party?: Pick<Party, 'name' | 'companyType'> | null) => CompanyType;
+  getOrderType: (order: Pick<OrderItem, 'party' | 'companyType'>) => CompanyType;
   products: Product[];
   sections: Section[];
   vendors: Vendor[];
@@ -159,7 +176,7 @@ interface FactoryContextValue {
     items: NewOrderItemInput[],
     options?: { isRepeatMode?: boolean; orderDate?: string }
   ) => Promise<{ ordId: string; items: OrderItem[] }>;
-  quickAddParty: (name: string, mobile: string, city: string) => Promise<void>;
+  quickAddParty: (name: string, mobile: string, city: string, companyType?: CompanyType) => Promise<void>;
   advanceOrderStage: (
     itemId: string,
     remark?: string,
@@ -335,6 +352,63 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       return false;
     }
   });
+  const [workspaceScope, setWorkspaceScopeState] = useState<WorkspaceScope>(() => {
+    try {
+      const saved = localStorage.getItem('dolgy_workspace_scope');
+      if (saved === 'third_party' || saved === 'own' || saved === 'all') return saved;
+    } catch {
+      // Ignore storage error
+    }
+    return 'third_party';
+  });
+  const [ownCompanyFilter, setOwnCompanyFilterState] = useState<string>(() => {
+    try {
+      return localStorage.getItem('dolgy_own_company_filter') || 'ALL';
+    } catch {
+      return 'ALL';
+    }
+  });
+  const setWorkspaceScope = useCallback((scope: WorkspaceScope) => {
+    setWorkspaceScopeState(scope);
+    try {
+      localStorage.setItem('dolgy_workspace_scope', scope);
+    } catch {
+      // Ignore storage error
+    }
+  }, []);
+  const setOwnCompanyFilter = useCallback((company: string) => {
+    setOwnCompanyFilterState(company || 'ALL');
+    try {
+      localStorage.setItem('dolgy_own_company_filter', company || 'ALL');
+    } catch {
+      // Ignore storage error
+    }
+  }, []);
+
+  const getPartyType = useCallback(
+    (party?: Pick<Party, 'name' | 'companyType'> | null) => getPartyCompanyType(party),
+    []
+  );
+  const getOrderType = useCallback(
+    (order: Pick<OrderItem, 'party' | 'companyType'>) => getOrderCompanyType(order, parties),
+    [parties]
+  );
+  const ownParties = useMemo(
+    () => parties.filter((p) => getPartyCompanyType(p) === 'own'),
+    [parties]
+  );
+  const thirdPartyParties = useMemo(
+    () => parties.filter((p) => getPartyCompanyType(p) === 'third_party'),
+    [parties]
+  );
+  const scopedParties = useMemo(
+    () => parties.filter((p) => doesPartyMatchScope(p, workspaceScope, ownCompanyFilter)),
+    [parties, workspaceScope, ownCompanyFilter]
+  );
+  const scopedOrders = useMemo(
+    () => orders.filter((o) => doesOrderMatchScope(o, workspaceScope, ownCompanyFilter, parties)),
+    [orders, workspaceScope, ownCompanyFilter, parties]
+  );
   const [mediaCache, setMediaCache] = useState<Record<string, OrderMedia>>({});
   const mediaCacheRef = useRef<Record<string, OrderMedia>>({});
   const missingMediaRef = useRef<Set<string>>(new Set());
@@ -990,7 +1064,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
   );
 
   const quickAddParty = useCallback(
-    async (name: string, mobile: string, city: string) => {
+    async (name: string, mobile: string, city: string, companyType?: CompanyType) => {
       if (!can('party') && !can('masters')) {
         throw new Error('You do not have permission to add parties.');
       }
@@ -998,6 +1072,8 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       if (!trimmed) throw new Error('Party name is required.');
       const cleanMobile = mobile.trim().slice(0, 30);
       const cleanCity = city.trim().slice(0, 100);
+      const resolvedType: CompanyType =
+        companyType || (/\bencyclo\b/i.test(trimmed) ? 'own' : 'third_party');
       const dup = parties.some(
         (p) => p.name.toLowerCase() === trimmed.toLowerCase() && (p.mobile || '') === cleanMobile
       );
@@ -1009,6 +1085,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         name: trimmed,
         mobile: cleanMobile,
         city: cleanCity,
+        companyType: resolvedType,
         active: true,
         createdBy: actorUid,
         createdAt: serverTimestamp(),
@@ -1017,7 +1094,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
 
       try {
         await setDoc(doc(db, 'parties', id), payload);
-        showToast(`Party "${trimmed}" saved`, 'success');
+        showToast(
+          resolvedType === 'own' ? `Own company "${trimmed}" saved` : `Party "${trimmed}" saved`,
+          'success'
+        );
       } catch (err) {
         reportFirestoreError(err, OperationType.CREATE, `parties/${id}`);
       }
@@ -1040,11 +1120,20 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       }
       const pr = parties.find((p) => p.name.toLowerCase() === partyName.trim().toLowerCase() && p.active);
       if (!pr) throw new Error('Please choose an active saved party or add a new one.');
+      const partyCompanyType = getPartyCompanyType(pr);
       if (!items.length) throw new Error('Add at least one item.');
 
       for (const it of items) {
-        if (!it.productName.trim() || !(it.qty > 0) || !(it.rate > 0) || !it.dispatchDate) {
-          throw new Error('Every item needs a name, quantity, rate, and dispatch date.');
+        const rateValid =
+          partyCompanyType === 'own'
+            ? Number.isFinite(Number(it.rate ?? 0)) && Number(it.rate ?? 0) >= 0
+            : it.rate > 0;
+        if (!it.productName.trim() || !(it.qty > 0) || !rateValid || !it.dispatchDate) {
+          throw new Error(
+            partyCompanyType === 'own'
+              ? 'Every item needs a name, quantity, and dispatch date.'
+              : 'Every item needs a name, quantity, rate, and dispatch date.'
+          );
         }
         const duplicateInDb = orders.some(
           (o) =>
@@ -1256,6 +1345,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
             id: itemId,
             ord,
             party: pr.name,
+            companyType: partyCompanyType,
             brand: prodPayload.brand || '',
             product: prodPayload.name,
             sec: it.sec,
@@ -1326,6 +1416,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
             id: itemId,
             ord,
             party: pr.name,
+            companyType: partyCompanyType,
             brand: prodPayload.brand || '',
             product: prodPayload.name,
             sec: it.sec,
@@ -3032,6 +3123,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           gst: clipStr(payload.gst, 30),
           email: clipStr(payload.email, 150),
           rem: clipStr(payload.rem, 300),
+          companyType: payload.companyType === 'own' ? 'own' : 'third_party',
         });
       } else if (type === 'product') {
         Object.assign(cleanPayload, {
@@ -3548,35 +3640,78 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       try {
         const markerRef = doc(db, 'appMeta', 'wipe_20261213');
         const markerSnap = await getDocFromServer(markerRef);
-        if (cancelled || markerSnap.exists()) return;
+        if (cancelled) return;
 
-        const collectionsToClear = ['orderItems', 'orderMedia', 'parties', 'products', 'sections', 'vendors'];
-        const refsToDelete: ReturnType<typeof doc>[] = [];
+        if (!markerSnap.exists()) {
+          const collectionsToClear = ['orderItems', 'orderMedia', 'parties', 'products', 'sections', 'vendors'];
+          const refsToDelete: ReturnType<typeof doc>[] = [];
 
-        for (const colName of collectionsToClear) {
-          const snap = await getDocs(collection(db, colName));
-          snap.docs.forEach((d) => refsToDelete.push(d.ref));
+          for (const colName of collectionsToClear) {
+            const snap = await getDocs(collection(db, colName));
+            snap.docs.forEach((d) => refsToDelete.push(d.ref));
+          }
+
+          for (let i = 0; i < refsToDelete.length; i += 400) {
+            const batch = writeBatch(db);
+            for (const ref of refsToDelete.slice(i, i + 400)) {
+              batch.delete(ref);
+            }
+            await batch.commit();
+          }
+
+          await setDoc(markerRef, {
+            id: 'wipe_20261213',
+            wipedBy: uid,
+            wipedAt: serverTimestamp(),
+          });
+
+          if (!cancelled) {
+            setMediaCache({});
+            if (refsToDelete.length > 0) {
+              showToast('Workspace cleared — ready for your own data.', 'success');
+            }
+          }
         }
 
-        for (let i = 0; i < refsToDelete.length; i += 400) {
-          const batch = writeBatch(db);
-          for (const ref of refsToDelete.slice(i, i + 400)) {
-            batch.delete(ref);
+        // Idempotent setup for Encyclo Group own companies (never overwrites user edits or active status)
+        for (const comp of ENCYCLO_COMPANIES) {
+          if (cancelled) break;
+          const compRef = doc(db, 'parties', comp.id);
+          const idSnap = await getDoc(compRef);
+          if (idSnap.exists()) {
+            if (idSnap.data()?.companyType !== 'own') {
+              await updateDoc(compRef, { companyType: 'own', updatedAt: serverTimestamp() });
+            }
+            continue;
           }
-          await batch.commit();
-        }
-
-        await setDoc(markerRef, {
-          id: 'wipe_20261213',
-          wipedBy: uid,
-          wipedAt: serverTimestamp(),
-        });
-
-        if (!cancelled) {
-          setMediaCache({});
-          if (refsToDelete.length > 0) {
-            showToast('Workspace cleared — ready for your own data.', 'success');
+          const byNameSnap = await getDocs(
+            query(collection(db, 'parties'), where('name', '==', comp.name), limit(1))
+          );
+          if (!byNameSnap.empty) {
+            const existingDoc = byNameSnap.docs[0];
+            if (existingDoc.data()?.companyType !== 'own') {
+              await updateDoc(existingDoc.ref, { companyType: 'own', updatedAt: serverTimestamp() });
+            }
+            continue;
           }
+          await setDoc(compRef, {
+            id: comp.id,
+            name: comp.name,
+            person: '',
+            mobile: '',
+            wa: '',
+            addr: '',
+            city: '',
+            state: '',
+            gst: '',
+            email: '',
+            rem: 'Encyclo Group own company',
+            companyType: 'own',
+            active: true,
+            createdBy: uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
         }
       } catch (err) {
         // Allow retry on next online render if network/server was temporarily unavailable
@@ -3808,11 +3943,21 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     can,
     canViewValues,
     orders,
+    scopedOrders,
     hasMoreOrders,
     loadingMoreOrders,
     loadMoreOrders,
     loadAllOrders,
     parties,
+    scopedParties,
+    ownParties,
+    thirdPartyParties,
+    workspaceScope,
+    setWorkspaceScope,
+    ownCompanyFilter,
+    setOwnCompanyFilter,
+    getPartyType,
+    getOrderType,
     products,
     sections,
     vendors,

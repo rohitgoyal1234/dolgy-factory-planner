@@ -50,8 +50,17 @@ export function OrderDrilldownModal({
   onClose: () => void;
   onSelectOrderItem: (item: OrderItem) => void;
 }) {
-  const { orders, can, canViewValues, recordMaterialReceipt, setOrderBatchQty, advanceOrderStage, showToast } =
-    useFactory();
+  const {
+    orders,
+    workspaceScope,
+    getOrderType,
+    can,
+    canViewValues,
+    recordMaterialReceipt,
+    setOrderBatchQty,
+    advanceOrderStage,
+    showToast,
+  } = useFactory();
   const [filterText, setFilterText] = useState('');
   const [groupBy, setGroupBy] = useState<'party' | 'sec' | 'vendor' | 'material'>('party');
   const [sortBy, setSortBy] = useState<'priority' | 'dispatch' | 'vendor' | 'material' | 'name'>('priority');
@@ -648,7 +657,9 @@ export function OrderDrilldownModal({
                                         {o.product}
                                       </div>
                                       <div className="text-xs text-slate-500 dark:text-slate-400">
-                                        {o.id} · {o.party} · Ordered {getOrderDateLabel(o)}
+                                        {o.id} · {o.party}
+                                        {workspaceScope === 'all' && getOrderType(o) === 'own' ? ' · Own' : ''} · Ordered{' '}
+                                        {getOrderDateLabel(o)}
                                       </div>
                                       {isUrgentItem(o) && (
                                         <div className="text-xs font-semibold text-red-600 dark:text-red-400 mt-0.5">

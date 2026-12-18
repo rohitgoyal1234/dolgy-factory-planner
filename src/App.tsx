@@ -26,7 +26,7 @@ import { TeamAccessView } from './pages/TeamAccessView';
 import { BackupView } from './pages/BackupView';
 
 function FactoryWorkspace() {
-  const { orders, can, canViewValues } = useFactory();
+  const { orders, scopedOrders, workspaceScope, ownCompanyFilter, can, canViewValues } = useFactory();
   const [pageHistory, setPageHistory] = useState<NavPage[]>(['dashboard']);
   const [selectedOrderItem, setSelectedOrderItem] = useState<OrderItem | null>(null);
   const [drilldown, setDrilldown] = useState<DrilldownState | null>(null);
@@ -132,9 +132,17 @@ function FactoryWorkspace() {
   };
 
   const handleOpenTodayQueue = () => {
-    const queue = getTodayActionItems(orders);
+    const queue = getTodayActionItems(scopedOrders);
+    const scopeSuffix =
+      workspaceScope === 'own'
+        ? ownCompanyFilter === 'ALL'
+          ? ' · Encyclo Group'
+          : ` · ${ownCompanyFilter}`
+        : workspaceScope === 'third_party'
+          ? ' · Third Party'
+          : '';
     setDrilldown({
-      title: "Today's Action Queue",
+      title: `Today's Action Queue${scopeSuffix}`,
       items: queue.map((q) => q.item),
     });
   };

@@ -26,7 +26,15 @@ export function ProductionPlanningView({
 }: {
   onSelectOrderItem: (item: OrderItem) => void;
 }) {
-  const { orders, activeSectionNames, can, advanceOrderStage, showToast } = useFactory();
+  const {
+    scopedOrders: orders,
+    workspaceScope,
+    getOrderType,
+    activeSectionNames,
+    can,
+    advanceOrderStage,
+    showToast,
+  } = useFactory();
   const [selectedSection, setSelectedSection] = useState<string>('ALL');
   const [focusMode, setFocusMode] = useState<'all' | 'ready' | 'extra'>('all');
   const [advancingId, setAdvancingId] = useState<string | null>(null);
@@ -321,7 +329,8 @@ export function ProductionPlanningView({
                               {o.product}
                             </div>
                             <div className="text-xs text-slate-500 dark:text-slate-400">
-                              {o.party} · {o.id} · Ordered {getOrderDateLabel(o)}
+                              {o.party}
+                              {workspaceScope === 'all' && getOrderType(o) === 'own' ? ' · Own' : ''} · {o.id} · Ordered {getOrderDateLabel(o)}
                             </div>
                             {!o.hasPhoto && !o.cancel && o.stage >= 2 && (
                               <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 mt-0.5">

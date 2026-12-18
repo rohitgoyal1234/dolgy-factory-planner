@@ -15,7 +15,14 @@ export function TodayWorkView({
 }: {
   onSelectOrderItem: (item: OrderItem) => void;
 }) {
-  const { orders, hasMoreOrders, loadingMoreOrders, loadMoreOrders } = useFactory();
+  const {
+    scopedOrders: orders,
+    workspaceScope,
+    getOrderType,
+    hasMoreOrders,
+    loadingMoreOrders,
+    loadMoreOrders,
+  } = useFactory();
   const [selectedDate, setSelectedDate] = useState(isoDate(todayMidnightMs()));
   const [selectedUser, setSelectedUser] = useState<string>('ALL');
 
@@ -163,7 +170,9 @@ export function TodayWorkView({
                             {row.item.product}
                           </div>
                           <div className="text-xs text-slate-500">
-                            {row.item.party} · {row.item.id}
+                            {row.item.party}
+                            {workspaceScope === 'all' && getOrderType(row.item) === 'own' ? ' · Own' : ''} ·{' '}
+                            {row.item.id}
                           </div>
                         </div>
                       </div>
