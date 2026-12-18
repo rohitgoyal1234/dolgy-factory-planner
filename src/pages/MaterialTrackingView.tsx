@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Search } from 'lucide-react';
+import { FileDown, Search, X } from 'lucide-react';
 import { useFactory } from '../context/FactoryContext';
 import { MaterialKey, OrderItem } from '../types/factory';
 import {
@@ -8,6 +8,7 @@ import {
   collectMaterialEntries,
   computePriority,
   daysUntilDispatch,
+  formatFullDate,
   formatShortDate,
   getMaterialDisplayName,
   getMaterialPendingQty,
@@ -17,6 +18,7 @@ import {
   isMaterialOverdue,
   vendorSupplies,
 } from '../lib/factoryLogic';
+import { generateVendorPendingPdf } from '../lib/vendorPdf';
 import { MaterialStateLabel } from '../components/PriorityLabel';
 import { ProductThumb } from '../components/ProductThumb';
 import { formatFirestoreErrorMessage } from '../lib/firebase';
@@ -45,10 +47,14 @@ export function MaterialTrackingView({
   const [qtyInputs, setQtyInputs] = useState<Record<string, string>>({});
   const [poVendorInputs, setPoVendorInputs] = useState<Record<string, string>>({});
   const [poQtyInputs, setPoQtyInputs] = useState<Record<string, string>>({});
+  const [pdfModalOpen, setPdfModalOpen] = useState(false);
+  const [pdfVendor, setPdfVendor] = useState('');
+  const [pdfOverdueOnly, setPdfOverdueOnly] = useState(false);
 
   useEffect(() => {
     setVendorFilter('');
     setMatTypeFilter('all');
+    setPdfModalOpen(false);
   }, [materialFilter]);
 
   const activeVendors = useMemo(() => vendors.filter((v) => v.active), [vendors]);
@@ -163,6 +169,75 @@ export function MaterialTrackingView({
 
   const canEditMat = can('material');
 
+  const activeGroupEntriesForPdf = useMemo(() => {
+    const activeGroup =
+      materialFilter === 'all' && matTypeFilter !== 'all'
+        ? PACKING_MATERIAL_GROUPS.find((g) => g.id === matTypeFilter)
+        : undefined;
+    return allEntries.filter(
+      (e) =>
+        !e.mat.pendingOrder &&
+        getMaterialPendingQty(e.mat) > 0 &&
+        (!activeGroup || activeGroup.keys.includes(e.key))
+    );
+  }, [allEntries, matTypeFilter, materialFilter]);
+
+  const pdfVendorSummaries = useMemo(() => {
+    const map = new Map<string, { vendor: string; count: number; pendingQty: number; overdueCount: number }>();
+    for (const e of activeGroupEntriesForPdf) {
+      const name = e.mat.vendor || 'Unknown Vendor';
+      const cur = map.get(name) || { vendor: name, count: 0, pendingQty: 0, overdueCount: 0 };
+      cur.count += 1;
+      cur.pendingQty += getMaterialPendingQty(e.mat);
+      if (isMaterialOverdue(e.mat)) cur.overdueCount += 1;
+      map.set(name, cur);
+    }
+    return [...map.values()].sort((a, b) => a.vendor.localeCompare(b.vendor));
+  }, [activeGroupEntriesForPdf]);
+
+  const pdfPreviewStats = useMemo(() => {
+    const matched = activeGroupEntriesForPdf.filter((e) => {
+      if (pdfVendor && e.mat.vendor !== pdfVendor) return false;
+      if (pdfOverdueOnly && !isMaterialOverdue(e.mat)) return false;
+      return true;
+    });
+    return {
+      count: matched.length,
+      totalPending: matched.reduce((s, e) => s + getMaterialPendingQty(e.mat), 0),
+    };
+  }, [activeGroupEntriesForPdf, pdfOverdueOnly, pdfVendor]);
+
+  const openPdfExportModal = () => {
+    const preselectedVendor =
+      vendorFilter && vendorFilter !== 'To be ordered later' ? vendorFilter : '';
+    setPdfVendor(preselectedVendor);
+    setPdfOverdueOnly(statusTab === 'Late');
+    setPdfModalOpen(true);
+  };
+
+  const handleDownloadVendorPdf = () => {
+    try {
+      const matchedVendor = pdfVendor
+        ? vendors.find((v) => v.name.toLowerCase() === pdfVendor.toLowerCase())
+        : undefined;
+      const res = generateVendorPendingPdf({
+        materialFilter,
+        title,
+        entries: activeGroupEntriesForPdf,
+        vendorName: pdfVendor || undefined,
+        vendorInfo: matchedVendor,
+        overdueOnly: pdfOverdueOnly,
+      });
+      setPdfModalOpen(false);
+      showToast(
+        `PDF downloaded (${res.count} item${res.count === 1 ? '' : 's'}, ${res.totalPending.toLocaleString()} pcs)`,
+        'success'
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not generate PDF.', 'error');
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -175,21 +250,33 @@ export function MaterialTrackingView({
           </p>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg">
-          {(['Pending', 'Late', 'Received', 'All'] as const).map((tab) => (
-            <button
-              key={tab}
-              type="button"
-              onClick={() => setStatusTab(tab)}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors tabular-nums ${
-                statusTab === tab
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              {tab} ({counts[tab]})
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={activeGroupEntriesForPdf.length === 0}
+            onClick={openPdfExportModal}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 dark:hover:bg-sky-500 text-white text-xs font-semibold transition-colors disabled:opacity-50"
+          >
+            <FileDown className="w-3.5 h-3.5" />
+            Vendor PDF
+          </button>
+
+          <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg">
+            {(['Pending', 'Late', 'Received', 'All'] as const).map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => setStatusTab(tab)}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors tabular-nums ${
+                  statusTab === tab
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                {tab} ({counts[tab]})
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -394,7 +481,7 @@ export function MaterialTrackingView({
                           : 'text-slate-500 dark:text-slate-400'
                       }`}
                     >
-                      Ordered {formatShortDate(mat.od)} · Expected {formatShortDate(mat.ed)}
+                      Order Date: {formatFullDate(mat.od)} · Expected: {formatShortDate(mat.ed)}
                       {late ? ' (Overdue)' : ''}
                     </div>
 
@@ -463,6 +550,97 @@ export function MaterialTrackingView({
               </div>
             );
           })}
+        </div>
+      )}
+
+      {pdfModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
+          onClick={() => setPdfModalOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4 shadow-xl"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                  Download Vendor Pending PDF
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {title} · Includes Date of Order, Pending Qty &amp; Expected Date
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPdfModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5">
+                  Select Vendor
+                </label>
+                <select
+                  value={pdfVendor}
+                  onChange={(e) => setPdfVendor(e.target.value)}
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                >
+                  <option value="">
+                    All Vendors ({activeGroupEntriesForPdf.length} items)
+                  </option>
+                  {pdfVendorSummaries.map((vs) => (
+                    <option key={vs.vendor} value={vs.vendor}>
+                      {vs.vendor} ({vs.count} item{vs.count === 1 ? '' : 's'} · {vs.pendingQty.toLocaleString()} pcs)
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <label className="flex items-center gap-2.5 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={pdfOverdueOnly}
+                  onChange={(e) => setPdfOverdueOnly(e.target.checked)}
+                  className="rounded border-slate-300 dark:border-slate-600 text-sky-700"
+                />
+                Include overdue items only
+              </label>
+
+              <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 text-xs tabular-nums flex items-center justify-between">
+                <span className="text-slate-600 dark:text-slate-300">
+                  Items in PDF: <strong className="text-slate-900 dark:text-white">{pdfPreviewStats.count}</strong>
+                </span>
+                <span className="text-slate-600 dark:text-slate-300">
+                  Pending Qty: <strong className="text-sky-700 dark:text-sky-400">{pdfPreviewStats.totalPending.toLocaleString()} pcs</strong>
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setPdfModalOpen(false)}
+                className="px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={pdfPreviewStats.count === 0}
+                onClick={handleDownloadVendorPdf}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 dark:hover:bg-sky-500 text-white text-xs font-semibold disabled:opacity-50"
+              >
+                <FileDown className="w-3.5 h-3.5" />
+                Download PDF
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
