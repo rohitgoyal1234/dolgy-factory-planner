@@ -367,6 +367,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
   const [ownCompanyFilter, setOwnCompanyFilterState] = useState<string>(() => {
     try {
       const saved = localStorage.getItem('dolgy_own_company_filter') || 'ALL';
+      if (saved.trim().toLowerCase() === 'encyclo essentials') return 'ALL';
       return saved === 'Encyclo Wellness' ? 'Encyclo Wellness Pvt. Ltd.' : saved;
     } catch {
       return 'ALL';
@@ -3899,6 +3900,18 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
+        }
+
+        // Deactivate removed legacy Encyclo Essentials company record (never deletes historical orders)
+        if (!cancelled) {
+          const essentialsRef = doc(db, 'parties', 'pty_encyclo_essentials');
+          const essentialsSnap = await getDoc(essentialsRef);
+          if (essentialsSnap.exists() && essentialsSnap.data()?.active !== false) {
+            await updateDoc(essentialsRef, {
+              active: false,
+              updatedAt: serverTimestamp(),
+            });
+          }
         }
       } catch (err) {
         // Allow retry on next online render if network/server was temporarily unavailable

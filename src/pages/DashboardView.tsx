@@ -391,7 +391,7 @@ export function DashboardView({
             </h2>
             <p className="text-sm text-slate-600 dark:text-slate-400">
               {workspaceScope === 'own'
-                ? 'Your Encyclo companies (Healthcare, Wellness, Essentials) are ready. Create your first in-house manufacturing order.'
+                ? 'Your Encyclo companies (Encyclo Healthcare, Encyclo Wellness Pvt. Ltd.) are ready. Create your first in-house manufacturing order.'
                 : 'Start by adding your Parties and Vendors in Masters, then create your first customer order.'}
             </p>
           </div>

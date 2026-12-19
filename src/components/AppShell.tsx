@@ -149,7 +149,13 @@ export function AppShell({
       byOwnCompany[c.name] = 0;
     }
     for (const p of ownParties) {
-      if (p.active && p.id !== 'pty_encyclo_wellness' && byOwnCompany[p.name] === undefined) {
+      if (
+        p.active &&
+        p.id !== 'pty_encyclo_wellness' &&
+        p.id !== 'pty_encyclo_essentials' &&
+        p.name.trim().toLowerCase() !== 'encyclo essentials' &&
+        byOwnCompany[p.name] === undefined
+      ) {
         byOwnCompany[p.name] = 0;
       }
     }
