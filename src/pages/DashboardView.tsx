@@ -26,10 +26,12 @@ import {
   getItemStatusText,
   getMaterialPendingQty,
   getProductionWastage,
+  hasPendingMaterialCheck,
   isActiveItem,
   isMaterialKeyPending,
   isMaterialOverdue,
   isMaterialsComplete,
+  isWaitingForMaterials,
 } from '../lib/factoryLogic';
 import { ProductThumb } from '../components/ProductThumb';
 
@@ -83,7 +85,18 @@ export function DashboardView({
     const tubePending = activeOrders.filter(
       (o) => o.stage === 2 && isMaterialKeyPending(o, 't')
     );
-    const followUp = activeOrders.filter((o) => o.stage === 2 && !isMaterialsComplete(o));
+    const matCheckPending = activeOrders.filter(hasPendingMaterialCheck);
+    const matWaiting = activeOrders.filter(isWaitingForMaterials);
+    const vendorLateItems = matWaiting.filter((o) =>
+      Object.values(o.mat || {}).some((list) =>
+        (list || []).some((m) => !m.pendingOrder && isMaterialOverdue(m))
+      )
+    );
+    const actionNeededMap = new Map<string, OrderItem>();
+    for (const o of matCheckPending) actionNeededMap.set(o.id, o);
+    for (const o of vendorLateItems) actionNeededMap.set(o.id, o);
+    const actionNeeded = Array.from(actionNeededMap.values());
+
     const readyForProd = activeOrders.filter(
       (o) => o.stage === 3 || (o.stage === 2 && isMaterialsComplete(o))
     );
@@ -91,6 +104,13 @@ export function DashboardView({
     const readyToDispatch = activeOrders.filter((o) => o.stage === 5);
     const dispatched = orders.filter((o) => !o.cancel && o.stage === 6);
     const delayed = activeOrders.filter((o) => daysUntilDispatch(o) < 0);
+    const dueNext7 = activeOrders.filter((o) => {
+      const dd = daysUntilDispatch(o);
+      return dd >= 0 && dd <= 7;
+    });
+    const dueSoonAndOverdue = activeOrders
+      .filter((o) => daysUntilDispatch(o) <= 7)
+      .sort((a, b) => daysUntilDispatch(a) - daysUntilDispatch(b));
     const delayRisk = activeOrders.filter((o) => getDesignDelayDays(o) > 0);
     const activePartiesCount = new Set(activeOrders.map((o) => o.party)).size;
 
@@ -101,12 +121,17 @@ export function DashboardView({
       bottlePending,
       capPending,
       tubePending,
-      followUp,
+      matCheckPending,
+      matWaiting,
+      vendorLateItems,
+      actionNeeded,
       readyForProd,
       inProd,
       readyToDispatch,
       dispatched,
       delayed,
+      dueNext7,
+      dueSoonAndOverdue,
       delayRisk,
       activePartiesCount,
     };
@@ -199,30 +224,46 @@ export function DashboardView({
     {
       step: '1',
       label: 'Designing',
-      sub: 'Artwork & setup',
+      sub: 'Upload final design',
       count: buckets.designing.length,
       onClick: () =>
         onOpenDrilldown({
           title: 'Designing & New Orders',
           items: buckets.designing,
           hideValues: true,
+          stageFilter: 'designing',
         }),
     },
     {
       step: '2',
-      label: 'Packing Material',
-      sub: 'Waiting from vendor',
-      count: buckets.followUp.length,
-      tone: buckets.followUp.length > 0 ? ('warn' as const) : undefined,
+      label: 'Material Check',
+      sub: 'Check stock & order',
+      count: buckets.matCheckPending.length,
+      tone: buckets.matCheckPending.length > 0 ? ('alert' as const) : undefined,
       onClick: () =>
         onOpenDrilldown({
-          title: 'Pending Material Follow-up',
-          items: buckets.followUp,
+          title: 'Material Check & Order',
+          items: buckets.matCheckPending,
           enableMaterialBreakdown: true,
+          stageFilter: 'mat_check',
         }),
     },
     {
       step: '3',
+      label: 'Waiting Material',
+      sub: 'Ordered from vendor',
+      count: buckets.matWaiting.length,
+      tone: buckets.matWaiting.length > 0 ? ('warn' as const) : undefined,
+      onClick: () =>
+        onOpenDrilldown({
+          title: 'Waiting for Packing Material',
+          items: buckets.matWaiting,
+          enableMaterialBreakdown: true,
+          stageFilter: 'mat_waiting',
+        }),
+    },
+    {
+      step: '4',
       label: 'Ready to Make',
       sub: 'Materials received',
       count: buckets.readyForProd.length,
@@ -231,23 +272,34 @@ export function DashboardView({
           title: 'Ready for Production',
           items: buckets.readyForProd,
           hideValues: true,
+          stageFilter: 'ready',
         }),
     },
     {
-      step: '4',
+      step: '5',
       label: 'In Production',
       sub: 'Currently manufacturing',
       count: buckets.inProd.length,
-      onClick: () => onOpenDrilldown({ title: 'In Production', items: buckets.inProd, hideValues: true }),
+      onClick: () =>
+        onOpenDrilldown({
+          title: 'In Production',
+          items: buckets.inProd,
+          hideValues: true,
+          stageFilter: 'in_prod',
+        }),
     },
     {
-      step: '5',
+      step: '6',
       label: 'Ready to Dispatch',
       sub: 'Packed & ready',
       count: buckets.readyToDispatch.length,
       tone: buckets.readyToDispatch.length > 0 ? ('ok' as const) : undefined,
       onClick: () =>
-        onOpenDrilldown({ title: 'Ready to Dispatch', items: buckets.readyToDispatch }),
+        onOpenDrilldown({
+          title: 'Ready to Dispatch',
+          items: buckets.readyToDispatch,
+          stageFilter: 'dispatch',
+        }),
     },
   ];
 
@@ -485,7 +537,7 @@ export function DashboardView({
             {activeOrders.length}
           </div>
           <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
-            {buckets.activePartiesCount} parties · {buckets.delayed.length} overdue
+            {buckets.activePartiesCount} parties · {buckets.designing.length} designing
           </div>
         </button>
 
@@ -493,27 +545,56 @@ export function DashboardView({
           type="button"
           onClick={() =>
             onOpenDrilldown({
-              title: 'Waiting for Packing Material',
-              items: buckets.followUp,
+              title: 'Action Needed (Check & Vendor Late)',
+              items: buckets.actionNeeded,
               enableMaterialBreakdown: true,
             })
           }
           className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-left hover:border-amber-500/60 transition-colors"
         >
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Waiting for Material
+            Action Needed
           </div>
           <div
             className={`text-3xl font-bold mt-1.5 tabular-nums font-display ${
-              buckets.followUp.length > 0
+              buckets.actionNeeded.length > 0
                 ? 'text-amber-700 dark:text-amber-400'
                 : 'text-slate-900 dark:text-white'
             }`}
           >
-            {buckets.followUp.length}
+            {buckets.actionNeeded.length}
           </div>
           <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
-            {buckets.labelPending.length} label · {buckets.outerPending.length} outer pending
+            {buckets.matCheckPending.length} to check · {buckets.vendorLateItems.length} vendor late
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() =>
+            onOpenDrilldown({
+              title: 'Due Soon & Overdue (Next 7 Days)',
+              items: buckets.dueSoonAndOverdue,
+            })
+          }
+          className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-left hover:border-red-500/60 transition-colors"
+        >
+          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            Due Soon &amp; Overdue
+          </div>
+          <div
+            className={`text-3xl font-bold mt-1.5 tabular-nums font-display ${
+              buckets.delayed.length > 0
+                ? 'text-red-600 dark:text-red-400'
+                : buckets.dueNext7.length > 0
+                  ? 'text-amber-700 dark:text-amber-400'
+                  : 'text-slate-900 dark:text-white'
+            }`}
+          >
+            {buckets.dueSoonAndOverdue.length}
+          </div>
+          <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+            {buckets.delayed.length} overdue · {buckets.dueNext7.length} next 7d
           </div>
         </button>
 
@@ -532,33 +613,9 @@ export function DashboardView({
             {buckets.readyForProd.length} ready · {buckets.inProd.length} in production
           </div>
         </button>
-
-        <button
-          type="button"
-          onClick={() =>
-            onOpenDrilldown({ title: 'Ready to Dispatch', items: buckets.readyToDispatch })
-          }
-          className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-left hover:border-emerald-500/60 transition-colors"
-        >
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Ready to Dispatch
-          </div>
-          <div
-            className={`text-3xl font-bold mt-1.5 tabular-nums font-display ${
-              buckets.readyToDispatch.length > 0
-                ? 'text-emerald-700 dark:text-emerald-400'
-                : 'text-slate-900 dark:text-white'
-            }`}
-          >
-            {buckets.readyToDispatch.length}
-          </div>
-          <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
-            {buckets.dispatched.length.toLocaleString()} total dispatched
-          </div>
-        </button>
       </section>
 
-      {/* Order Stage Progress (Simple 5-Step Flow + Pending Materials Row) */}
+      {/* Order Stage Progress (Simple 6-Step Flow + Pending Materials Row) */}
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -575,13 +632,17 @@ export function DashboardView({
           </button>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
           {pipelineSteps.map((s) => (
             <button
               key={s.step}
               type="button"
               onClick={s.onClick}
-              className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 hover:bg-sky-50/70 dark:hover:bg-sky-950/30 border border-slate-200/80 dark:border-slate-700/80 text-left transition-colors"
+              className={`p-3.5 rounded-lg border text-left transition-colors ${
+                s.tone === 'alert'
+                  ? 'bg-sky-50/70 dark:bg-sky-950/30 border-sky-200 dark:border-sky-800/70 hover:bg-sky-100/70 dark:hover:bg-sky-950/50'
+                  : 'bg-slate-50 dark:bg-slate-800/60 hover:bg-sky-50/70 dark:hover:bg-sky-950/30 border-slate-200/80 dark:border-slate-700/80'
+              }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
@@ -589,11 +650,13 @@ export function DashboardView({
                 </span>
                 <span
                   className={`text-lg font-bold tabular-nums ${
-                    s.tone === 'warn'
-                      ? 'text-amber-700 dark:text-amber-400'
-                      : s.tone === 'ok'
-                        ? 'text-emerald-700 dark:text-emerald-400'
-                        : 'text-slate-900 dark:text-white'
+                    s.tone === 'alert'
+                      ? 'text-sky-700 dark:text-sky-400'
+                      : s.tone === 'warn'
+                        ? 'text-amber-700 dark:text-amber-400'
+                        : s.tone === 'ok'
+                          ? 'text-emerald-700 dark:text-emerald-400'
+                          : 'text-slate-900 dark:text-white'
                   }`}
                 >
                   {s.count}

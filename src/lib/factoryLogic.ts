@@ -1,5 +1,7 @@
 import {
   CompanyType,
+  ContainerCategory,
+  ContainerStock,
   DEFAULT_DISPATCH_DAYS,
   DESIGN_SLA_DAYS,
   MATERIAL_SLA_DAYS,
@@ -10,6 +12,7 @@ import {
   PRODUCTION_SLA_DAYS,
   Party,
   PriorityLevel,
+  Product,
   STAGES,
   WorkspaceScope,
 } from '../types/factory';
@@ -248,6 +251,50 @@ export function isMaterialsComplete(o: OrderItem): boolean {
   return Boolean(o.l && o.o);
 }
 
+/** Stage 2 sub-stage A: physical stock check / PO placement still pending on at least one material. */
+export function hasPendingMaterialCheck(o: OrderItem): boolean {
+  if (o.cancel || o.stage !== 2) return false;
+  if (isMaterialsComplete(o)) return false;
+  const keys = Object.keys(o.mat || {}) as MaterialKey[];
+  if (keys.length === 0) return true;
+  return keys.some((k) => (o.mat?.[k] || []).some((m) => Boolean(m.pendingOrder)));
+}
+
+/** Stage 2 sub-stage B: all POs are placed / own stock confirmed; now waiting on vendor delivery. */
+export function isWaitingForMaterials(o: OrderItem): boolean {
+  if (o.cancel || o.stage !== 2) return false;
+  if (isMaterialsComplete(o)) return false;
+  return !hasPendingMaterialCheck(o);
+}
+
+export function getMaterialCheckSummary(o: OrderItem): {
+  toCheck: number;
+  counted: number;
+  waiting: number;
+  ready: number;
+  total: number;
+} {
+  let toCheck = 0;
+  let counted = 0;
+  let waiting = 0;
+  let ready = 0;
+  let total = 0;
+  for (const k of Object.keys(o.mat || {}) as MaterialKey[]) {
+    for (const m of o.mat?.[k] || []) {
+      total += 1;
+      if (m.pendingOrder) {
+        toCheck += 1;
+        if (typeof m.rackQty === 'number') counted += 1;
+      } else if (getMaterialPendingQty(m) === 0) {
+        ready += 1;
+      } else {
+        waiting += 1;
+      }
+    }
+  }
+  return { toCheck, counted, waiting, ready, total };
+}
+
 export const PRIORITY_RANK: Record<PriorityLevel, number> = {
   Critical: 0,
   High: 1,
@@ -463,27 +510,37 @@ export function getItemStatusText(o: OrderItem): string {
 }
 
 function getStageStatusWithoutCancel(o: OrderItem): string {
-  if (o.rep && o.stage === 1) return 'Repeat: Place Packing Order';
+  if (o.rep && o.stage === 1) return 'Repeat: Material Check & Order';
   if (o.stage === 2) {
+    if (isMaterialsComplete(o)) return 'Materials Ready';
+    if (hasPendingMaterialCheck(o)) {
+      const { toCheck } = getMaterialCheckSummary(o);
+      return toCheck > 0 ? `Material Check (${toCheck} pending)` : 'Material Check & Order';
+    }
     const miss = getMissingMaterials(o);
-    return miss.length ? `${miss.join(' + ')} Pending` : 'Materials Ready';
+    return miss.length ? `Waiting: ${miss.join(' + ')}` : 'Waiting for Material';
   }
   return STAGES[o.stage] || 'Unknown';
 }
 
 export function getPendingActionText(o: OrderItem): string {
   if (o.cancel) return '—';
-  if (o.rep && o.stage === 1) return 'Place packing material order';
+  if (o.rep && o.stage === 1) return 'Check stock & place order';
   if (o.stage === 2) {
-    return isMaterialsComplete(o)
-      ? 'Move to Ready for Production'
-      : getMissingMaterials(o).join(' + ') || 'Order packing material';
+    if (isMaterialsComplete(o)) return 'Move to Ready for Production';
+    if (hasPendingMaterialCheck(o)) {
+      const toOrder = (Object.keys(o.mat || {}) as MaterialKey[])
+        .filter((k) => (o.mat?.[k] || []).some((m) => m.pendingOrder))
+        .map((k) => getMaterialDisplayName(o, k));
+      return toOrder.length ? `Check & order: ${toOrder.join(', ')}` : 'Check stock & place order';
+    }
+    return `Waiting from vendor: ${getMissingMaterials(o).join(' + ')}`;
   }
   return (
     [
       'Start design',
-      'Finish design',
-      'Awaiting materials',
+      'Upload final design',
+      'Check & order materials',
       'Start production',
       'Finish production',
       'Dispatch',
@@ -495,22 +552,22 @@ export function getPendingActionText(o: OrderItem): string {
 export function getNextStepGuidance(o: OrderItem): string {
   const miss = getMissingMaterials(o);
   if (o.rep && o.stage === 1) {
-    return 'Repeat item — no new artwork needed. Upload the approved design photo and place the packing material order.';
+    return 'Repeat item — upload or verify the product image to move straight to Material Check & Order.';
   }
   if (o.stage <= 1) {
-    return 'Complete artwork design within 7 days, then upload the final design photo and order required packing materials.';
+    return 'Upload the Final Design Artwork below — this item will move automatically out of Designing into Material Check & Order.';
   }
   if (o.stage === 2) {
     const toPlace = (Object.keys(o.mat || {}) as MaterialKey[])
       .filter((k) => (o.mat?.[k] || []).some((m) => m.pendingOrder))
       .map((k) => getMaterialDisplayName(o, k));
     if (isMaterialsComplete(o)) {
-      return 'All packing materials are received. Move this item to Ready for Production.';
+      return 'All packing materials are ready. Move this item to Ready for Production.';
     }
     if (toPlace.length) {
-      return `Place pending vendor orders for ${toPlace.join(', ')}. Already placed orders are tracked below.`;
+      return `Enter available quantity below for ${toPlace.join(', ')}. The exact order quantity calculates automatically.`;
     }
-    return `Waiting on ${miss.join(', ')}. Record arrivals inline or via Vendor Bill Entry once delivered.`;
+    return `Waiting on vendor delivery for ${miss.join(', ')}. Record received qty inline or via Vendor Bill Entry once arrived.`;
   }
   if (o.stage === 3) return 'Materials are complete. Move to In Production when the batch begins.';
   if (o.stage === 4) return 'Currently on the production floor. Mark finished when ready for dispatch.';
@@ -888,6 +945,128 @@ export function getProductMediaId(productName: string): string {
       .replace(/^_+|_+$/g, '')
       .slice(0, 60) || 'item';
   return `pm_${slug}_${(hash >>> 0).toString(36)}`;
+}
+
+export function getMaterialPhotoId(productName: string, key: MaterialKey): string {
+  const normalized = productName.trim().toLowerCase().replace(/\s+/g, ' ');
+  let hash = 2166136261;
+  for (let i = 0; i < normalized.length; i++) {
+    hash ^= normalized.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const slug =
+    normalized
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 56) || 'item';
+  return `mp_${key}_${slug}_${(hash >>> 0).toString(36)}`;
+}
+
+export function getContainerStockId(category: ContainerCategory, name: string): string {
+  const normalized = `${category}:${name.trim().toLowerCase().replace(/\s+/g, ' ')}`;
+  let hash = 2166136261;
+  for (let i = 0; i < normalized.length; i++) {
+    hash ^= normalized.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const slug =
+    name
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 56) || 'item';
+  return `cnt_${category}_${slug}_${(hash >>> 0).toString(36)}`;
+}
+
+export function isContainerCategory(key: MaterialKey | string): key is ContainerCategory {
+  return key === 'b' || key === 'c' || key === 't' || key === 'j';
+}
+
+export function getProductContainerField(
+  category: ContainerCategory
+): 'bottleId' | 'capId' | 'tubeId' | 'jarId' {
+  if (category === 'b') return 'bottleId';
+  if (category === 'c') return 'capId';
+  if (category === 't') return 'tubeId';
+  return 'jarId';
+}
+
+export function getProductLinkedContainerId(
+  product: Pick<Product, 'bottleId' | 'capId' | 'tubeId' | 'jarId'> | undefined,
+  category: ContainerCategory
+): string {
+  if (!product) return '';
+  return product[getProductContainerField(category)] || '';
+}
+
+export function getContainerCategoryLabel(category: ContainerCategory): string {
+  if (category === 'b') return 'Bottle';
+  if (category === 'c') return 'Cap';
+  if (category === 't') return 'Tube';
+  return 'Jar';
+}
+
+export interface ContainerBookingRef {
+  item: OrderItem;
+  qty: number;
+}
+
+export interface ContainerAvailability {
+  total: number;
+  booked: number;
+  free: number;
+  shortfall: number;
+  bookings: ContainerBookingRef[];
+}
+
+export function getContainerAvailability(
+  container: Pick<ContainerStock, 'id' | 'category' | 'stock'>,
+  orders: OrderItem[],
+  products: Pick<Product, 'name' | 'bottleId' | 'capId' | 'tubeId' | 'jarId'>[],
+  excludeOrderItemId?: string
+): ContainerAvailability {
+  const prodLinkByLower = new Map<string, string>();
+  const field = getProductContainerField(container.category);
+  for (const p of products) {
+    const cid = p[field];
+    if (cid) {
+      prodLinkByLower.set(p.name.trim().toLowerCase(), cid);
+    }
+  }
+
+  let booked = 0;
+  const bookings: ContainerBookingRef[] = [];
+
+  for (const o of orders) {
+    if (!isActiveItem(o)) continue;
+    if (excludeOrderItemId && o.id === excludeOrderItemId) continue;
+
+    const entries = o.mat?.[container.category];
+    const explicitMat = entries?.find((m) => m.containerId);
+    let matches = false;
+
+    if (explicitMat) {
+      matches = explicitMat.containerId === container.id;
+    } else if (entries && entries.length > 0) {
+      matches = prodLinkByLower.get(o.product.trim().toLowerCase()) === container.id;
+    } else if (o[container.category]) {
+      matches = prodLinkByLower.get(o.product.trim().toLowerCase()) === container.id;
+    }
+
+    if (matches) {
+      const needQty = o.batchQty && o.batchQty > 0 ? o.batchQty : o.qty || 0;
+      if (needQty > 0) {
+        booked += needQty;
+        bookings.push({ item: o, qty: needQty });
+      }
+    }
+  }
+
+  const total = Math.max(0, Math.round(container.stock || 0));
+  const free = Math.max(0, total - booked);
+  const shortfall = Math.max(0, booked - total);
+  return { total, booked, free, shortfall, bookings };
 }
 
 export { MATERIAL_TYPES };

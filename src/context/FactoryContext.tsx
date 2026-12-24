@@ -35,8 +35,12 @@ import {
 } from 'firebase/firestore';
 import {
   CompanyType,
+  ContainerCategory,
+  ContainerStock,
+  ContainerStockLog,
   EMPTY_PERMS,
   ENCYCLO_COMPANIES,
+  MATERIAL_TYPES,
   MaterialKey,
   MaterialOrder,
   OrderItem,
@@ -64,6 +68,7 @@ import {
   doesPartyMatchScope,
   formatReadyBatchNote,
   formatShortDate,
+  getContainerStockId,
   getDesignDelayDays,
   getMaterialDisplayName,
   getMaterialPendingQty,
@@ -72,8 +77,12 @@ import {
   getOrderCompanyType,
   getPackingStockId,
   getPartyCompanyType,
+  getProductContainerField,
+  getProductLinkedContainerId,
   getProductMediaId,
+  getMaterialPhotoId,
   getReceiptNote,
+  isContainerCategory,
   isoDate,
   isActiveItem,
   isMaterialsComplete,
@@ -107,6 +116,8 @@ export interface MaterialChoiceInput {
   vendorId?: string;
   qty: number;
   invAvailable?: number;
+  containerId?: string;
+  rackQty?: number;
 }
 
 export interface BillEntryInput {
@@ -157,6 +168,8 @@ interface FactoryContextValue {
   vendors: Vendor[];
   packingStocks: PackingStock[];
   getProductPackingStock: (productName: string) => PackingStock | undefined;
+  containerStocks: ContainerStock[];
+  getLinkedContainerForProduct: (productName: string, category: ContainerCategory) => ContainerStock | undefined;
   activeSectionNames: string[];
   teamUsers: UserProfile[];
   teamInvites: TeamInvite[];
@@ -171,6 +184,8 @@ interface FactoryContextValue {
 
   fetchOrderMedia: (itemId: string) => Promise<OrderMedia | null>;
   findSavedProductDesignPhoto: (productName: string, partyName?: string) => Promise<string>;
+  fetchProductMaterialPhotos: (productName: string) => Promise<Partial<Record<MaterialKey, string>>>;
+  saveProductMaterialPhoto: (productName: string, key: MaterialKey, photo: string) => Promise<void>;
   mediaCache: Record<string, OrderMedia>;
 
   createOrder: (
@@ -194,7 +209,23 @@ interface FactoryContextValue {
     delayReason?: string,
     options?: { photoChanged?: boolean }
   ) => Promise<void>;
+  sendOrderToPackingCheck: (
+    itemId: string,
+    materialKeys: MaterialKey[],
+    designPhoto: string,
+    delayReason?: string,
+    options?: { photoChanged?: boolean; rackCounts?: Partial<Record<MaterialKey, number>> }
+  ) => Promise<void>;
+  savePackingCheckQty: (
+    itemId: string,
+    key: MaterialKey,
+    index: number,
+    physicalQty: number,
+    note?: string
+  ) => Promise<{ need: number; counted: number; shortfall: number }>;
   addExtraMaterial: (itemId: string, choice: MaterialChoiceInput) => Promise<void>;
+  addPendingMaterialToItem: (itemId: string, key: MaterialKey) => Promise<void>;
+  removeMaterialFromItem: (itemId: string, key: MaterialKey, index: number) => Promise<void>;
   placePendingMaterialOrder: (itemId: string, key: MaterialKey, index: number, choice: MaterialChoiceInput) => Promise<void>;
   recordMaterialReceipt: (itemId: string, key: MaterialKey, index: number, qty: number, note?: string) => Promise<void>;
   closeMaterialShort: (itemId: string, key: MaterialKey, index: number) => Promise<void>;
@@ -213,6 +244,30 @@ interface FactoryContextValue {
     note?: string;
   }) => Promise<void>;
   deletePackingStock: (stockId: string, scope?: StockMaterialType | 'all') => Promise<void>;
+  saveContainerStock: (input: {
+    id?: string;
+    name: string;
+    category: ContainerCategory;
+    openingStock?: number;
+    lowAlert?: number;
+  }) => Promise<ContainerStock>;
+  reconcileContainerStock: (input: {
+    containerId: string;
+    physicalQty: number;
+    note?: string;
+    orderItemId?: string;
+  }) => Promise<{ bookQty: number; physicalQty: number; wastage: number; excess: number }>;
+  addContainerStockReceipt: (input: {
+    containerId: string;
+    qty: number;
+    note?: string;
+  }) => Promise<void>;
+  deleteContainerStock: (containerId: string) => Promise<void>;
+  linkProductContainer: (
+    productName: string,
+    category: ContainerCategory,
+    containerId: string
+  ) => Promise<void>;
   saveDesignDelayReason: (itemId: string, reason: string) => Promise<void>;
   replaceDesignPhoto: (itemId: string, photo: string) => Promise<void>;
   updateOrderDetails: (
@@ -338,6 +393,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
   const [sections, setSections] = useState<Section[]>([]);
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [packingStocks, setPackingStocks] = useState<PackingStock[]>([]);
+  const [containerStocks, setContainerStocks] = useState<ContainerStock[]>([]);
   const [teamUsers, setTeamUsers] = useState<UserProfile[]>([]);
   const [teamInvites, setTeamInvites] = useState<TeamInvite[]>([]);
   const [syncDevices, setSyncDevices] = useState<SyncDevice[]>([]);
@@ -721,6 +777,18 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       (err) => reportFirestoreError(err, OperationType.LIST, 'packingStock')
     );
 
+    const unsubContainerStock = onSnapshot(
+      query(collection(db, 'containerStock'), limit(1000)),
+      (snap) => {
+        setContainerStocks(
+          snap.docs
+            .map((d) => d.data() as ContainerStock)
+            .sort((a, b) => a.name.localeCompare(b.name))
+        );
+      },
+      (err) => reportFirestoreError(err, OperationType.LIST, 'containerStock')
+    );
+
     const unsubSyncDevices = onSnapshot(
       query(collection(db, 'syncDevices'), limit(100)),
       (snap) => {
@@ -742,6 +810,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       unsubSections();
       unsubVendors();
       unsubPackingStock();
+      unsubContainerStock();
       unsubSyncDevices();
     };
   }, [authReady, firebaseUser, isActiveMember, reportFirestoreError]);
@@ -1098,6 +1167,108 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
             stripUndefined({
               id: stockId,
               product: entry.data.product,
+              ...baseFields,
+              createdBy: actorUid,
+              createdAt: serverTimestamp(),
+            })
+          );
+        }
+      }
+    },
+    [actorUid]
+  );
+
+  const getLinkedContainerForProduct = useCallback(
+    (productName: string, category: ContainerCategory) => {
+      const norm = productName.trim().toLowerCase();
+      const prod = products.find((p) => p.name.trim().toLowerCase() === norm);
+      const cid = getProductLinkedContainerId(prod, category);
+      if (!cid) return undefined;
+      return containerStocks.find((c) => c.id === cid && c.active !== false);
+    },
+    [containerStocks, products]
+  );
+
+  const resolveOrderContainerId = useCallback(
+    (o: OrderItem, category: ContainerCategory): string => {
+      const explicit = o.mat?.[category]?.find((m) => m.containerId)?.containerId;
+      if (explicit) return explicit;
+      const norm = o.product.trim().toLowerCase();
+      const prod = products.find((p) => p.name.trim().toLowerCase() === norm);
+      return getProductLinkedContainerId(prod, category);
+    },
+    [products]
+  );
+
+  const loadOrInitContainerDraft = useCallback(
+    async (
+      containerId: string,
+      workingMap: Map<string, { exists: boolean; data: ContainerStock }>
+    ): Promise<{ exists: boolean; data: ContainerStock } | null> => {
+      if (!containerId) return null;
+      const cached = workingMap.get(containerId);
+      if (cached) return cached;
+
+      const inMem = containerStocks.find((c) => c.id === containerId);
+      let existingData: ContainerStock | null = inMem ? JSON.parse(JSON.stringify(inMem)) : null;
+
+      if (!existingData) {
+        try {
+          const snap = await getDoc(doc(db, 'containerStock', containerId));
+          if (snap.exists()) {
+            existingData = snap.data() as ContainerStock;
+          }
+        } catch {
+          return null;
+        }
+      }
+      if (!existingData) return null;
+
+      const entry = { exists: true, data: { ...existingData, logs: [...(existingData.logs || [])] } };
+      workingMap.set(containerId, entry);
+      return entry;
+    },
+    [containerStocks]
+  );
+
+  const writeContainerDraftsToBatch = useCallback(
+    (
+      batch: ReturnType<typeof writeBatch>,
+      workingMap: Map<string, { exists: boolean; data: ContainerStock }>
+    ) => {
+      const clampQty = (n: number) => Math.min(100_000_000, Math.max(0, Math.round(n || 0)));
+      for (const [containerId, entry] of workingMap.entries()) {
+        const ref = doc(db, 'containerStock', containerId);
+        const cleanLogs = (entry.data.logs || []).slice(-30).map((l) =>
+          stripUndefined({
+            ...l,
+            by: String(l.by || 'Staff').slice(0, 100),
+            ...(l.note ? { note: String(l.note).slice(0, 200) } : {}),
+          })
+        );
+        const baseFields = stripUndefined({
+          name: String(entry.data.name || '').trim().slice(0, 150),
+          category: entry.data.category,
+          stock: clampQty(entry.data.stock),
+          receivedTotal: clampQty(entry.data.receivedTotal),
+          dispatchedTotal: clampQty(entry.data.dispatchedTotal),
+          wastageTotal: clampQty(entry.data.wastageTotal),
+          ...(entry.data.lowAlert !== undefined ? { lowAlert: clampQty(entry.data.lowAlert) } : {}),
+          ...(entry.data.lastCheckAt !== undefined ? { lastCheckAt: entry.data.lastCheckAt } : {}),
+          ...(entry.data.lastCheckBy !== undefined
+            ? { lastCheckBy: String(entry.data.lastCheckBy).slice(0, 120) }
+            : {}),
+          logs: cleanLogs,
+          active: entry.data.active !== false,
+          updatedAt: serverTimestamp(),
+        });
+        if (entry.exists) {
+          batch.update(ref, baseFields);
+        } else {
+          batch.set(
+            ref,
+            stripUndefined({
+              id: containerId,
               ...baseFields,
               createdBy: actorUid,
               createdAt: serverTimestamp(),
@@ -1724,54 +1895,86 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       const isDispatchTransition = nextStage === 6 && o.stage < 6;
       const usesLabel = Boolean(o.mat?.l?.length || o.l);
       const usesOuter = Boolean(o.mat?.o?.length || o.o);
-      // Labels & outers were issued for the full planned batch (including any production wastage)
+      const containerCats: ContainerCategory[] = ['b', 'c', 't', 'j'];
+      const usedContainers: { cat: ContainerCategory; id: string }[] = isDispatchTransition
+        ? containerCats
+            .filter((cat) => Boolean(o.mat?.[cat]?.length || o[cat]))
+            .map((cat) => ({ cat, id: resolveOrderContainerId(o, cat) }))
+            .filter((x) => Boolean(x.id))
+        : [];
+      // Labels, outers & containers were issued for the full planned batch (including any production wastage)
       const dispatchedQty = o.batchQty && o.batchQty > 0 ? o.batchQty : o.qty;
 
       try {
-        if (isDispatchTransition && (usesLabel || usesOuter)) {
+        if (isDispatchTransition && (usesLabel || usesOuter || usedContainers.length > 0)) {
           const batch = writeBatch(db);
           batch.update(doc(db, 'orderItems', itemId), updatePayload);
-          const stockDrafts = new Map<string, { exists: boolean; data: PackingStock }>();
-          const draft = await loadOrInitStockDraft(o.product, stockDrafts);
           const nowTs = Date.now();
           const noteSuffix =
             dispatchedQty !== o.qty
               ? `${o.ord} · ${o.party} (Batch ${dispatchedQty.toLocaleString()} pcs)`
               : `${o.ord} · ${o.party}`;
 
-          if (usesLabel) {
-            const prev = draft.data.labelStock;
-            const next = Math.max(0, prev - dispatchedQty);
-            draft.data.labelStock = next;
-            draft.data.labelDispatchedTotal += dispatchedQty;
-            draft.data.logs.push({
-              t: nowTs,
-              type: 'l',
-              kind: 'dispatch',
-              delta: -dispatchedQty,
-              bookQty: next,
-              by: actorName,
-              note: prev < dispatchedQty ? `${noteSuffix} (prev stock ${prev.toLocaleString()})` : noteSuffix,
-              orderItemId: o.id,
-            });
+          if (usesLabel || usesOuter) {
+            const stockDrafts = new Map<string, { exists: boolean; data: PackingStock }>();
+            const draft = await loadOrInitStockDraft(o.product, stockDrafts);
+            if (usesLabel) {
+              const prev = draft.data.labelStock;
+              const next = Math.max(0, prev - dispatchedQty);
+              draft.data.labelStock = next;
+              draft.data.labelDispatchedTotal += dispatchedQty;
+              draft.data.logs.push({
+                t: nowTs,
+                type: 'l',
+                kind: 'dispatch',
+                delta: -dispatchedQty,
+                bookQty: next,
+                by: actorName,
+                note: prev < dispatchedQty ? `${noteSuffix} (prev stock ${prev.toLocaleString()})` : noteSuffix,
+                orderItemId: o.id,
+              });
+            }
+            if (usesOuter) {
+              const prev = draft.data.outerStock;
+              const next = Math.max(0, prev - dispatchedQty);
+              draft.data.outerStock = next;
+              draft.data.outerDispatchedTotal += dispatchedQty;
+              draft.data.logs.push({
+                t: nowTs + 1,
+                type: 'o',
+                kind: 'dispatch',
+                delta: -dispatchedQty,
+                bookQty: next,
+                by: actorName,
+                note: prev < dispatchedQty ? `${noteSuffix} (prev stock ${prev.toLocaleString()})` : noteSuffix,
+                orderItemId: o.id,
+              });
+            }
+            writeStockDraftsToBatch(batch, stockDrafts);
           }
-          if (usesOuter) {
-            const prev = draft.data.outerStock;
-            const next = Math.max(0, prev - dispatchedQty);
-            draft.data.outerStock = next;
-            draft.data.outerDispatchedTotal += dispatchedQty;
-            draft.data.logs.push({
-              t: nowTs + 1,
-              type: 'o',
-              kind: 'dispatch',
-              delta: -dispatchedQty,
-              bookQty: next,
-              by: actorName,
-              note: prev < dispatchedQty ? `${noteSuffix} (prev stock ${prev.toLocaleString()})` : noteSuffix,
-              orderItemId: o.id,
-            });
+
+          if (usedContainers.length > 0) {
+            const cntDrafts = new Map<string, { exists: boolean; data: ContainerStock }>();
+            for (let i = 0; i < usedContainers.length; i++) {
+              const draft = await loadOrInitContainerDraft(usedContainers[i].id, cntDrafts);
+              if (!draft) continue;
+              const prev = draft.data.stock;
+              const next = Math.max(0, prev - dispatchedQty);
+              draft.data.stock = next;
+              draft.data.dispatchedTotal += dispatchedQty;
+              draft.data.logs.push({
+                t: nowTs + 2 + i,
+                kind: 'dispatch',
+                delta: -dispatchedQty,
+                bookQty: next,
+                by: actorName,
+                note: prev < dispatchedQty ? `${o.product} · ${noteSuffix} (prev ${prev.toLocaleString()})` : `${o.product} · ${noteSuffix}`,
+                orderItemId: o.id,
+              });
+            }
+            writeContainerDraftsToBatch(batch, cntDrafts);
           }
-          writeStockDraftsToBatch(batch, stockDrafts);
+
           await batch.commit();
         } else {
           await updateDoc(doc(db, 'orderItems', itemId), updatePayload);
@@ -1783,7 +1986,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
               : `Ready to Dispatch: ${chosenFinal.toLocaleString()} pcs (0 wastage)`
             : chosenBatch && chosenBatch !== o.qty
               ? `Moved to ${STAGES[nextStage]} (${chosenBatch.toLocaleString()} pcs batch)`
-              : isDispatchTransition && (usesLabel || usesOuter)
+              : isDispatchTransition && (usesLabel || usesOuter || usedContainers.length > 0)
                 ? `Dispatched (${(o.finalQty || dispatchedQty).toLocaleString()} pcs ready · ${dispatchedQty.toLocaleString()} deducted from packing stock)`
                 : `Moved to ${STAGES[nextStage]}`,
           'success'
@@ -1792,7 +1995,18 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         reportFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
       }
     },
-    [actorName, can, loadOrInitStockDraft, orders, reportFirestoreError, showToast, writeStockDraftsToBatch]
+    [
+      actorName,
+      can,
+      loadOrInitContainerDraft,
+      loadOrInitStockDraft,
+      orders,
+      reportFirestoreError,
+      resolveOrderContainerId,
+      showToast,
+      writeContainerDraftsToBatch,
+      writeStockDraftsToBatch,
+    ]
   );
 
   const setOrderBatchQty = useCallback(
@@ -1903,19 +2117,32 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
 
       for (const ch of choices) {
         selectedLabels.push(ch.label);
+        const cntField =
+          isContainerCategory(ch.key) && ch.containerId
+            ? { containerId: ch.containerId.trim().slice(0, 128) }
+            : {};
         if (ch.mode === 'later') {
+          const hasRack = typeof ch.rackQty === 'number' && Number.isFinite(ch.rackQty) && ch.rackQty >= 0;
           matMap[ch.key] = [
             {
               vid: '',
-              vendor: 'To be ordered later',
+              vendor: 'To be checked / ordered',
               pendingOrder: true,
               type: ch.label,
               req: o.qty,
               qty: 0,
               od: todayIso,
               ed: todayIso,
-              rem: 'To be ordered separately',
+              rem: 'Pending physical check / vendor PO',
               rc: [],
+              ...(hasRack
+                ? {
+                    rackQty: Math.round(ch.rackQty!),
+                    checkedAt: now,
+                    checkedBy: actorName,
+                  }
+                : {}),
+              ...cntField,
             },
           ];
         } else if (ch.mode === 'inv') {
@@ -1937,6 +2164,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
               ed: todayIso,
               rem: '',
               rc: [{ t: now, q: av, rem: 'From own inventory', by: actorName }],
+              ...cntField,
             },
           ];
         } else {
@@ -1956,6 +2184,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
               ed: expIso,
               rem: '',
               rc: [],
+              ...cntField,
             },
           ];
         }
@@ -2105,17 +2334,30 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      // Save packing preference on product master (only for roles permitted to update products)
+      // Save packing preference & 1-time container links on product master (only for permitted roles)
       const canUpdateProd = can('masters') || can('order') || can('design');
       const prod = canUpdateProd
         ? products.find((p) => p.name.toLowerCase() === o.product.toLowerCase())
         : undefined;
       const nextPk = selectedLabels.join(', ').slice(0, 150);
-      if (prod && nextPk !== (prod.pk || '')) {
-        batch.update(doc(db, 'products', prod.id), {
-          pk: nextPk,
-          updatedAt: serverTimestamp(),
-        });
+      if (prod) {
+        const prodUpdate: Record<string, unknown> = {};
+        if (nextPk !== (prod.pk || '')) prodUpdate.pk = nextPk;
+        for (const ch of choices) {
+          if (isContainerCategory(ch.key) && ch.containerId) {
+            const field = getProductContainerField(ch.key);
+            const cleanCid = ch.containerId.trim().slice(0, 128);
+            if (cleanCid && cleanCid !== (prod[field] || '')) {
+              prodUpdate[field] = cleanCid;
+            }
+          }
+        }
+        if (Object.keys(prodUpdate).length > 0) {
+          batch.update(doc(db, 'products', prod.id), {
+            ...prodUpdate,
+            updatedAt: serverTimestamp(),
+          });
+        }
       }
 
       try {
@@ -2141,6 +2383,349 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     [actorName, actorUid, cacheOrderMedia, can, fetchOrderMedia, mediaCache, orders, parties, products, reportFirestoreError, showToast, vendors]
   );
 
+  const fetchProductMaterialPhotos = useCallback(
+    async (productName: string): Promise<Partial<Record<MaterialKey, string>>> => {
+      if (!productName.trim()) return {};
+      const out: Partial<Record<MaterialKey, string>> = {};
+      await Promise.all(
+        MATERIAL_TYPES.map(async ({ key }) => {
+          const docId = getMaterialPhotoId(productName, key);
+          const cached = mediaCacheRef.current[docId];
+          if (cached?.designPhoto) {
+            out[key] = cached.designPhoto;
+            return;
+          }
+          const media = await fetchOrderMedia(docId).catch(() => null);
+          if (media?.designPhoto) {
+            out[key] = media.designPhoto;
+          }
+        })
+      );
+      return out;
+    },
+    [fetchOrderMedia]
+  );
+
+  const saveProductMaterialPhoto = useCallback(
+    async (productName: string, key: MaterialKey, photo: string) => {
+      if (!can('order') && !can('design') && !can('material') && !can('production') && !can('admin')) {
+        throw new Error('You do not have permission to upload packing photos.');
+      }
+      if (!productName.trim() || !photo) return;
+      const docId = getMaterialPhotoId(productName, key);
+      const payload: OrderMedia = {
+        itemId: docId,
+        designPhoto: photo,
+        refPhoto: '',
+        updatedBy: actorUid,
+        updatedAt: serverTimestamp(),
+      };
+      await setDoc(doc(db, 'orderMedia', docId), stripUndefined(payload));
+      cacheOrderMedia(docId, payload);
+      const label = MATERIAL_TYPES.find((m) => m.key === key)?.label || 'Material';
+      showToast(`${label} photo saved permanently`, 'success');
+    },
+    [actorUid, cacheOrderMedia, can, showToast]
+  );
+
+  const sendOrderToPackingCheck = useCallback(
+    async (
+      itemId: string,
+      materialKeys: MaterialKey[],
+      designPhoto: string,
+      delayReason?: string,
+      options?: { photoChanged?: boolean; rackCounts?: Partial<Record<MaterialKey, number>> }
+    ) => {
+      const o = orders.find((x) => x.id === itemId);
+      if (!o) throw new Error('Order item not found.');
+      const isOwnCompany = getOrderCompanyType(o, parties) === 'own';
+      if (!can('design') && !can('material') && !(can('order') && (Boolean(o.rep) || isOwnCompany))) {
+        throw new Error('You do not have permission to send orders to packing check.');
+      }
+      if (!materialKeys.length) {
+        throw new Error('Select at least one packing material (Label, Outer, Bottle, Cap, etc.).');
+      }
+      if (!designPhoto && !o.hasPhoto) {
+        throw new Error('Final Design Artwork photo is mandatory before sending to packing check.');
+      }
+
+      const todayIso = isoDate(todayMidnightMs());
+      const now = Date.now();
+      const matMap: Partial<Record<MaterialKey, MaterialOrder[]>> = {};
+      const selectedLabels: string[] = [];
+
+      for (const key of materialKeys) {
+        const label = MATERIAL_TYPES.find((m) => m.key === key)?.label || key.toUpperCase();
+        selectedLabels.push(label);
+        const existing = o.mat?.[key]?.[0];
+        if (existing && !existing.pendingOrder) {
+          matMap[key] = o.mat![key]!;
+          continue;
+        }
+        const rawRack = options?.rackCounts?.[key];
+        const hasRack = typeof rawRack === 'number' && Number.isFinite(rawRack) && rawRack >= 0;
+        const roundedRack = hasRack ? Math.round(rawRack!) : undefined;
+        matMap[key] = [
+          {
+            vid: '',
+            vendor: hasRack
+              ? roundedRack! >= o.qty
+                ? 'Rack ready — confirm use'
+                : `Order ${Math.max(0, o.qty - roundedRack!).toLocaleString()} pcs`
+              : 'Pending physical check',
+            pendingOrder: true,
+            type: label,
+            req: o.qty,
+            qty: 0,
+            od: todayIso,
+            ed: todayIso,
+            rem: 'Physical check pending',
+            rc: [],
+            ...(hasRack
+              ? {
+                  rackQty: roundedRack,
+                  checkedAt: now,
+                  checkedBy: actorName,
+                }
+              : existing?.rackQty !== undefined
+                ? {
+                    rackQty: existing.rackQty,
+                    checkedAt: existing.checkedAt,
+                    checkedBy: existing.checkedBy,
+                  }
+                : {}),
+          },
+        ];
+      }
+
+      const lateDays = getDesignDelayDays(o);
+      const extraEvents = [...o.tl];
+      if (lateDays > 0 && delayReason?.trim()) {
+        extraEvents.push({
+          t: now,
+          act: 'Design delay reason',
+          by: actorName,
+          from: STAGES[o.stage],
+          to: STAGES[o.stage],
+          note: `Design ${lateDays} day${lateDays > 1 ? 's' : ''} late because ${delayReason.trim()}`,
+        });
+      }
+      extraEvents.push({
+        t: now + 1,
+        act: 'Sent to Packing Check',
+        by: actorName,
+        from: STAGES[o.stage],
+        to: STAGES[2],
+        note: `To check: ${selectedLabels.join(', ')}`,
+      });
+
+      const batch = writeBatch(db);
+      const canSetDesignMeta =
+        can('design') ||
+        can('material') ||
+        can('admin') ||
+        (can('order') && (Boolean(o.rep) || isOwnCompany));
+
+      const itemUpdate: Record<string, unknown> = {
+        stage: 2,
+        mat: matMap,
+        l: !matMap.l || matMap.l.every((m) => getMaterialPendingQty(m) === 0),
+        o: !matMap.o || matMap.o.every((m) => getMaterialPendingQty(m) === 0),
+        s: !matMap.s || matMap.s.every((m) => getMaterialPendingQty(m) === 0),
+        t: !matMap.t || matMap.t.every((m) => getMaterialPendingQty(m) === 0),
+        b: !matMap.b || matMap.b.every((m) => getMaterialPendingQty(m) === 0),
+        c: !matMap.c || matMap.c.every((m) => getMaterialPendingQty(m) === 0),
+        j: !matMap.j || matMap.j.every((m) => getMaterialPendingQty(m) === 0),
+        ...(canSetDesignMeta
+          ? {
+              hasRef: designPhoto ? false : Boolean(o.hasRef),
+              hasPhoto: designPhoto ? true : Boolean(o.hasPhoto),
+            }
+          : {}),
+        tl: extraEvents.slice(-80),
+        updatedAt: serverTimestamp(),
+      };
+      if (canSetDesignMeta && lateDays > 0 && delayReason?.trim()) {
+        itemUpdate.delayWhy = delayReason.trim().slice(0, 300);
+        itemUpdate.dDelay = lateDays;
+        itemUpdate.delayLogged = true;
+      }
+
+      batch.update(doc(db, 'orderItems', itemId), stripUndefined(itemUpdate));
+
+      const canWriteMedia = can('order') || can('design') || can('material') || can('production');
+      let updatedMedia: OrderMedia | null = null;
+      if (
+        canWriteMedia &&
+        designPhoto &&
+        (options?.photoChanged || (!mediaCache[itemId]?.designPhoto && !o.hasPhoto))
+      ) {
+        const existingMedia =
+          mediaCache[itemId] || (await fetchOrderMedia(itemId).catch(() => null));
+        updatedMedia = {
+          itemId,
+          refPhoto: existingMedia?.refPhoto || '',
+          designPhoto,
+          updatedBy: actorUid,
+          updatedAt: serverTimestamp(),
+        };
+        batch.set(doc(db, 'orderMedia', itemId), stripUndefined(updatedMedia));
+      }
+
+      let updatedPmMedia: OrderMedia | null = null;
+      const pmId = getProductMediaId(o.product);
+      if (canWriteMedia && designPhoto) {
+        const existingPm =
+          mediaCacheRef.current[pmId] || (await fetchOrderMedia(pmId).catch(() => null));
+        if (options?.photoChanged || !existingPm?.designPhoto) {
+          updatedPmMedia = {
+            itemId: pmId,
+            refPhoto: existingPm?.refPhoto || '',
+            designPhoto,
+            updatedBy: actorUid,
+            updatedAt: serverTimestamp(),
+          };
+          batch.set(doc(db, 'orderMedia', pmId), stripUndefined(updatedPmMedia));
+        }
+      }
+
+      const canUpdateProd = can('masters') || can('order') || can('design');
+      const prod = canUpdateProd
+        ? products.find((p) => p.name.toLowerCase() === o.product.toLowerCase())
+        : undefined;
+      const nextPk = selectedLabels.join(', ').slice(0, 150);
+      if (prod && nextPk !== (prod.pk || '')) {
+        batch.update(doc(db, 'products', prod.id), {
+          pk: nextPk,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      try {
+        await batch.commit();
+        if (updatedMedia) cacheOrderMedia(itemId, updatedMedia);
+        if (updatedPmMedia) cacheOrderMedia(pmId, updatedPmMedia);
+        showToast('Sent to Packing Check — moved out of Designing', 'success');
+      } catch (err) {
+        reportFirestoreError(err, OperationType.WRITE, `orderItems/${itemId}`);
+      }
+    },
+    [actorName, actorUid, cacheOrderMedia, can, fetchOrderMedia, mediaCache, orders, parties, products, reportFirestoreError, showToast]
+  );
+
+  const savePackingCheckQty = useCallback(
+    async (
+      itemId: string,
+      key: MaterialKey,
+      index: number,
+      physicalQty: number,
+      note = ''
+    ): Promise<{ need: number; counted: number; shortfall: number }> => {
+      if (
+        !can('material') &&
+        !can('production') &&
+        !can('order') &&
+        !can('design') &&
+        !can('admin')
+      ) {
+        throw new Error('You do not have permission to save physical counts.');
+      }
+      const o = orders.find((x) => x.id === itemId);
+      if (!o || !o.mat?.[key]?.[index]) {
+        throw new Error('Material item not found.');
+      }
+      const counted = Math.min(100_000_000, Math.max(0, Math.round(Number(physicalQty) || 0)));
+      const need = o.mat[key]![index].req || o.qty || 0;
+      const shortfall = Math.max(0, need - counted);
+      const matName = getMaterialDisplayName(o, key);
+      const now = Date.now();
+
+      const matCopy: Partial<Record<MaterialKey, MaterialOrder[]>> = JSON.parse(JSON.stringify(o.mat));
+      const m = matCopy[key]![index];
+      m.rackQty = counted;
+      m.checkedAt = now;
+      m.checkedBy = actorName;
+      if (m.pendingOrder) {
+        m.vendor =
+          shortfall === 0
+            ? 'Rack ready — confirm use'
+            : `Order ${shortfall.toLocaleString()} pcs`;
+      }
+
+      const tl = [
+        ...o.tl,
+        {
+          t: now,
+          act: `${matName} physical check saved`,
+          by: actorName,
+          from: STAGES[o.stage],
+          to: STAGES[o.stage],
+          note:
+            shortfall === 0
+              ? `Counted: ${counted.toLocaleString()} pcs (Ready for ${need.toLocaleString()} order)${note.trim() ? ` · ${note.trim()}` : ''}`
+              : `Counted: ${counted.toLocaleString()} pcs · Order needed: ${shortfall.toLocaleString()} pcs${note.trim() ? ` · ${note.trim()}` : ''}`,
+        },
+      ].slice(-80);
+
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'orderItems', itemId), {
+        mat: matCopy,
+        tl,
+        updatedAt: serverTimestamp(),
+      });
+
+      // Keep Label & Outer stock ledger synced automatically when counted
+      if (key === 'l' || key === 'o') {
+        const stockDrafts = new Map<string, { exists: boolean; data: PackingStock }>();
+        const draft = await loadOrInitStockDraft(o.product, stockDrafts);
+        const bookQty = key === 'l' ? draft.data.labelStock : draft.data.outerStock;
+        const isOpening = key === 'l' ? !draft.data.lastLabelCheckAt && bookQty === 0 : !draft.data.lastOuterCheckAt && bookQty === 0;
+        const diff = counted - bookQty;
+        const wastage = isOpening ? 0 : diff < 0 ? Math.abs(diff) : 0;
+        const excess = isOpening ? 0 : diff > 0 ? diff : 0;
+        if (key === 'l') {
+          draft.data.labelStock = counted;
+          draft.data.lastLabelCheckAt = now;
+          draft.data.lastLabelCheckBy = actorName;
+          if (isOpening) draft.data.labelReceivedTotal += counted;
+          else if (wastage > 0) draft.data.labelWastageTotal += wastage;
+          else if (excess > 0) draft.data.labelReceivedTotal += excess;
+        } else {
+          draft.data.outerStock = counted;
+          draft.data.lastOuterCheckAt = now;
+          draft.data.lastOuterCheckBy = actorName;
+          if (isOpening) draft.data.outerReceivedTotal += counted;
+          else if (wastage > 0) draft.data.outerWastageTotal += wastage;
+          else if (excess > 0) draft.data.outerReceivedTotal += excess;
+        }
+        draft.data.logs.push({
+          t: now,
+          type: key,
+          kind: isOpening ? 'opening' : 'check',
+          delta: diff,
+          bookQty,
+          physicalQty: counted,
+          wastage: wastage > 0 ? wastage : undefined,
+          excess: excess > 0 ? excess : undefined,
+          by: actorName,
+          note: note.trim() || `Physical check for ${o.ord}`,
+          orderItemId: o.id,
+        });
+        writeStockDraftsToBatch(batch, stockDrafts);
+      }
+
+      await batch.commit();
+      showToast(
+        shortfall === 0
+          ? `${matName}: ${counted.toLocaleString()} pcs available (Ready ✓)`
+          : `${matName}: Counted ${counted.toLocaleString()} · Order ${shortfall.toLocaleString()} pcs`,
+        'success'
+      );
+      return { need, counted, shortfall };
+    },
+    [actorName, can, loadOrInitStockDraft, orders, showToast, writeStockDraftsToBatch]
+  );
+
   const addExtraMaterial = useCallback(
     async (itemId: string, ch: MaterialChoiceInput) => {
       const o = orders.find((x) => x.id === itemId);
@@ -2156,6 +2741,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       const todayIso = isoDate(todayMidnightMs());
       const now = Date.now();
 
+      const cntField =
+        isContainerCategory(ch.key) && ch.containerId
+          ? { containerId: ch.containerId.trim().slice(0, 128) }
+          : {};
       let matOrder: MaterialOrder;
       if (ch.mode === 'inv') {
         const av = ch.invAvailable || 0;
@@ -2172,6 +2761,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           od: todayIso,
           ed: todayIso,
           rc: [{ t: now, q: av, rem: 'From own inventory', by: actorName }],
+          ...cntField,
         };
       } else {
         const v = vendors.find((x) => x.id === ch.vendorId);
@@ -2187,6 +2777,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           od: todayIso,
           ed: isoDate(todayMidnightMs() + (v.days || 15) * DAY_MS),
           rc: [],
+          ...cntField,
         };
       }
 
@@ -2223,6 +2814,111 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     [actorName, can, orders, parties, reportFirestoreError, showToast, vendors]
   );
 
+  const addPendingMaterialToItem = useCallback(
+    async (itemId: string, key: MaterialKey) => {
+      const o = orders.find((x) => x.id === itemId);
+      if (!o) throw new Error('Order item not found.');
+      const isOwnCompany = getOrderCompanyType(o, parties) === 'own';
+      if (
+        !can('material') &&
+        !(can('design') && o.stage <= 2) &&
+        !(can('order') && (Boolean(o.rep) || isOwnCompany) && o.stage <= 2)
+      ) {
+        throw new Error('You do not have permission to add packing materials.');
+      }
+      const label = MATERIAL_TYPES.find((m) => m.key === key)?.label || key.toUpperCase();
+      const todayIso = isoDate(todayMidnightMs());
+      const now = Date.now();
+      const nextMat: Partial<Record<MaterialKey, MaterialOrder[]>> = { ...(o.mat || {}) };
+      const pendingEntry: MaterialOrder = {
+        vid: '',
+        vendor: 'Pending physical check',
+        pendingOrder: true,
+        type: label,
+        req: o.qty,
+        qty: 0,
+        od: todayIso,
+        ed: todayIso,
+        rem: 'Physical check pending',
+        rc: [],
+      };
+      nextMat[key] = [...(nextMat[key] || []), pendingEntry];
+      const nextTl = [
+        ...o.tl,
+        {
+          t: now,
+          act: `${label} added to check sheet`,
+          by: actorName,
+          from: STAGES[o.stage],
+          to: STAGES[o.stage],
+          note: `Required: ${o.qty.toLocaleString()} pcs`,
+        },
+      ].slice(-80);
+      try {
+        await updateDoc(doc(db, 'orderItems', itemId), {
+          mat: stripUndefined(nextMat),
+          [key]: false,
+          tl: nextTl,
+          updatedAt: serverTimestamp(),
+        });
+        showToast(`${label} added to checklist`, 'success');
+      } catch (err) {
+        reportFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
+      }
+    },
+    [actorName, can, orders, parties, reportFirestoreError, showToast]
+  );
+
+  const removeMaterialFromItem = useCallback(
+    async (itemId: string, key: MaterialKey, index: number) => {
+      const o = orders.find((x) => x.id === itemId);
+      if (!o || !o.mat?.[key]?.[index]) throw new Error('Packing material row not found.');
+      const isOwnCompany = getOrderCompanyType(o, parties) === 'own';
+      if (
+        !can('material') &&
+        !(can('design') && o.stage <= 2) &&
+        !(can('order') && (Boolean(o.rep) || isOwnCompany) && o.stage <= 2)
+      ) {
+        throw new Error('You do not have permission to remove packing materials.');
+      }
+      const target = o.mat[key]![index];
+      const label = target.type || MATERIAL_TYPES.find((m) => m.key === key)?.label || key.toUpperCase();
+      const now = Date.now();
+      const nextMat: Partial<Record<MaterialKey, MaterialOrder[]>> = { ...(o.mat || {}) };
+      const updatedArr = (nextMat[key] || []).filter((_, i) => i !== index);
+      if (updatedArr.length > 0) {
+        nextMat[key] = updatedArr;
+      } else {
+        delete nextMat[key];
+      }
+      const flagReady =
+        !nextMat[key] || nextMat[key]!.every((m) => getMaterialPendingQty(m) === 0);
+      const nextTl = [
+        ...o.tl,
+        {
+          t: now,
+          act: `${label} removed from packing checklist`,
+          by: actorName,
+          from: STAGES[o.stage],
+          to: STAGES[o.stage],
+          note: target.pendingOrder ? 'Removed before ordering' : `Removed (${target.vendor})`,
+        },
+      ].slice(-80);
+      try {
+        await updateDoc(doc(db, 'orderItems', itemId), {
+          mat: stripUndefined(nextMat),
+          [key]: flagReady,
+          tl: nextTl,
+          updatedAt: serverTimestamp(),
+        });
+        showToast(`${label} removed`, 'success');
+      } catch (err) {
+        reportFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
+      }
+    },
+    [actorName, can, orders, parties, reportFirestoreError, showToast]
+  );
+
   const placePendingMaterialOrder = useCallback(
     async (itemId: string, key: MaterialKey, index: number, ch: MaterialChoiceInput) => {
       const o = orders.find((x) => x.id === itemId);
@@ -2239,6 +2935,11 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       const now = Date.now();
       const matName = getMaterialDisplayName(o, key);
 
+      const prevCntId = o.mat[key][index]?.containerId;
+      const resolvedCntId =
+        isContainerCategory(key) && (ch.containerId || prevCntId)
+          ? { containerId: (ch.containerId || prevCntId || '').trim().slice(0, 128) }
+          : {};
       let matOrder: MaterialOrder;
       if (ch.mode === 'inv') {
         const av = ch.invAvailable || 0;
@@ -2255,6 +2956,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           od: todayIso,
           ed: todayIso,
           rc: [{ t: now, q: av, rem: 'From own inventory', by: actorName }],
+          ...resolvedCntId,
         };
       } else {
         const v = vendors.find((x) => x.id === ch.vendorId);
@@ -2270,6 +2972,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           od: todayIso,
           ed: isoDate(todayMidnightMs() + (v.days || 15) * DAY_MS),
           rc: [],
+          ...resolvedCntId,
         };
       }
 
@@ -2418,6 +3121,27 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
             });
           }
           writeStockDraftsToBatch(batch, stockDrafts);
+        } else if (isContainerCategory(key)) {
+          const cid = m.containerId || resolveOrderContainerId(o, key);
+          if (cid) {
+            const cntDrafts = new Map<string, { exists: boolean; data: ContainerStock }>();
+            const draft = await loadOrInitContainerDraft(cid, cntDrafts);
+            if (draft) {
+              const cleanNote = note.trim();
+              draft.data.stock += qty;
+              draft.data.receivedTotal += qty;
+              draft.data.logs.push({
+                t: now,
+                kind: 'receipt',
+                delta: qty,
+                bookQty: draft.data.stock,
+                by: actorName,
+                note: `${o.product} · ${o.ord} · ${m.vendor}${cleanNote ? ` · ${cleanNote}` : ''}`,
+                orderItemId: o.id,
+              });
+              writeContainerDraftsToBatch(batch, cntDrafts);
+            }
+          }
         }
 
         await batch.commit();
@@ -2431,7 +3155,18 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         reportFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
       }
     },
-    [actorName, can, loadOrInitStockDraft, orders, reportFirestoreError, showToast, writeStockDraftsToBatch]
+    [
+      actorName,
+      can,
+      loadOrInitContainerDraft,
+      loadOrInitStockDraft,
+      orders,
+      reportFirestoreError,
+      resolveOrderContainerId,
+      showToast,
+      writeContainerDraftsToBatch,
+      writeStockDraftsToBatch,
+    ]
   );
 
   const closeMaterialShort = useCallback(
@@ -2506,6 +3241,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
 
       const batch = writeBatch(db);
       const stockDrafts = new Map<string, { exists: boolean; data: PackingStock }>();
+      const cntDrafts = new Map<string, { exists: boolean; data: ContainerStock }>();
       const now = Date.now();
       let movedToProd = 0;
 
@@ -2558,6 +3294,24 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
                   orderItemId: o.id,
                 });
               }
+            } else if (isContainerCategory(key)) {
+              const cid = m.containerId || resolveOrderContainerId(o, key);
+              if (cid) {
+                const draft = await loadOrInitContainerDraft(cid, cntDrafts);
+                if (draft) {
+                  draft.data.stock += qtyReceived;
+                  draft.data.receivedTotal += qtyReceived;
+                  draft.data.logs.push({
+                    t: now + idx,
+                    kind: 'receipt',
+                    delta: qtyReceived,
+                    bookQty: draft.data.stock,
+                    by: actorName,
+                    note: `Bill ${billNo.trim()} (${billDate}) · ${o.product} · ${o.ord}`,
+                    orderItemId: o.id,
+                  });
+                }
+              }
             }
           }
           if (closeShort) m.closed = true;
@@ -2605,6 +3359,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       }
 
       writeStockDraftsToBatch(batch, stockDrafts);
+      writeContainerDraftsToBatch(batch, cntDrafts);
 
       try {
         await batch.commit();
@@ -2616,7 +3371,18 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         reportFirestoreError(err, OperationType.WRITE, 'orderItems');
       }
     },
-    [actorName, can, loadOrInitStockDraft, orders, reportFirestoreError, showToast, writeStockDraftsToBatch]
+    [
+      actorName,
+      can,
+      loadOrInitContainerDraft,
+      loadOrInitStockDraft,
+      orders,
+      reportFirestoreError,
+      resolveOrderContainerId,
+      showToast,
+      writeContainerDraftsToBatch,
+      writeStockDraftsToBatch,
+    ]
   );
 
   const reconcilePackingStock = useCallback(
@@ -2870,6 +3636,249 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       }
     },
     [can, packingStocks, reportFirestoreError, showToast]
+  );
+
+  const saveContainerStock = useCallback(
+    async ({
+      id,
+      name,
+      category,
+      openingStock = 0,
+      lowAlert,
+    }: {
+      id?: string;
+      name: string;
+      category: ContainerCategory;
+      openingStock?: number;
+      lowAlert?: number;
+    }): Promise<ContainerStock> => {
+      if (
+        !can('material') &&
+        !can('production') &&
+        !can('order') &&
+        !can('design') &&
+        !can('masters') &&
+        !can('admin')
+      ) {
+        throw new Error('You do not have permission to manage container stock.');
+      }
+      const cleanName = name.trim().slice(0, 150);
+      if (!cleanName) throw new Error('Container name is required.');
+      const cleanAlert =
+        lowAlert !== undefined && Number.isFinite(lowAlert) && lowAlert >= 0
+          ? Math.min(100_000_000, Math.round(lowAlert))
+          : undefined;
+      const cleanOpening = Math.min(100_000_000, Math.max(0, Math.round(Number(openingStock) || 0)));
+
+      if (id) {
+        const existing = containerStocks.find((c) => c.id === id);
+        if (!existing) throw new Error('Container item not found.');
+        const dup = containerStocks.some(
+          (c) =>
+            c.id !== id &&
+            c.category === category &&
+            c.name.trim().toLowerCase() === cleanName.toLowerCase()
+        );
+        if (dup) throw new Error('A container with this name already exists.');
+        const updateData = stripUndefined({
+          name: cleanName,
+          category,
+          ...(cleanAlert !== undefined ? { lowAlert: cleanAlert } : {}),
+          updatedAt: serverTimestamp(),
+        });
+        await updateDoc(doc(db, 'containerStock', id), updateData);
+        showToast(`${cleanName} updated`, 'success');
+        return { ...existing, name: cleanName, category, ...(cleanAlert !== undefined ? { lowAlert: cleanAlert } : {}) };
+      }
+
+      const targetId = getContainerStockId(category, cleanName);
+      const existing = containerStocks.find((c) => c.id === targetId);
+      if (existing) {
+        throw new Error(`"${existing.name}" already exists in stock.`);
+      }
+      const now = Date.now();
+      const logs: ContainerStockLog[] =
+        cleanOpening > 0
+          ? [
+              {
+                t: now,
+                kind: 'check',
+                delta: cleanOpening,
+                bookQty: cleanOpening,
+                physicalQty: cleanOpening,
+                by: actorName,
+                note: 'Opening stock',
+              },
+            ]
+          : [];
+      const docData: ContainerStock = {
+        id: targetId,
+        name: cleanName,
+        category,
+        stock: cleanOpening,
+        receivedTotal: cleanOpening,
+        dispatchedTotal: 0,
+        wastageTotal: 0,
+        ...(cleanAlert !== undefined ? { lowAlert: cleanAlert } : {}),
+        ...(cleanOpening > 0 ? { lastCheckAt: now, lastCheckBy: actorName } : {}),
+        logs,
+        active: true,
+        createdBy: actorUid,
+      };
+      await setDoc(
+        doc(db, 'containerStock', targetId),
+        stripUndefined({
+          ...docData,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        })
+      );
+      showToast(`${cleanName} added to stock`, 'success');
+      return docData;
+    },
+    [actorName, actorUid, can, containerStocks, showToast]
+  );
+
+  const reconcileContainerStock = useCallback(
+    async ({
+      containerId,
+      physicalQty: rawPhysicalQty,
+      note = '',
+      orderItemId,
+    }: {
+      containerId: string;
+      physicalQty: number;
+      note?: string;
+      orderItemId?: string;
+    }) => {
+      if (
+        !can('material') &&
+        !can('production') &&
+        !can('order') &&
+        !can('design') &&
+        !can('admin')
+      ) {
+        throw new Error('You do not have permission to update container stock.');
+      }
+      const physicalQty = Math.min(100_000_000, Math.max(0, Math.round(Number(rawPhysicalQty) || 0)));
+      const cntDrafts = new Map<string, { exists: boolean; data: ContainerStock }>();
+      const draft = await loadOrInitContainerDraft(containerId, cntDrafts);
+      if (!draft) throw new Error('Container item not found.');
+
+      const bookQty = draft.data.stock;
+      const isFirstCheck = !draft.data.lastCheckAt && bookQty === 0;
+      const diff = physicalQty - bookQty;
+      const wastage = isFirstCheck ? 0 : diff < 0 ? Math.abs(diff) : 0;
+      const excess = isFirstCheck ? 0 : diff > 0 ? diff : 0;
+      const now = Date.now();
+      const cleanNote = note.trim();
+
+      draft.data.stock = physicalQty;
+      draft.data.lastCheckAt = now;
+      draft.data.lastCheckBy = actorName;
+      if (isFirstCheck) {
+        draft.data.receivedTotal += physicalQty;
+      } else if (wastage > 0) {
+        draft.data.wastageTotal += wastage;
+      } else if (excess > 0) {
+        draft.data.receivedTotal += excess;
+      }
+
+      const logKind: ContainerStockLog['kind'] = isFirstCheck ? 'opening' : 'check';
+      draft.data.logs.push({
+        t: now,
+        kind: logKind,
+        delta: diff,
+        bookQty,
+        physicalQty,
+        wastage: wastage > 0 ? wastage : undefined,
+        excess: excess > 0 ? excess : undefined,
+        by: actorName,
+        note: cleanNote || (isFirstCheck ? 'Opening physical count' : wastage > 0 ? 'Short on physical check' : excess > 0 ? 'Extra found on check' : 'Physical count matched'),
+        orderItemId,
+      });
+
+      const batch = writeBatch(db);
+      writeContainerDraftsToBatch(batch, cntDrafts);
+      await batch.commit();
+      showToast(
+        wastage > 0
+          ? `${draft.data.name}: updated to ${physicalQty.toLocaleString()} (${wastage.toLocaleString()} wastage)`
+          : `${draft.data.name}: stock updated to ${physicalQty.toLocaleString()} pcs`,
+        'success'
+      );
+      return { bookQty, physicalQty, wastage, excess };
+    },
+    [actorName, can, loadOrInitContainerDraft, showToast, writeContainerDraftsToBatch]
+  );
+
+  const addContainerStockReceipt = useCallback(
+    async ({ containerId, qty: rawQty, note = '' }: { containerId: string; qty: number; note?: string }) => {
+      if (!can('material') && !can('production') && !can('order') && !can('admin')) {
+        throw new Error('You do not have permission to add container stock.');
+      }
+      const qty = Math.min(100_000_000, Math.round(Number(rawQty) || 0));
+      if (!(qty > 0)) throw new Error('Enter a valid quantity to add.');
+      const cntDrafts = new Map<string, { exists: boolean; data: ContainerStock }>();
+      const draft = await loadOrInitContainerDraft(containerId, cntDrafts);
+      if (!draft) throw new Error('Container item not found.');
+
+      draft.data.stock += qty;
+      draft.data.receivedTotal += qty;
+      draft.data.logs.push({
+        t: Date.now(),
+        kind: 'receipt',
+        delta: qty,
+        bookQty: draft.data.stock,
+        by: actorName,
+        note: note.trim() || 'Manual stock added',
+      });
+
+      const batch = writeBatch(db);
+      writeContainerDraftsToBatch(batch, cntDrafts);
+      await batch.commit();
+      showToast(`+${qty.toLocaleString()} ${draft.data.name} added`, 'success');
+    },
+    [actorName, can, loadOrInitContainerDraft, showToast, writeContainerDraftsToBatch]
+  );
+
+  const deleteContainerStock = useCallback(
+    async (containerId: string) => {
+      if (!can('admin')) throw new Error('Only Admin can delete container items.');
+      const item = containerStocks.find((c) => c.id === containerId);
+      if (!item) return;
+      try {
+        await deleteDoc(doc(db, 'containerStock', containerId));
+        showToast(`"${item.name}" deleted from container stock`, 'info');
+      } catch (err) {
+        reportFirestoreError(err, OperationType.DELETE, `containerStock/${containerId}`);
+      }
+    },
+    [can, containerStocks, reportFirestoreError, showToast]
+  );
+
+  const linkProductContainer = useCallback(
+    async (productName: string, category: ContainerCategory, containerId: string) => {
+      if (!can('masters') && !can('order') && !can('design') && !can('admin')) {
+        return;
+      }
+      const prod = products.find(
+        (p) => p.name.trim().toLowerCase() === productName.trim().toLowerCase()
+      );
+      if (!prod) return;
+      const field = getProductContainerField(category);
+      const cleanCid = containerId.trim().slice(0, 128);
+      if (cleanCid === (prod[field] || '')) return;
+      try {
+        await updateDoc(doc(db, 'products', prod.id), {
+          [field]: cleanCid ? cleanCid : deleteField(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        reportFirestoreError(err, OperationType.UPDATE, `products/${prod.id}`);
+      }
+    },
+    [can, products, reportFirestoreError]
   );
 
   const saveDesignDelayReason = useCallback(
@@ -3128,45 +4137,73 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       const revertingFromDispatched = o.stage === 6 && targetStage < 6;
       const usesLabel = Boolean(o.mat?.l?.length || o.l);
       const usesOuter = Boolean(o.mat?.o?.length || o.o);
+      const containerCats: ContainerCategory[] = ['b', 'c', 't', 'j'];
+      const usedContainers: { cat: ContainerCategory; id: string }[] = revertingFromDispatched
+        ? containerCats
+            .filter((cat) => Boolean(o.mat?.[cat]?.length || o[cat]))
+            .map((cat) => ({ cat, id: resolveOrderContainerId(o, cat) }))
+            .filter((x) => Boolean(x.id))
+        : [];
       const dispatchedQty = o.batchQty && o.batchQty > 0 ? o.batchQty : o.qty;
 
       try {
-        if (revertingFromDispatched && (usesLabel || usesOuter)) {
+        if (revertingFromDispatched && (usesLabel || usesOuter || usedContainers.length > 0)) {
           const batch = writeBatch(db);
           batch.update(doc(db, 'orderItems', itemId), updatePayload);
-          const stockDrafts = new Map<string, { exists: boolean; data: PackingStock }>();
-          const draft = await loadOrInitStockDraft(o.product, stockDrafts);
           const nowTs = Date.now();
           const revNote = `Reverted dispatch ${o.ord} (${reason.trim()})`;
-          if (usesLabel) {
-            draft.data.labelStock += dispatchedQty;
-            draft.data.labelDispatchedTotal = Math.max(0, draft.data.labelDispatchedTotal - dispatchedQty);
-            draft.data.logs.push({
-              t: nowTs,
-              type: 'l',
-              kind: 'revert',
-              delta: dispatchedQty,
-              bookQty: draft.data.labelStock,
-              by: actorName,
-              note: revNote,
-              orderItemId: o.id,
-            });
+          if (usesLabel || usesOuter) {
+            const stockDrafts = new Map<string, { exists: boolean; data: PackingStock }>();
+            const draft = await loadOrInitStockDraft(o.product, stockDrafts);
+            if (usesLabel) {
+              draft.data.labelStock += dispatchedQty;
+              draft.data.labelDispatchedTotal = Math.max(0, draft.data.labelDispatchedTotal - dispatchedQty);
+              draft.data.logs.push({
+                t: nowTs,
+                type: 'l',
+                kind: 'revert',
+                delta: dispatchedQty,
+                bookQty: draft.data.labelStock,
+                by: actorName,
+                note: revNote,
+                orderItemId: o.id,
+              });
+            }
+            if (usesOuter) {
+              draft.data.outerStock += dispatchedQty;
+              draft.data.outerDispatchedTotal = Math.max(0, draft.data.outerDispatchedTotal - dispatchedQty);
+              draft.data.logs.push({
+                t: nowTs + 1,
+                type: 'o',
+                kind: 'revert',
+                delta: dispatchedQty,
+                bookQty: draft.data.outerStock,
+                by: actorName,
+                note: revNote,
+                orderItemId: o.id,
+              });
+            }
+            writeStockDraftsToBatch(batch, stockDrafts);
           }
-          if (usesOuter) {
-            draft.data.outerStock += dispatchedQty;
-            draft.data.outerDispatchedTotal = Math.max(0, draft.data.outerDispatchedTotal - dispatchedQty);
-            draft.data.logs.push({
-              t: nowTs + 1,
-              type: 'o',
-              kind: 'revert',
-              delta: dispatchedQty,
-              bookQty: draft.data.outerStock,
-              by: actorName,
-              note: revNote,
-              orderItemId: o.id,
-            });
+          if (usedContainers.length > 0) {
+            const cntDrafts = new Map<string, { exists: boolean; data: ContainerStock }>();
+            for (let i = 0; i < usedContainers.length; i++) {
+              const draft = await loadOrInitContainerDraft(usedContainers[i].id, cntDrafts);
+              if (!draft) continue;
+              draft.data.stock += dispatchedQty;
+              draft.data.dispatchedTotal = Math.max(0, draft.data.dispatchedTotal - dispatchedQty);
+              draft.data.logs.push({
+                t: nowTs + 2 + i,
+                kind: 'revert',
+                delta: dispatchedQty,
+                bookQty: draft.data.stock,
+                by: actorName,
+                note: `${o.product} · ${revNote}`,
+                orderItemId: o.id,
+              });
+            }
+            writeContainerDraftsToBatch(batch, cntDrafts);
           }
-          writeStockDraftsToBatch(batch, stockDrafts);
           await batch.commit();
         } else {
           await updateDoc(doc(db, 'orderItems', itemId), updatePayload);
@@ -3176,7 +4213,18 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         reportFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
       }
     },
-    [actorName, can, loadOrInitStockDraft, orders, reportFirestoreError, showToast, writeStockDraftsToBatch]
+    [
+      actorName,
+      can,
+      loadOrInitContainerDraft,
+      loadOrInitStockDraft,
+      orders,
+      reportFirestoreError,
+      resolveOrderContainerId,
+      showToast,
+      writeContainerDraftsToBatch,
+      writeStockDraftsToBatch,
+    ]
   );
 
   const setManualPriority = useCallback(
@@ -3306,6 +4354,11 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           companyType: payload.companyType === 'own' ? 'own' : 'third_party',
         });
       } else if (type === 'product') {
+        const resolveCntId = (raw: unknown) => {
+          const s = String(raw ?? '').trim().slice(0, 128);
+          if (s) return s;
+          return editId ? deleteField() : undefined;
+        };
         Object.assign(cleanPayload, {
           brand: clipStr(payload.brand, 100),
           sec: (clipStr(payload.sec, 80) || activeSectionNames[0] || 'Syrup'),
@@ -3315,6 +4368,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           lab: clipStr(payload.lab, 150),
           out: clipStr(payload.out, 150),
           pk: clipStr(payload.pk, 150),
+          ...(payload.bottleId !== undefined ? { bottleId: resolveCntId(payload.bottleId) } : {}),
+          ...(payload.capId !== undefined ? { capId: resolveCntId(payload.capId) } : {}),
+          ...(payload.tubeId !== undefined ? { tubeId: resolveCntId(payload.tubeId) } : {}),
+          ...(payload.jarId !== undefined ? { jarId: resolveCntId(payload.jarId) } : {}),
           mrp: Math.max(0, Number(payload.mrp) || 0),
           rate: Math.max(0, Number(payload.rate) || 0),
         });
@@ -3933,6 +4990,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         at: new Date().toISOString(),
         orders,
         packingStock: packingStocks,
+        containerStock: containerStocks,
         masters: {
           party: parties,
           product: products,
@@ -3943,7 +5001,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       null,
       2
     );
-  }, [orders, packingStocks, parties, products, sections, vendors]);
+  }, [containerStocks, orders, packingStocks, parties, products, sections, vendors]);
 
   const importBackupJson = useCallback(
     async (rawText: string) => {
@@ -4163,6 +5221,8 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     vendors,
     packingStocks,
     getProductPackingStock,
+    containerStocks,
+    getLinkedContainerForProduct,
     activeSectionNames,
     teamUsers,
     teamInvites,
@@ -4175,13 +5235,19 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     dismissToast,
     fetchOrderMedia,
     findSavedProductDesignPhoto,
+    fetchProductMaterialPhotos,
+    saveProductMaterialPhoto,
     mediaCache,
     createOrder,
     quickAddParty,
     advanceOrderStage,
     setOrderBatchQty,
     moveToAwaitingMaterials,
+    sendOrderToPackingCheck,
+    savePackingCheckQty,
     addExtraMaterial,
+    addPendingMaterialToItem,
+    removeMaterialFromItem,
     placePendingMaterialOrder,
     recordMaterialReceipt,
     closeMaterialShort,
@@ -4189,6 +5255,11 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     reconcilePackingStock,
     addManualStockReceipt,
     deletePackingStock,
+    saveContainerStock,
+    reconcileContainerStock,
+    addContainerStockReceipt,
+    deleteContainerStock,
+    linkProductContainer,
     saveDesignDelayReason,
     replaceDesignPhoto,
     updateOrderDetails,

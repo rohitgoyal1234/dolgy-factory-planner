@@ -70,6 +70,10 @@ export interface Product {
   lab?: string;
   out?: string;
   pk?: string;
+  bottleId?: string;
+  capId?: string;
+  tubeId?: string;
+  jarId?: string;
   mrp?: number;
   rate?: number;
   active: boolean;
@@ -117,8 +121,12 @@ export interface MaterialOrder {
   vid: string;
   vendor: string;
   type?: string;
+  containerId?: string;
   inv?: boolean;
   pendingOrder?: boolean;
+  rackQty?: number;
+  checkedAt?: number;
+  checkedBy?: string;
   closed?: boolean;
   locked?: boolean;
   lockedBy?: string;
@@ -238,6 +246,46 @@ export interface PackingStock {
   updatedAt?: unknown;
 }
 
+export type ContainerCategory = 'b' | 'c' | 't' | 'j';
+
+export const CONTAINER_CATEGORIES: { key: ContainerCategory; label: string; plural: string }[] = [
+  { key: 'b', label: 'Bottle', plural: 'Bottles' },
+  { key: 'c', label: 'Cap', plural: 'Caps' },
+  { key: 't', label: 'Tube', plural: 'Tubes' },
+  { key: 'j', label: 'Jar', plural: 'Jars' },
+];
+
+export interface ContainerStockLog {
+  t: number;
+  kind: StockLogKind;
+  delta: number;
+  bookQty: number;
+  physicalQty?: number;
+  wastage?: number;
+  excess?: number;
+  by: string;
+  note?: string;
+  orderItemId?: string;
+}
+
+export interface ContainerStock {
+  id: string;
+  name: string;
+  category: ContainerCategory;
+  stock: number;
+  receivedTotal: number;
+  dispatchedTotal: number;
+  wastageTotal: number;
+  lowAlert?: number;
+  lastCheckAt?: number;
+  lastCheckBy?: string;
+  logs: ContainerStockLog[];
+  active: boolean;
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export type NavPage =
   | 'dashboard'
   | 'pending'
@@ -268,6 +316,7 @@ export interface DrilldownState {
   hideValues?: boolean;
   materialKeys?: MaterialKey[];
   enableMaterialBreakdown?: boolean;
+  stageFilter?: 'designing' | 'mat_check' | 'mat_waiting' | 'ready' | 'in_prod' | 'dispatch';
 }
 
 export const STAGES = [

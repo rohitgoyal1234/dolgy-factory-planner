@@ -14,7 +14,9 @@ import {
   getOrderDateLabel,
   getPendingActionText,
   getProductionWastage,
+  hasPendingMaterialCheck,
   isActiveItem,
+  isWaitingForMaterials,
 } from '../lib/factoryLogic';
 import { PriorityLabel } from '../components/PriorityLabel';
 import { ProductThumb } from '../components/ProductThumb';
@@ -91,6 +93,8 @@ export function PendingOrdersView({
   const filteredPartyItems = useMemo(() => {
     return partyItems.filter((o) => {
       if (orderFilter !== 'ALL' && o.ord !== orderFilter) return false;
+      if (stageFilter === '2_check') return hasPendingMaterialCheck(o);
+      if (stageFilter === '2_wait') return isWaitingForMaterials(o);
       if (stageFilter !== 'ALL' && String(o.stage) !== stageFilter) return false;
       return true;
     });
@@ -156,11 +160,13 @@ export function PendingOrdersView({
               className="px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
             >
               <option value="ALL">All Stages</option>
-              {STAGES.slice(0, 6).map((st, idx) => (
-                <option key={st} value={String(idx)}>
-                  {st}
-                </option>
-              ))}
+              <option value="0">New Order</option>
+              <option value="1">Designing</option>
+              <option value="2_check">Material Check &amp; Order</option>
+              <option value="2_wait">Waiting for Material</option>
+              <option value="3">{STAGES[3]}</option>
+              <option value="4">{STAGES[4]}</option>
+              <option value="5">{STAGES[5]}</option>
             </select>
           </div>
         </div>

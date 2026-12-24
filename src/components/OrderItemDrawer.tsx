@@ -4,10 +4,12 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   ClipboardCheck,
   Edit3,
+  FileDown,
   Image as ImageIcon,
   Plus,
   RotateCcw,
@@ -20,7 +22,6 @@ import {
   OrderItem,
   OrderMedia,
   STAGES,
-  StockMaterialType,
 } from '../types/factory';
 import {
   DAY_MS,
@@ -37,6 +38,7 @@ import {
   getFinalDispatchQty,
   getItemStatusText,
   getItemValue,
+  getMaterialCheckSummary,
   getMaterialDisplayName,
   getMaterialPendingQty,
   getMaterialReceivedQty,
@@ -46,16 +48,16 @@ import {
   getPlannedBatchQty,
   getProductionWastage,
   getReceiptNote,
+  hasPendingMaterialCheck,
   isActiveItem,
   isMaterialOverdue,
   isUrgentItem,
-  isoDate,
-  todayMidnightMs,
   vendorSupplies,
 } from '../lib/factoryLogic';
 import { MaterialStateLabel, PriorityLabel } from './PriorityLabel';
 import { ProductThumb } from './ProductThumb';
 import { formatFirestoreErrorMessage } from '../lib/firebase';
+import { generatePackingCheckPdf } from '../lib/packingCheckPdf';
 
 export function OrderItemDrawer({
   item,
@@ -70,15 +72,17 @@ export function OrderItemDrawer({
 }) {
   const {
     orders,
+    products,
     vendors,
     activeSectionNames,
     can,
     canViewValues,
     getOrderType,
     getProductPackingStock,
-    reconcilePackingStock,
     fetchOrderMedia,
     findSavedProductDesignPhoto,
+    sendOrderToPackingCheck,
+    savePackingCheckQty,
     advanceOrderStage,
     setOrderBatchQty,
     recordMaterialReceipt,
@@ -96,7 +100,9 @@ export function OrderItemDrawer({
 
   const [media, setMedia] = useState<OrderMedia | null>(null);
   const [uploadingDesignPhoto, setUploadingDesignPhoto] = useState(false);
+  const [generatingPdf, setGeneratingPdf] = useState(false);
   const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
+  const [lightboxTitle, setLightboxTitle] = useState('');
   const [delayReasonInput, setDelayReasonInput] = useState('');
   const [receiptInputs, setReceiptInputs] = useState<Record<string, string>>({});
   const [batchQtyInput, setBatchQtyInput] = useState('');
@@ -135,18 +141,28 @@ export function OrderItemDrawer({
   const [extraQty, setExtraQty] = useState('');
   const [extraInvQty, setExtraInvQty] = useState('');
 
-  // Place PO on pendingOrder items inline
+  // Direct inline Available Qty -> Auto Order state for pendingOrder items
   const [pendingForms, setPendingForms] = useState<
-    Record<string, { mode: 'order' | 'inv'; vendorId: string; qty: string; invQty: string }>
+    Record<
+      string,
+      {
+        availQty: string;
+        mode: 'order' | 'inv';
+        vendorId: string;
+        qty: string;
+        invQty: string;
+        saving?: boolean;
+      }
+    >
   >({});
 
-  // Inline Physical Stock Check state for Label / Outer
-  const [drawerStockCheck, setDrawerStockCheck] = useState<{
-    openKey: StockMaterialType | null;
+  // Optional re-check state for already ordered items
+  const [drawerRackCheck, setDrawerRackCheck] = useState<{
+    openFieldKey: string | null;
     physicalQty: string;
     note: string;
     saving: boolean;
-  }>({ openKey: null, physicalQty: '', note: '', saving: false });
+  }>({ openFieldKey: null, physicalQty: '', note: '', saving: false });
 
   const liveItem = item ? orders.find((o) => o.id === item.id) || item : null;
   const ordersRef = useRef(orders);
@@ -160,11 +176,12 @@ export function OrderItemDrawer({
     if (!cur) return;
     setDelayReasonInput(cur.delayWhy || '');
     setReceiptInputs({});
+    setPendingForms({});
     setEditing(false);
     setSavingEdit(false);
     setSavingStage(false);
     setShowAddMat(false);
-    setDrawerStockCheck({ openKey: null, physicalQty: '', note: '', saving: false });
+    setDrawerRackCheck({ openFieldKey: null, physicalQty: '', note: '', saving: false });
     setShowMoreOptions(false);
     setCancelReason('');
     setRevertReason('');
@@ -374,12 +391,80 @@ export function OrderItemDrawer({
     setUploadingDesignPhoto(true);
     try {
       const compressed = await compressImageFile(file, 800, 100_000, 150_000);
-      await replaceDesignPhoto(liveItem.id, compressed);
-      setMedia((prev) => ({ ...(prev || { itemId: liveItem.id, updatedBy: '' }), designPhoto: compressed }));
+      const isOwn = getOrderType(liveItem) === 'own';
+      const canMoveToCheck =
+        liveItem.stage <= 1 &&
+        !liveItem.cancel &&
+        (can('design') || can('material') || (can('order') && (Boolean(liveItem.rep) || isOwn)));
+
+      if (canMoveToCheck) {
+        // Always auto-include Label, Outer, Bottle, and Cap + any extra saved material on the product master (e.g. Tube, Jar, Sleeve)
+        const prod = products.find(
+          (p) => p.name.trim().toLowerCase() === liveItem.product.trim().toLowerCase()
+        );
+        const savedLabels = (prod?.pk || 'Label, Outer, Bottle, Cap')
+          .toLowerCase()
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+        const baseKeys: MaterialKey[] = ['l', 'o', 'b', 'c'];
+        for (const m of MATERIAL_TYPES) {
+          if (savedLabels.includes(m.label.toLowerCase()) && !baseKeys.includes(m.key)) {
+            baseKeys.push(m.key);
+          }
+        }
+
+        await sendOrderToPackingCheck(liveItem.id, baseKeys, compressed, delayReasonInput, {
+          photoChanged: true,
+        });
+        setMedia((prev) => ({
+          ...(prev || { itemId: liveItem.id, updatedBy: '' }),
+          designPhoto: compressed,
+        }));
+        showToast('Final design saved — moved to Material Check (Label, Outer, Bottle, Cap)!', 'success');
+      } else {
+        await replaceDesignPhoto(liveItem.id, compressed);
+        setMedia((prev) => ({
+          ...(prev || { itemId: liveItem.id, updatedBy: '' }),
+          designPhoto: compressed,
+        }));
+      }
     } catch (err) {
       showToast(formatFirestoreErrorMessage(err, 'Could not save design artwork photo'), 'error');
     } finally {
       setUploadingDesignPhoto(false);
+    }
+  };
+
+  const handleDownloadCheckPdf = async () => {
+    setGeneratingPdf(true);
+    try {
+      let photo = finalDesignSrc;
+      if (!photo) {
+        const own = await fetchOrderMedia(liveItem.id).catch(() => null);
+        photo = own?.designPhoto || '';
+      }
+      if (!photo) {
+        photo = await findSavedProductDesignPhoto(liveItem.product, liveItem.party).catch(() => '');
+      }
+      const res = await generatePackingCheckPdf(
+        [
+          {
+            item: liveItem,
+            designPhoto: photo,
+            packingStock: getProductPackingStock(liveItem.product),
+          },
+        ],
+        {
+          title: liveItem.product,
+          scopeLabel: getOrderType(liveItem) === 'own' ? 'Own Company' : 'Third Party',
+        }
+      );
+      showToast(`Check sheet PDF ready (${res.fileName})`, 'success');
+    } catch (err) {
+      showToast(formatFirestoreErrorMessage(err, 'Could not generate Check Sheet PDF'), 'error');
+    } finally {
+      setGeneratingPdf(false);
     }
   };
 
@@ -985,18 +1070,22 @@ export function OrderItemDrawer({
             </button>
           )}
 
-          {/* Final Design Artwork Photo (Always accessible — shows Add option if missing) */}
+          {/* Product Image / Final Design Artwork (Single Clean Product Photo) */}
           <div className="space-y-3">
             {finalDesignSrc ? (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-slate-50 dark:bg-slate-950">
+                <div className="px-3.5 py-2 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
                     <ImageIcon className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                    Final Design Artwork Photo
+                    Product Design Image
                   </span>
                   {canUploadDesignPhoto && (
                     <label className="text-xs font-semibold text-sky-700 dark:text-sky-400 hover:underline cursor-pointer">
-                      {uploadingDesignPhoto ? 'Uploading...' : 'Edit / Replace Artwork'}
+                      {uploadingDesignPhoto
+                        ? 'Saving...'
+                        : liveItem.stage <= 1
+                          ? 'Replace & Move to Check'
+                          : 'Edit / Replace'}
                       <input
                         type="file"
                         accept="image/*"
@@ -1012,27 +1101,38 @@ export function OrderItemDrawer({
                 </div>
                 <img
                   src={finalDesignSrc}
-                  alt="Final Design Artwork"
-                  onClick={() => setLightboxSrc(finalDesignSrc)}
-                  className="w-full max-h-52 object-contain rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 cursor-zoom-in"
+                  alt={`${liveItem.product} design`}
+                  onClick={() => {
+                    setLightboxTitle(`${liveItem.product} — Product Design`);
+                    setLightboxSrc(finalDesignSrc);
+                  }}
+                  className="w-full max-h-64 object-contain p-2 cursor-zoom-in"
                 />
               </div>
             ) : (
-              <div className="p-3.5 rounded-xl border border-dashed border-amber-300 dark:border-amber-800 bg-amber-50/60 dark:bg-amber-950/25 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="p-4 rounded-xl border border-dashed border-amber-300 dark:border-amber-800 bg-amber-50/60 dark:bg-amber-950/25 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="space-y-0.5">
                     <div className="text-xs font-bold text-amber-900 dark:text-amber-300 flex items-center gap-1.5">
                       <ImageIcon className="w-3.5 h-3.5 shrink-0" />
-                      Final Design Artwork Not Added
+                      {liveItem.stage <= 1 ? 'Upload Final Design Artwork' : 'Product Design Image Missing'}
                     </div>
                     <p className="text-[11px] text-amber-800/90 dark:text-amber-300/80">
-                      Mandatory for material ordering &amp; production floor verification.
+                      {liveItem.stage <= 1
+                        ? 'Upload karte hi yeh product Designing se hat kar seedha Material Check & Order me chala jayega.'
+                        : 'Add the approved product image so staff can verify quickly.'}
                     </p>
                   </div>
                   {canUploadDesignPhoto && (
-                    <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 text-white text-xs font-semibold cursor-pointer shrink-0">
+                    <label className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 text-white text-xs font-semibold cursor-pointer shrink-0">
                       <ImageIcon className="w-3.5 h-3.5" />
-                      <span>{uploadingDesignPhoto ? 'Saving...' : 'Add Final Design Artwork'}</span>
+                      <span>
+                        {uploadingDesignPhoto
+                          ? 'Uploading...'
+                          : liveItem.stage <= 1
+                            ? 'Upload Final Design'
+                            : 'Add Product Image'}
+                      </span>
                       <input
                         type="file"
                         accept="image/*"
@@ -1058,48 +1158,76 @@ export function OrderItemDrawer({
                 <img
                   src={sampleRefSrc}
                   alt="Order sample reference"
-                  onClick={() => setLightboxSrc(sampleRefSrc)}
+                  onClick={() => {
+                    setLightboxTitle(`${liveItem.product} — Sample Reference`);
+                    setLightboxSrc(sampleRefSrc);
+                  }}
                   className="w-full max-h-40 object-contain rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 cursor-zoom-in"
                 />
               </div>
             )}
           </div>
 
-          {/* Packing Material Orders */}
-          {matKeys.length > 0 && (
+          {/* Packing Material Check & Orders (Clean, Direct Available Qty -> Auto Order Qty, Zero Extra Photos) */}
+          {(matKeys.length > 0 || (active && liveItem.stage === 2 && canManageMats)) && (
             <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                  Packing Materials
-                </h3>
-                <div className="flex items-center gap-3">
-                  {active &&
-                    liveItem.stage === 2 &&
-                    canManageMats &&
-                    matKeys.some((k) => (liveItem.mat?.[k] || []).some((m) => m.pendingOrder)) && (
+              {(() => {
+                const matSummary = getMaterialCheckSummary(liveItem);
+                const needsCheck = hasPendingMaterialCheck(liveItem);
+                return (
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                        {needsCheck ? 'Packing Material Check & Order' : 'Packing Materials'}
+                      </h3>
+                      {matSummary.total > 0 && (
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+                          {[
+                            matSummary.toCheck > 0 ? `${matSummary.toCheck} to check/order` : '',
+                            matSummary.waiting > 0 ? `${matSummary.waiting} waiting from vendor` : '',
+                            matSummary.ready > 0 ? `${matSummary.ready} ready` : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2.5">
                       <button
                         type="button"
-                        onClick={() => onOpenMaterialModal(liveItem)}
-                        className="text-xs font-semibold text-sky-700 dark:text-sky-400 hover:underline"
+                        disabled={generatingPdf}
+                        onClick={() => void handleDownloadCheckPdf()}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-100 disabled:opacity-60"
                       >
-                        Check Inventory / Order All
+                        <FileDown className="w-3.5 h-3.5 text-sky-700 dark:text-sky-400" />
+                        {generatingPdf ? 'Preparing PDF...' : 'Check Sheet PDF'}
                       </button>
-                    )}
-                  {liveItem.stage >= 2 && liveItem.stage <= 4 && (
-                    <span
-                      className={`text-xs font-semibold tabular-nums ${
-                        batchSuggestion.hasExtraBatch
-                          ? 'text-emerald-700 dark:text-emerald-400'
-                          : 'text-slate-600 dark:text-slate-300'
-                      }`}
-                    >
-                      {batchSuggestion.hasExtraBatch
-                        ? `Max batch: ${batchSuggestion.maxBatchQty.toLocaleString()} (+${batchSuggestion.extraQty.toLocaleString()} vs ${liveItem.qty.toLocaleString()} order)`
-                        : `Can make now: ${canProduceQty(liveItem).toLocaleString()} / ${liveItem.qty.toLocaleString()}`}
-                    </span>
-                  )}
-                </div>
-              </div>
+                      {active && liveItem.stage === 2 && canManageMats && needsCheck && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenMaterialModal(liveItem)}
+                          className="text-xs font-semibold text-sky-700 dark:text-sky-400 hover:underline"
+                        >
+                          Bulk Check / Order
+                        </button>
+                      )}
+                      {liveItem.stage >= 2 && liveItem.stage <= 4 && !needsCheck && (
+                        <span
+                          className={`text-xs font-semibold tabular-nums ${
+                            batchSuggestion.hasExtraBatch
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : 'text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {batchSuggestion.hasExtraBatch
+                            ? `Max batch: ${batchSuggestion.maxBatchQty.toLocaleString()} (+${batchSuggestion.extraQty.toLocaleString()} vs ${liveItem.qty.toLocaleString()} order)`
+                            : `Can make now: ${canProduceQty(liveItem).toLocaleString()} / ${liveItem.qty.toLocaleString()}`}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div className="space-y-3">
                 {matKeys.map((k) =>
@@ -1111,73 +1239,125 @@ export function OrderItemDrawer({
                     const late = isMaterialOverdue(m);
                     const fieldKey = `${k}_${idx}`;
                     const pct = Math.min(100, m.qty > 0 ? Math.round((rcv / m.qty) * 100) : 0);
-                    const pForm = pendingForms[fieldKey] || {
-                      mode: 'order',
-                      vendorId: '',
-                      qty: String(liveItem.qty),
-                      invQty: '',
-                    };
-                    const matchingVendors = activeVendors.filter((v) => vendorSupplies(v.mat, matName));
-                    const pVendorChoices = matchingVendors.length ? matchingVendors : activeVendors;
-
                     const isTrackedStock = (k === 'l' || k === 'o') && idx === 0;
-                    const stockKey = k as StockMaterialType;
                     const prodStock = isTrackedStock ? getProductPackingStock(liveItem.product) : undefined;
                     const bookStockQty = prodStock
                       ? k === 'l'
                         ? prodStock.labelStock
                         : prodStock.outerStock
                       : 0;
-                    const isStockCheckOpen = isTrackedStock && drawerStockCheck.openKey === stockKey;
-                    const parsedDrawerPhys = Number(drawerStockCheck.physicalQty);
+
+                    const hasRackCount = typeof m.rackQty === 'number';
+                    const savedRackCount = hasRackCount ? m.rackQty! : 0;
+                    const matchingVendors = activeVendors.filter((v) => vendorSupplies(v.mat, matName));
+                    const pVendorChoices = matchingVendors.length ? matchingVendors : activeVendors;
+                    const autoVendorId = pVendorChoices.length === 1 ? pVendorChoices[0].id : '';
+
+                    const defaultAvailStr = hasRackCount
+                      ? String(savedRackCount)
+                      : isTrackedStock && prodStock && (bookStockQty > 0 || prodStock.lastLabelCheckAt || prodStock.lastOuterCheckAt)
+                        ? String(bookStockQty)
+                        : '';
+
+                    const pForm = pendingForms[fieldKey] || {
+                      availQty: defaultAvailStr,
+                      mode:
+                        defaultAvailStr !== '' && Number(defaultAvailStr) >= m.req ? 'inv' : 'order',
+                      vendorId: autoVendorId,
+                      qty:
+                        defaultAvailStr !== ''
+                          ? String(Math.max(0, m.req - Math.round(Number(defaultAvailStr) || 0)))
+                          : String(m.req),
+                      invQty: defaultAvailStr,
+                    };
+
+                    const availTrimmed = pForm.availQty.trim();
+                    const parsedAvail = availTrimmed === '' ? NaN : Number(availTrimmed);
+                    const hasAvailInput = availTrimmed !== '' && Number.isFinite(parsedAvail) && parsedAvail >= 0;
+                    const availNum = hasAvailInput ? Math.round(parsedAvail) : 0;
+                    const autoOrderQty = hasAvailInput ? Math.max(0, m.req - availNum) : m.req;
+                    const isAvailReady = hasAvailInput && autoOrderQty === 0;
+
+                    const isRackCheckOpen = drawerRackCheck.openFieldKey === fieldKey;
+                    const parsedDrawerPhys = Number(drawerRackCheck.physicalQty);
                     const validDrawerPhys =
-                      drawerStockCheck.physicalQty.trim() !== '' &&
+                      drawerRackCheck.physicalQty.trim() !== '' &&
                       Number.isFinite(parsedDrawerPhys) &&
                       parsedDrawerPhys >= 0;
                     const roundedDrawerPhys = validDrawerPhys ? Math.round(parsedDrawerPhys) : 0;
+                    const previewShortfall = validDrawerPhys ? Math.max(0, m.req - roundedDrawerPhys) : 0;
 
                     return (
                       <div
                         key={fieldKey}
-                        className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2.5"
+                        className={`p-3.5 rounded-xl border space-y-3 ${
+                          m.pendingOrder
+                            ? isAvailReady
+                              ? 'border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/30 dark:bg-emerald-950/15'
+                              : hasAvailInput && autoOrderQty > 0
+                                ? 'border-amber-300 dark:border-amber-800/70 bg-amber-50/30 dark:bg-amber-950/15'
+                                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900'
+                            : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
+                        }`}
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <div>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-sm font-semibold text-slate-900 dark:text-white">
-                                {matName} · {m.vendor}
+                        <div className="flex items-start justify-between gap-2.5">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                              <span className="text-sm font-bold text-slate-900 dark:text-white">
+                                {matName}
                               </span>
-                              {isTrackedStock && (
+                              {!m.pendingOrder && (
+                                <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                                  · {m.vendor}
+                                </span>
+                              )}
+                              {!m.pendingOrder && hasRackCount && (
                                 <span
-                                  className={`text-[11px] font-semibold px-1.5 py-0.5 rounded tabular-nums ${
-                                    bookStockQty > 0
-                                      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-                                      : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                                  className={`text-[11px] font-semibold tabular-nums ${
+                                    savedRackCount >= m.req
+                                      ? 'text-emerald-700 dark:text-emerald-400'
+                                      : 'text-slate-500 dark:text-slate-400'
                                   }`}
                                 >
-                                  Stock: {bookStockQty.toLocaleString()} pcs
+                                  (Counted {savedRackCount.toLocaleString()})
                                 </span>
                               )}
                             </div>
-                            <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                            <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
                               {m.pendingOrder
-                                ? `Required: ${m.req.toLocaleString()} pcs · PO not placed yet`
+                                ? `Required: ${m.req.toLocaleString()} pcs${isTrackedStock && prodStock ? ` · Last stock record: ${bookStockQty.toLocaleString()} pcs` : ''}`
                                 : m.inv
-                                  ? `From inventory: ${rcv.toLocaleString()} available (needed ${m.req.toLocaleString()})`
+                                  ? `Own stock ready: ${rcv.toLocaleString()} pcs (needed ${m.req.toLocaleString()})`
                                   : `Ordered ${m.qty.toLocaleString()} · Received ${rcv.toLocaleString()}${getReceiptNote(m)} · Pending ${pnd.toLocaleString()}`}
                             </div>
                           </div>
-                          <div className="flex items-center gap-2.5 shrink-0">
-                            {isTrackedStock && active && canManageMats && (
+
+                          <div className="flex flex-col items-end gap-1 shrink-0">
+                            <MaterialStateLabel
+                              label={
+                                m.pendingOrder
+                                  ? isAvailReady
+                                    ? 'Ready ✓'
+                                    : hasAvailInput
+                                      ? `Order ${autoOrderQty.toLocaleString()}`
+                                      : 'Check Pending'
+                                  : statusLbl
+                              }
+                            />
+                            {!m.pendingOrder && active && canManageMats && (
                               <button
                                 type="button"
                                 onClick={() =>
-                                  setDrawerStockCheck((prev) =>
-                                    prev.openKey === stockKey
-                                      ? { openKey: null, physicalQty: '', note: '', saving: false }
+                                  setDrawerRackCheck((prev) =>
+                                    prev.openFieldKey === fieldKey
+                                      ? { openFieldKey: null, physicalQty: '', note: '', saving: false }
                                       : {
-                                          openKey: stockKey,
-                                          physicalQty: prodStock ? String(bookStockQty) : '',
+                                          openFieldKey: fieldKey,
+                                          physicalQty: hasRackCount
+                                            ? String(savedRackCount)
+                                            : isTrackedStock && prodStock
+                                              ? String(bookStockQty)
+                                              : '',
                                           note: '',
                                           saving: false,
                                         }
@@ -1186,121 +1366,115 @@ export function OrderItemDrawer({
                                 className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-700 dark:text-sky-400 hover:underline whitespace-nowrap"
                               >
                                 <ClipboardCheck className="w-3.5 h-3.5" />
-                                {isStockCheckOpen ? 'Close Check' : 'Physical Check'}
+                                {isRackCheckOpen ? 'Close' : 'Re-check'}
                               </button>
                             )}
-                            <MaterialStateLabel label={statusLbl} />
                           </div>
                         </div>
 
-                        {isStockCheckOpen && (
-                          <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
-                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                              <span className="font-semibold text-slate-800 dark:text-slate-200">
-                                Physical {matName} Stock Check
-                              </span>
-                              <span className="text-slate-500 dark:text-slate-400 tabular-nums">
-                                Book Stock: <strong>{bookStockQty.toLocaleString()} pcs</strong>
-                              </span>
-                            </div>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                              <input
-                                type="number"
-                                min="0"
-                                inputMode="numeric"
-                                value={drawerStockCheck.physicalQty}
-                                onChange={(e) =>
-                                  setDrawerStockCheck((prev) => ({ ...prev, physicalQty: e.target.value }))
-                                }
-                                placeholder="Physical qty on shelf"
-                                className="px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 tabular-nums"
-                              />
-                              <input
-                                type="text"
-                                value={drawerStockCheck.note}
-                                onChange={(e) =>
-                                  setDrawerStockCheck((prev) => ({ ...prev, note: e.target.value }))
-                                }
-                                placeholder="Wastage / check note (optional)"
-                                className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
-                              />
-                            </div>
-                            {validDrawerPhys && (
-                              <div className="text-[11px] tabular-nums">
-                                {!prodStock ? (
-                                  <span className="text-sky-700 dark:text-sky-400 font-semibold">
-                                    Opening {matName.toLowerCase()} stock will be set to {roundedDrawerPhys.toLocaleString()} pcs.
-                                  </span>
-                                ) : bookStockQty > roundedDrawerPhys ? (
-                                  <span className="text-amber-700 dark:text-amber-400 font-semibold">
-                                    Wastage: {(bookStockQty - roundedDrawerPhys).toLocaleString()} pcs (Expected {bookStockQty.toLocaleString()}, Physical {roundedDrawerPhys.toLocaleString()})
-                                  </span>
-                                ) : roundedDrawerPhys > bookStockQty ? (
-                                  <span className="text-sky-700 dark:text-sky-400 font-semibold">
-                                    +{(roundedDrawerPhys - bookStockQty).toLocaleString()} pcs extra vs system stock
-                                  </span>
-                                ) : (
-                                  <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
-                                    Matches system stock ({roundedDrawerPhys.toLocaleString()} pcs · 0 wastage)
-                                  </span>
-                                )}
-                              </div>
-                            )}
-                            <div className="flex justify-end gap-2">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setDrawerStockCheck({ openKey: null, physicalQty: '', note: '', saving: false })
-                                }
-                                className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium"
-                              >
-                                Cancel
-                              </button>
-                              <button
-                                type="button"
-                                disabled={drawerStockCheck.saving || !validDrawerPhys}
-                                onClick={async () => {
-                                  if (!validDrawerPhys) return;
-                                  setDrawerStockCheck((prev) => ({ ...prev, saving: true }));
-                                  try {
-                                    await reconcilePackingStock({
-                                      productName: liveItem.product,
-                                      type: stockKey,
-                                      physicalQty: roundedDrawerPhys,
-                                      note: drawerStockCheck.note.trim() || `Physical check for ${liveItem.ord}`,
-                                      orderItemId: liveItem.id,
-                                    });
+                        {/* DIRECT FIRST-OPTION PHYSICAL CHECK -> AUTO ORDER QTY (for pendingOrder rows) */}
+                        {m.pendingOrder && active && canManageMats && (
+                          <div className="space-y-2.5 pt-1 border-t border-slate-100 dark:border-slate-800/80">
+                            {/* Step A: Available Qty -> Instant Auto Calculation */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+                              <div>
+                                <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                                  Available Quantity (Rack / Godown)
+                                </label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  inputMode="numeric"
+                                  value={pForm.availQty}
+                                  onChange={(e) => {
+                                    const raw = e.target.value;
+                                    const num = raw.trim() === '' ? NaN : Number(raw);
+                                    const valid = Number.isFinite(num) && num >= 0;
+                                    const count = valid ? Math.round(num) : 0;
+                                    const short = valid ? Math.max(0, m.req - count) : m.req;
                                     setPendingForms((prev) => ({
                                       ...prev,
                                       [fieldKey]: {
-                                        ...(prev[fieldKey] || pForm),
-                                        invQty: String(roundedDrawerPhys),
+                                        ...pForm,
+                                        availQty: raw,
+                                        mode: valid && short === 0 ? 'inv' : 'order',
+                                        qty: valid && short > 0 ? String(short) : String(m.req),
+                                        invQty: valid ? String(count) : '',
                                       },
                                     }));
-                                    setDrawerStockCheck({ openKey: null, physicalQty: '', note: '', saving: false });
-                                  } catch (err) {
-                                    showToast(
-                                      formatFirestoreErrorMessage(err, 'Failed to save physical count'),
-                                      'error'
-                                    );
-                                    setDrawerStockCheck((prev) => ({ ...prev, saving: false }));
-                                  }
-                                }}
-                                className="px-3 py-1 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold disabled:opacity-60"
-                              >
-                                {drawerStockCheck.saving ? 'Saving...' : 'Save Physical Count'}
-                              </button>
-                            </div>
-                          </div>
-                        )}
+                                  }}
+                                  placeholder="Kitni quantity available hai?"
+                                  className="w-full px-3 py-2 text-sm font-bold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 tabular-nums focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+                                />
+                              </div>
 
-                        {m.pendingOrder && active && canManageMats && (
-                          <div className="p-3 rounded-lg bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-900/50 space-y-2.5">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-semibold text-amber-900 dark:text-amber-300">
-                                Place {matName} Order Now
-                              </span>
-                              <div className="flex items-center gap-1 text-[11px]">
+                              <div
+                                className={`px-3 py-2 rounded-lg border text-xs tabular-nums min-h-[40px] flex items-center ${
+                                  !hasAvailInput
+                                    ? 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-slate-500 dark:text-slate-400'
+                                    : isAvailReady
+                                      ? 'border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 font-semibold'
+                                      : 'border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 font-bold'
+                                }`}
+                              >
+                                {!hasAvailInput ? (
+                                  <span>Need {m.req.toLocaleString()} pcs — enter available qty</span>
+                                ) : isAvailReady ? (
+                                  <span className="inline-flex items-center gap-1.5">
+                                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                                    Ready ✓ — Order ki zarurat nahi
+                                  </span>
+                                ) : (
+                                  <span>
+                                    Ab {autoOrderQty.toLocaleString()} pcs order karni hai
+                                    <span className="font-normal text-[11px] block opacity-85">
+                                      (Need {m.req.toLocaleString()} − Available {availNum.toLocaleString()})
+                                    </span>
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Step B: Instant 1-Click Action (Use Own Stock if ready, OR Vendor + Auto Qty if short) */}
+                            {hasAvailInput && isAvailReady ? (
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                                <button
+                                  type="button"
+                                  disabled={Boolean(pForm.saving)}
+                                  onClick={async () => {
+                                    setPendingForms((prev) => ({
+                                      ...prev,
+                                      [fieldKey]: { ...pForm, saving: true },
+                                    }));
+                                    try {
+                                      if (!hasRackCount || savedRackCount !== availNum) {
+                                        await savePackingCheckQty(liveItem.id, k, idx, availNum);
+                                      }
+                                      await placePendingMaterialOrder(liveItem.id, k, idx, {
+                                        key: k,
+                                        label: matName,
+                                        mode: 'inv',
+                                        qty: m.req,
+                                        invAvailable: availNum,
+                                      });
+                                    } catch (err) {
+                                      showToast(
+                                        formatFirestoreErrorMessage(err, 'Failed to confirm stock'),
+                                        'error'
+                                      );
+                                      setPendingForms((prev) => ({
+                                        ...prev,
+                                        [fieldKey]: { ...pForm, saving: false },
+                                      }));
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 text-white text-xs font-semibold disabled:opacity-60"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                  {pForm.saving
+                                    ? 'Saving...'
+                                    : `Use Own Stock (${availNum.toLocaleString()} pcs Ready)`}
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -1309,51 +1483,23 @@ export function OrderItemDrawer({
                                       [fieldKey]: { ...pForm, mode: 'order' },
                                     }))
                                   }
-                                  className={`px-2 py-0.5 rounded font-semibold ${
-                                    pForm.mode === 'order'
-                                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                                      : 'text-slate-600 dark:text-slate-400'
-                                  }`}
+                                  className="text-[11px] font-medium text-slate-500 hover:text-slate-700 dark:text-slate-400 underline"
                                 >
-                                  Vendor
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setPendingForms((prev) => ({
-                                      ...prev,
-                                      [fieldKey]: {
-                                        ...pForm,
-                                        mode: 'inv',
-                                        invQty:
-                                          pForm.invQty ||
-                                          (isTrackedStock && bookStockQty > 0 ? String(bookStockQty) : ''),
-                                      },
-                                    }))
-                                  }
-                                  className={`px-2 py-0.5 rounded font-semibold ${
-                                    pForm.mode === 'inv'
-                                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                                      : 'text-slate-600 dark:text-slate-400'
-                                  }`}
-                                >
-                                  Own Inventory
+                                  Order extra instead
                                 </button>
                               </div>
-                            </div>
-
-                            {pForm.mode === 'order' ? (
-                              <div className="space-y-2">
-                                <div className="grid grid-cols-2 gap-2">
+                            ) : (
+                              <div className="space-y-2 pt-0.5">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                   <select
-                                    value={pForm.vendorId}
+                                    value={pForm.vendorId || autoVendorId}
                                     onChange={(e) =>
                                       setPendingForms((prev) => ({
                                         ...prev,
                                         [fieldKey]: { ...pForm, vendorId: e.target.value },
                                       }))
                                     }
-                                    className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                                    className="px-2.5 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
                                   >
                                     <option value="">Choose vendor</option>
                                     {pVendorChoices.map((v) => (
@@ -1362,86 +1508,186 @@ export function OrderItemDrawer({
                                       </option>
                                     ))}
                                   </select>
-                                  <input
-                                    type="number"
-                                    min="1"
-                                    inputMode="numeric"
-                                    value={pForm.qty}
-                                    onChange={(e) =>
-                                      setPendingForms((prev) => ({
-                                        ...prev,
-                                        [fieldKey]: { ...pForm, qty: e.target.value },
-                                      }))
-                                    }
-                                    placeholder="Order qty"
-                                    className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 tabular-nums"
-                                  />
+                                  <div className="relative">
+                                    <input
+                                      type="number"
+                                      min="1"
+                                      inputMode="numeric"
+                                      value={pForm.qty}
+                                      onChange={(e) =>
+                                        setPendingForms((prev) => ({
+                                          ...prev,
+                                          [fieldKey]: { ...pForm, qty: e.target.value },
+                                        }))
+                                      }
+                                      placeholder="Order qty"
+                                      className="w-full px-2.5 py-2 text-xs font-bold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 tabular-nums"
+                                    />
+                                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 pointer-events-none">
+                                      PO Qty
+                                    </span>
+                                  </div>
                                 </div>
-                                <div className="flex justify-end">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  {hasAvailInput ? (
+                                    <button
+                                      type="button"
+                                      disabled={Boolean(pForm.saving)}
+                                      onClick={async () => {
+                                        setPendingForms((prev) => ({
+                                          ...prev,
+                                          [fieldKey]: { ...pForm, saving: true },
+                                        }));
+                                        try {
+                                          await savePackingCheckQty(liveItem.id, k, idx, availNum);
+                                        } catch (err) {
+                                          showToast(
+                                            formatFirestoreErrorMessage(err, 'Failed to save count'),
+                                            'error'
+                                          );
+                                        } finally {
+                                          setPendingForms((prev) => ({
+                                            ...prev,
+                                            [fieldKey]: { ...pForm, saving: false },
+                                          }));
+                                        }
+                                      }}
+                                      className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:text-sky-700 dark:hover:text-sky-400 underline disabled:opacity-60"
+                                    >
+                                      Save Count Only ({availNum.toLocaleString()})
+                                    </button>
+                                  ) : (
+                                    <span />
+                                  )}
                                   <button
                                     type="button"
+                                    disabled={Boolean(pForm.saving)}
                                     onClick={async () => {
+                                      const vendorId = pForm.vendorId || autoVendorId;
+                                      const orderQty = Number(pForm.qty) || 0;
+                                      setPendingForms((prev) => ({
+                                        ...prev,
+                                        [fieldKey]: { ...pForm, saving: true },
+                                      }));
                                       try {
+                                        if (hasAvailInput && (!hasRackCount || savedRackCount !== availNum)) {
+                                          await savePackingCheckQty(liveItem.id, k, idx, availNum);
+                                        }
                                         await placePendingMaterialOrder(liveItem.id, k, idx, {
                                           key: k,
                                           label: matName,
                                           mode: 'order',
-                                          vendorId: pForm.vendorId,
-                                          qty: Number(pForm.qty) || 0,
+                                          vendorId,
+                                          qty: orderQty,
                                         });
                                       } catch (err) {
                                         showToast(
                                           formatFirestoreErrorMessage(err, 'Failed to place order'),
                                           'error'
                                         );
+                                        setPendingForms((prev) => ({
+                                          ...prev,
+                                          [fieldKey]: { ...pForm, saving: false },
+                                        }));
                                       }
                                     }}
-                                    className="px-3 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 text-white text-xs font-semibold"
+                                    className="px-4 py-2 rounded-lg bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 text-white text-xs font-semibold tabular-nums disabled:opacity-60"
                                   >
-                                    Place Order
+                                    {pForm.saving
+                                      ? 'Ordering...'
+                                      : `Order ${(Number(pForm.qty) || 0).toLocaleString()} pcs`}
                                   </button>
                                 </div>
                               </div>
-                            ) : (
-                              <div className="flex flex-wrap items-center gap-2">
-                                <input
-                                  type="number"
-                                  min="1"
-                                  inputMode="numeric"
-                                  value={pForm.invQty}
-                                  onChange={(e) =>
-                                    setPendingForms((prev) => ({
-                                      ...prev,
-                                      [fieldKey]: { ...pForm, invQty: e.target.value },
-                                    }))
-                                  }
-                                  placeholder={`Available qty (min ${liveItem.qty})`}
-                                  className="flex-1 min-w-[140px] px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 tabular-nums"
-                                />
-                                <button
-                                  type="button"
-                                  onClick={async () => {
-                                    try {
-                                      await placePendingMaterialOrder(liveItem.id, k, idx, {
-                                        key: k,
-                                        label: matName,
-                                        mode: 'inv',
-                                        qty: liveItem.qty,
-                                        invAvailable: Number(pForm.invQty) || 0,
-                                      });
-                                    } catch (err) {
-                                      showToast(
-                                        formatFirestoreErrorMessage(err, 'Failed to use inventory'),
-                                        'error'
-                                      );
-                                    }
-                                  }}
-                                  className="px-3 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 text-white text-xs font-semibold"
-                                >
-                                  Use Inventory
-                                </button>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Optional Re-check panel for already ordered/ready items */}
+                        {!m.pendingOrder && isRackCheckOpen && (
+                          <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                              <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                Available {matName} Qty (Physical Re-check)
+                              </span>
+                              <span className="text-slate-500 dark:text-slate-400 tabular-nums">
+                                Order Need: <strong>{m.req.toLocaleString()} pcs</strong>
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              <input
+                                type="number"
+                                min="0"
+                                inputMode="numeric"
+                                autoFocus
+                                value={drawerRackCheck.physicalQty}
+                                onChange={(e) =>
+                                  setDrawerRackCheck((prev) => ({ ...prev, physicalQty: e.target.value }))
+                                }
+                                placeholder="Available qty"
+                                className="px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 tabular-nums"
+                              />
+                              <input
+                                type="text"
+                                value={drawerRackCheck.note}
+                                onChange={(e) =>
+                                  setDrawerRackCheck((prev) => ({ ...prev, note: e.target.value }))
+                                }
+                                placeholder="Note (optional)"
+                                className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                              />
+                            </div>
+                            {validDrawerPhys && (
+                              <div className="text-xs tabular-nums">
+                                {previewShortfall === 0 ? (
+                                  <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                                    Ready ✓ — {roundedDrawerPhys.toLocaleString()} pcs available.
+                                  </span>
+                                ) : (
+                                  <span className="text-red-600 dark:text-red-400 font-semibold">
+                                    Short by {previewShortfall.toLocaleString()} pcs (Need {m.req.toLocaleString()} − Available {roundedDrawerPhys.toLocaleString()}).
+                                  </span>
+                                )}
                               </div>
                             )}
+                            <div className="flex justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDrawerRackCheck({ openFieldKey: null, physicalQty: '', note: '', saving: false })
+                                }
+                                className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                disabled={drawerRackCheck.saving || !validDrawerPhys}
+                                onClick={async () => {
+                                  if (!validDrawerPhys) return;
+                                  setDrawerRackCheck((prev) => ({ ...prev, saving: true }));
+                                  try {
+                                    await savePackingCheckQty(
+                                      liveItem.id,
+                                      k,
+                                      idx,
+                                      roundedDrawerPhys,
+                                      drawerRackCheck.note.trim() || undefined
+                                    );
+                                    setDrawerRackCheck({ openFieldKey: null, physicalQty: '', note: '', saving: false });
+                                  } catch (err) {
+                                    showToast(
+                                      formatFirestoreErrorMessage(err, 'Failed to save count'),
+                                      'error'
+                                    );
+                                    setDrawerRackCheck((prev) => ({ ...prev, saving: false }));
+                                  }
+                                }}
+                                className="px-3 py-1 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold disabled:opacity-60"
+                              >
+                                {drawerRackCheck.saving ? 'Saving...' : 'Save Count'}
+                              </button>
+                            </div>
                           </div>
                         )}
 
@@ -1533,7 +1779,7 @@ export function OrderItemDrawer({
               </div>
 
               {active && canManageMats && (
-                <div>
+                <div className="flex flex-wrap items-center gap-4">
                   <button
                     type="button"
                     onClick={() => setShowAddMat((v) => !v)}
@@ -1542,6 +1788,45 @@ export function OrderItemDrawer({
                     <Plus className="w-3.5 h-3.5" />
                     Add another packing material
                   </button>
+                  {(() => {
+                    const defaultFour: MaterialKey[] = ['l', 'o', 'b', 'c'];
+                    const missingFour = defaultFour.filter((dk) => !matKeys.includes(dk));
+                    if (!missingFour.length) return null;
+                    const names = missingFour
+                      .map((dk) => MATERIAL_TYPES.find((m) => m.key === dk)?.label || dk.toUpperCase())
+                      .join(', ');
+                    return (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await sendOrderToPackingCheck(
+                              liveItem.id,
+                              [...matKeys, ...missingFour],
+                              finalDesignSrc,
+                              delayReasonInput,
+                              { photoChanged: false }
+                            );
+                            showToast(`Added ${names} for physical check`, 'success');
+                          } catch (err) {
+                            showToast(
+                              formatFirestoreErrorMessage(err, 'Could not add missing materials'),
+                              'error'
+                            );
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Add Missing ({names})
+                      </button>
+                    );
+                  })()}
+                </div>
+              )}
+
+              {active && canManageMats && (
+                <div>
 
                   {showAddMat && (
                     <div className="mt-3 p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/50 space-y-3">
@@ -1877,21 +2162,33 @@ export function OrderItemDrawer({
       {/* Photo Lightbox */}
       {lightboxSrc && (
         <div
-          className="fixed inset-0 z-60 bg-black/85 flex items-center justify-center p-4"
-          onClick={() => setLightboxSrc(null)}
+          className="fixed inset-0 z-60 bg-black/85 flex flex-col items-center justify-center p-4 gap-3"
+          onClick={() => {
+            setLightboxSrc(null);
+            setLightboxTitle('');
+          }}
         >
           <button
             type="button"
-            onClick={() => setLightboxSrc(null)}
+            onClick={() => {
+              setLightboxSrc(null);
+              setLightboxTitle('');
+            }}
             className="absolute top-4 right-4 p-2 rounded-lg bg-white/10 text-white hover:bg-white/20"
             aria-label="Close photo"
           >
             <X className="w-6 h-6" />
           </button>
+          {lightboxTitle && (
+            <div className="text-sm font-semibold text-white text-center px-10">
+              {lightboxTitle}
+            </div>
+          )}
           <img
             src={lightboxSrc}
-            alt="Full preview"
-            className="max-w-full max-h-[90vh] rounded-xl object-contain"
+            alt={lightboxTitle || 'Full preview'}
+            className="max-w-full max-h-[82vh] rounded-xl object-contain bg-white/5"
+            onClick={(e) => e.stopPropagation()}
           />
         </div>
       )}

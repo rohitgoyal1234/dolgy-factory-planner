@@ -73,6 +73,10 @@ export function MastersView({
   const [pk, setPk] = useState('');
   const [mrp, setMrp] = useState('');
   const [rate, setRate] = useState('');
+  const [bottleId, setBottleId] = useState('');
+  const [capId, setCapId] = useState('');
+  const [tubeId, setTubeId] = useState('');
+  const [jarId, setJarId] = useState('');
 
   // Section fields
   const [secCode, setSecCode] = useState('');
@@ -111,6 +115,10 @@ export function MastersView({
     setPk('');
     setMrp('');
     setRate('');
+    setBottleId('');
+    setCapId('');
+    setTubeId('');
+    setJarId('');
     setSecCode('');
     setSecDesc('');
     setVendorMat('Label, Outer');
@@ -153,6 +161,10 @@ export function MastersView({
     setPk(p.pk || '');
     setMrp(p.mrp ? String(p.mrp) : '');
     setRate(p.rate ? String(p.rate) : '');
+    setBottleId(p.bottleId || '');
+    setCapId(p.capId || '');
+    setTubeId(p.tubeId || '');
+    setJarId(p.jarId || '');
     setFormOpen(true);
   };
 
@@ -213,6 +225,10 @@ export function MastersView({
         lab: lab.trim(),
         out: outSpec.trim(),
         pk: pk.trim(),
+        bottleId,
+        capId,
+        tubeId,
+        jarId,
         mrp: Math.max(0, Number(mrp) || 0),
         rate: Math.max(0, Number(rate) || 0),
       };

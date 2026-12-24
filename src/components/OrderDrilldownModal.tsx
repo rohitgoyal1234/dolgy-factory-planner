@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ChevronDown, ChevronRight, Search, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronRight, FileDown, Search, X } from 'lucide-react';
 import { DrilldownState, MaterialKey, OrderItem } from '../types/factory';
 import { useFactory } from '../context/FactoryContext';
 import {
@@ -23,15 +23,22 @@ import {
   getPendingActionText,
   getPlannedBatchQty,
   getProductionWastage,
+  hasPendingMaterialCheck,
   isActiveItem,
   isMaterialKeyPending,
   isMaterialOverdue,
   isMaterialsComplete,
   isUrgentItem,
+  isWaitingForMaterials,
 } from '../lib/factoryLogic';
 import { PriorityLabel } from './PriorityLabel';
 import { ProductThumb } from './ProductThumb';
 import { formatFirestoreErrorMessage } from '../lib/firebase';
+import {
+  CheckSheetPdfItem,
+  generatePackingCheckPdf,
+  getPendingSheetRows,
+} from '../lib/packingCheckPdf';
 
 type MatFilterId = 'all' | 'l+s' | 'o' | 'b' | 'c' | 't' | 'j';
 
@@ -59,6 +66,9 @@ export function OrderDrilldownModal({
     recordMaterialReceipt,
     setOrderBatchQty,
     advanceOrderStage,
+    fetchOrderMedia,
+    findSavedProductDesignPhoto,
+    getProductPackingStock,
     showToast,
   } = useFactory();
   const [filterText, setFilterText] = useState('');
@@ -73,6 +83,7 @@ export function OrderDrilldownModal({
   const [readyRemark, setReadyRemark] = useState('');
   const [savingReady, setSavingReady] = useState(false);
   const [advancingId, setAdvancingId] = useState<string | null>(null);
+  const [generatingPdf, setGeneratingPdf] = useState(false);
 
   useEffect(() => {
     setFilterText('');
@@ -111,11 +122,32 @@ export function OrderDrilldownModal({
     return map;
   }, [drilldown]);
 
-  // Keep drilldown rows synchronized with live Firestore orders so inline receipts update immediately.
+  // Keep drilldown rows synchronized with live Firestore orders and remove items that have left the current stage filter.
   const liveItems = useMemo(() => {
     if (!drilldown) return [];
     const byId = new Map(orders.map((x) => [x.id, x]));
-    return drilldown.items.map((it) => byId.get(it.id) || it);
+    const updated = drilldown.items.map((it) => byId.get(it.id) || it);
+    const sf = drilldown.stageFilter;
+    if (!sf) return updated;
+    return updated.filter((o) => {
+      if (o.cancel) return false;
+      switch (sf) {
+        case 'designing':
+          return o.stage <= 1;
+        case 'mat_check':
+          return hasPendingMaterialCheck(o);
+        case 'mat_waiting':
+          return isWaitingForMaterials(o);
+        case 'ready':
+          return o.stage === 3 || (o.stage === 2 && isMaterialsComplete(o));
+        case 'in_prod':
+          return o.stage === 4;
+        case 'dispatch':
+          return o.stage === 5;
+        default:
+          return true;
+      }
+    });
   }, [drilldown, orders]);
 
   const itemMatchesKeys = (o: OrderItem, keys: MaterialKey[]) => {
@@ -486,6 +518,67 @@ export function OrderDrilldownModal({
               )}
               <option value="name">Sort: A to Z</option>
             </select>
+
+            {allowMaterialMode && filtered.length > 0 && (
+              <button
+                type="button"
+                disabled={generatingPdf}
+                onClick={async () => {
+                  setGeneratingPdf(true);
+                  try {
+                    const pendingTargets = filtered.filter(
+                      (o) => getPendingSheetRows(o).length > 0
+                    );
+                    if (!pendingTargets.length) {
+                      showToast('No pending packing materials left to print.', 'info');
+                      return;
+                    }
+                    const sheetItems: CheckSheetPdfItem[] = [];
+                    for (const o of pendingTargets) {
+                      let photo = '';
+                      const own = await fetchOrderMedia(o.id).catch(() => null);
+                      if (own?.designPhoto) {
+                        photo = own.designPhoto;
+                      } else {
+                        photo = await findSavedProductDesignPhoto(o.product, o.party).catch(() => '');
+                      }
+                      sheetItems.push({
+                        item: o,
+                        designPhoto: photo,
+                        packingStock: getProductPackingStock(o.product),
+                      });
+                    }
+                    const scopeLabel =
+                      workspaceScope === 'own'
+                        ? 'Own Company'
+                        : workspaceScope === 'third_party'
+                          ? 'Third Party'
+                          : 'All Orders';
+                    const res = await generatePackingCheckPdf(sheetItems, {
+                      title: drilldown.title,
+                      scopeLabel,
+                    });
+                    showToast(
+                      `Pending Check PDF ready (${res.pages} page${res.pages === 1 ? '' : 's'})`,
+                      'success'
+                    );
+                  } catch (err) {
+                    showToast(
+                      formatFirestoreErrorMessage(err, 'Could not generate Check Sheet PDF'),
+                      'error'
+                    );
+                  } finally {
+                    setGeneratingPdf(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-sky-600 dark:hover:bg-sky-500 text-white text-xs font-semibold disabled:opacity-60 whitespace-nowrap"
+              >
+                <FileDown className="w-3.5 h-3.5" />
+                {generatingPdf
+                  ? 'Preparing PDF...'
+                  : `Check Sheet PDF (${filtered.filter((o) => getPendingSheetRows(o).length > 0).length})`}
+              </button>
+            )}
 
             {groups.length > 1 && (
               <div className="flex items-center gap-2 text-xs font-semibold">

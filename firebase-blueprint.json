@@ -95,6 +95,10 @@
         "lab": { "type": "string", "maxLength": 150 },
         "out": { "type": "string", "maxLength": 150 },
         "pk": { "type": "string", "maxLength": 150 },
+        "bottleId": { "type": "string", "maxLength": 128 },
+        "capId": { "type": "string", "maxLength": 128 },
+        "tubeId": { "type": "string", "maxLength": 128 },
+        "jarId": { "type": "string", "maxLength": 128 },
         "mrp": { "type": "number" },
         "rate": { "type": "number" },
         "active": { "type": "boolean" },
@@ -258,6 +262,42 @@
         "updatedAt"
       ]
     },
+    "ContainerStock": {
+      "title": "ContainerStock",
+      "description": "Shared factory stock ledger for common Bottle, Cap, Tube, and Jar SKUs used across products.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "category": { "type": "string", "enum": ["b", "c", "t", "j"], "maxLength": 2 },
+        "stock": { "type": "number" },
+        "receivedTotal": { "type": "number" },
+        "dispatchedTotal": { "type": "number" },
+        "wastageTotal": { "type": "number" },
+        "lowAlert": { "type": "number" },
+        "lastCheckAt": { "type": "number" },
+        "lastCheckBy": { "type": "string", "maxLength": 120 },
+        "logs": { "type": "array" },
+        "active": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "name",
+        "category",
+        "stock",
+        "receivedTotal",
+        "dispatchedTotal",
+        "wastageTotal",
+        "logs",
+        "active",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "AppMeta": {
       "title": "AppMeta",
       "description": "Immutable one-time workspace lifecycle markers (e.g. initial clean-slate reset).",
@@ -306,6 +346,10 @@
     "/packingStock/{stockId}": {
       "schema": { "$ref": "#/entities/PackingStock" },
       "description": "Live label and outer packing stock counters and physical check logs per product."
+    },
+    "/containerStock/{containerId}": {
+      "schema": { "$ref": "#/entities/ContainerStock" },
+      "description": "Shared Bottle, Cap, Tube, and Jar inventory ledger across products."
     },
     "/syncDevices/{deviceId}": {
       "schema": { "$ref": "#/entities/SyncDevice" },

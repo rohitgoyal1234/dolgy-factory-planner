@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FactoryProvider, useFactory } from './context/FactoryContext';
 import { DrilldownState, NavPage, OrderItem } from './types/factory';
-import { getTodayActionItems } from './lib/factoryLogic';
+import { getTodayActionItems, hasPendingMaterialCheck } from './lib/factoryLogic';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthGate } from './components/AuthGate';
 import { AppShell } from './components/AppShell';
@@ -10,6 +10,7 @@ import { NewOrderModal } from './components/NewOrderModal';
 import { MaterialOrderModal } from './components/MaterialOrderModal';
 import { OrderDrilldownModal } from './components/OrderDrilldownModal';
 import { OrderItemDrawer } from './components/OrderItemDrawer';
+import { MaterialCheckPage } from './components/MaterialCheckPage';
 import { DashboardView } from './pages/DashboardView';
 import { MaterialTrackingView } from './pages/MaterialTrackingView';
 import { PackingStockView } from './pages/PackingStockView';
@@ -32,6 +33,7 @@ function FactoryWorkspace() {
   const [drilldown, setDrilldown] = useState<DrilldownState | null>(null);
   const [orderModalMode, setOrderModalMode] = useState<'new' | 'repeat' | null>(null);
   const [materialModalItem, setMaterialModalItem] = useState<OrderItem | null>(null);
+  const [materialCheckItem, setMaterialCheckItem] = useState<OrderItem | null>(null);
 
   const activePage = pageHistory[pageHistory.length - 1] || 'dashboard';
   const previousPage: NavPage | null =
@@ -66,12 +68,14 @@ function FactoryWorkspace() {
 
   const overlaysRef = useRef({
     material: false,
+    checkPage: false,
     drawer: false,
     drilldown: false,
     orderModal: false,
   });
   overlaysRef.current = {
     material: Boolean(materialModalItem),
+    checkPage: Boolean(materialCheckItem),
     drawer: Boolean(selectedOrderItem),
     drilldown: Boolean(drilldown),
     orderModal: orderModalMode !== null,
@@ -82,6 +86,15 @@ function FactoryWorkspace() {
       const ov = overlaysRef.current;
       if (ov.material) {
         setMaterialModalItem(null);
+        try {
+          window.history.pushState({ overlay: 'kept' }, '');
+        } catch {
+          // Ignore
+        }
+        return;
+      }
+      if (ov.checkPage) {
+        setMaterialCheckItem(null);
         try {
           window.history.pushState({ overlay: 'kept' }, '');
         } catch {
@@ -147,6 +160,14 @@ function FactoryWorkspace() {
     });
   };
 
+  const handleSelectOrderItem = useCallback((it: OrderItem) => {
+    if (hasPendingMaterialCheck(it)) {
+      setMaterialCheckItem(it);
+    } else {
+      setSelectedOrderItem(it);
+    }
+  }, []);
+
   const renderPage = () => {
     switch (activePage) {
       case 'dashboard':
@@ -155,12 +176,12 @@ function FactoryWorkspace() {
             onNavigate={navigateTo}
             onOpenNewOrder={() => setOrderModalMode('new')}
             onOpenRepeatOrder={() => setOrderModalMode('repeat')}
-            onSelectOrderItem={setSelectedOrderItem}
+            onSelectOrderItem={handleSelectOrderItem}
             onOpenDrilldown={setDrilldown}
           />
         );
       case 'pending':
-        return <PendingOrdersView onSelectOrderItem={setSelectedOrderItem} />;
+        return <PendingOrdersView onSelectOrderItem={handleSelectOrderItem} />;
       case 'parties':
         return <ActivePartiesView onOpenDrilldown={setDrilldown} />;
       case 'planning':
@@ -257,7 +278,25 @@ function FactoryWorkspace() {
       <OrderDrilldownModal
         drilldown={drilldown}
         onClose={() => setDrilldown(null)}
-        onSelectOrderItem={(it) => setSelectedOrderItem(it)}
+        onSelectOrderItem={(it) => {
+          const isOtherStage = Boolean(
+            drilldown?.stageFilter && drilldown.stageFilter !== 'mat_check',
+          );
+          if (drilldown?.stageFilter === 'mat_check' || (!isOtherStage && hasPendingMaterialCheck(it))) {
+            setMaterialCheckItem(it);
+          } else {
+            setSelectedOrderItem(it);
+          }
+        }}
+      />
+
+      <MaterialCheckPage
+        item={materialCheckItem}
+        onClose={() => setMaterialCheckItem(null)}
+        onOpenFullDrawer={(it) => {
+          setMaterialCheckItem(null);
+          setSelectedOrderItem(it);
+        }}
       />
 
       <OrderItemDrawer

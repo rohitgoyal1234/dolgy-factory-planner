@@ -133,13 +133,14 @@ service cloud.firestore {
 
     function isValidProduct(d) {
       return d.keys().hasAll(['id', 'name', 'sec', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
-        d.keys().hasOnly(['id', 'name', 'brand', 'sec', 'type', 'pack', 'cont', 'lab', 'out', 'pk', 'mrp', 'rate', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
+        d.keys().hasOnly(['id', 'name', 'brand', 'sec', 'type', 'pack', 'cont', 'lab', 'out', 'pk', 'bottleId', 'capId', 'tubeId', 'jarId', 'mrp', 'rate', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
         isValidId(d.id) &&
         d.name is string && d.name.size() >= 1 && d.name.size() <= 150 &&
         optStr(d, 'brand', 100) &&
         d.sec is string && d.sec.size() >= 1 && d.sec.size() <= 80 &&
         optStr(d, 'type', 80) && optStr(d, 'pack', 100) && optStr(d, 'cont', 100) &&
         optStr(d, 'lab', 150) && optStr(d, 'out', 150) && optStr(d, 'pk', 150) &&
+        optStr(d, 'bottleId', 128) && optStr(d, 'capId', 128) && optStr(d, 'tubeId', 128) && optStr(d, 'jarId', 128) &&
         optNum(d, 'mrp') && optNum(d, 'rate') &&
         d.active is bool &&
         d.createdBy is string && d.createdBy.size() >= 1 && d.createdBy.size() <= 128 &&
@@ -247,6 +248,24 @@ service cloud.firestore {
         optNum(d, 'lastLabelCheckAt') && optStr(d, 'lastLabelCheckBy', 120) &&
         optNum(d, 'lastOuterCheckAt') && optStr(d, 'lastOuterCheckBy', 120) &&
         d.logs is list && d.logs.size() <= 30 && (d.logs.size() == 0 || d.logs[0] is map) &&
+        d.createdBy is string && d.createdBy.size() >= 1 && d.createdBy.size() <= 128 &&
+        d.createdAt is timestamp && d.updatedAt is timestamp;
+    }
+
+    function isValidContainerStock(d) {
+      return d.keys().hasAll(['id', 'name', 'category', 'stock', 'receivedTotal', 'dispatchedTotal', 'wastageTotal', 'logs', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
+        d.keys().hasOnly(['id', 'name', 'category', 'stock', 'receivedTotal', 'dispatchedTotal', 'wastageTotal', 'lowAlert', 'lastCheckAt', 'lastCheckBy', 'logs', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isValidId(d.id) &&
+        d.name is string && d.name.size() >= 1 && d.name.size() <= 150 &&
+        d.category is string && d.category in ['b', 'c', 't', 'j'] &&
+        d.stock is number && d.stock >= 0 && d.stock <= 100000000 &&
+        d.receivedTotal is number && d.receivedTotal >= 0 && d.receivedTotal <= 100000000 &&
+        d.dispatchedTotal is number && d.dispatchedTotal >= 0 && d.dispatchedTotal <= 100000000 &&
+        d.wastageTotal is number && d.wastageTotal >= 0 && d.wastageTotal <= 100000000 &&
+        (!('lowAlert' in d) || (d.lowAlert is number && d.lowAlert >= 0 && d.lowAlert <= 100000000)) &&
+        optNum(d, 'lastCheckAt') && optStr(d, 'lastCheckBy', 120) &&
+        d.logs is list && d.logs.size() <= 30 && (d.logs.size() == 0 || d.logs[0] is map) &&
+        d.active is bool &&
         d.createdBy is string && d.createdBy.size() >= 1 && d.createdBy.size() <= 128 &&
         d.createdAt is timestamp && d.updatedAt is timestamp;
     }
@@ -467,6 +486,34 @@ service cloud.firestore {
           ])
         );
       allow delete: if isAdmin() && isValidId(stockId);
+    }
+
+    // Shared Container Stock (Bottle, Cap, Tube, Jar Inventory)
+    match /containerStock/{containerId} {
+      allow get, list: if isActiveMember();
+      allow create: if (hasPerm('material') || hasPerm('production') || hasPerm('order') || hasPerm('design') || hasPerm('masters')) &&
+        isValidId(containerId) &&
+        isValidContainerStock(incoming()) &&
+        incoming().id == containerId &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if (hasPerm('material') || hasPerm('production') || hasPerm('order') || hasPerm('design') || hasPerm('masters')) &&
+        isValidId(containerId) &&
+        isValidContainerStock(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'category', 'stock',
+            'receivedTotal', 'dispatchedTotal', 'wastageTotal',
+            'lowAlert', 'lastCheckAt', 'lastCheckBy',
+            'logs', 'active', 'updatedAt'
+          ])
+        );
+      allow delete: if isAdmin() && isValidId(containerId);
     }
 
     // Immutable One-Time Workspace Reset Markers
