@@ -12,7 +12,10 @@ import { OrderDrilldownModal } from './components/OrderDrilldownModal';
 import { OrderItemDrawer } from './components/OrderItemDrawer';
 import { MaterialCheckPage } from './components/MaterialCheckPage';
 import { CommandPalette } from './components/CommandPalette';
+import { BulkOrderImportModal } from './components/BulkOrderImportModal';
 import { DashboardView } from './pages/DashboardView';
+import { DigestView } from './pages/DigestView';
+import { PublicTrackingView } from './pages/PublicTrackingView';
 import { MaterialTrackingView } from './pages/MaterialTrackingView';
 import { PackingStockView } from './pages/PackingStockView';
 import { VendorBillView } from './pages/VendorBillView';
@@ -33,6 +36,8 @@ function FactoryWorkspace() {
   const [selectedOrderItem, setSelectedOrderItem] = useState<OrderItem | null>(null);
   const [drilldown, setDrilldown] = useState<DrilldownState | null>(null);
   const [orderModalMode, setOrderModalMode] = useState<'new' | 'repeat' | null>(null);
+  const [prefillOrderItem, setPrefillOrderItem] = useState<OrderItem | null>(null);
+  const [bulkImportOpen, setBulkImportOpen] = useState(false);
   const [materialModalItem, setMaterialModalItem] = useState<OrderItem | null>(null);
   const [materialCheckItem, setMaterialCheckItem] = useState<OrderItem | null>(null);
   const [commandOpen, setCommandOpen] = useState(false);
@@ -85,6 +90,7 @@ function FactoryWorkspace() {
     drawer: false,
     drilldown: false,
     orderModal: false,
+    bulkImport: false,
   });
   overlaysRef.current = {
     material: Boolean(materialModalItem),
@@ -92,11 +98,21 @@ function FactoryWorkspace() {
     drawer: Boolean(selectedOrderItem),
     drilldown: Boolean(drilldown),
     orderModal: orderModalMode !== null,
+    bulkImport: bulkImportOpen,
   };
 
   useEffect(() => {
     const onPopState = () => {
       const ov = overlaysRef.current;
+      if (ov.bulkImport) {
+        setBulkImportOpen(false);
+        try {
+          window.history.pushState({ overlay: 'kept' }, '');
+        } catch {
+          // Ignore
+        }
+        return;
+      }
       if (ov.material) {
         setMaterialModalItem(null);
         try {
@@ -117,6 +133,7 @@ function FactoryWorkspace() {
       }
       if (ov.orderModal) {
         setOrderModalMode(null);
+        setPrefillOrderItem(null);
         try {
           window.history.pushState({ overlay: 'kept' }, '');
         } catch {
@@ -193,8 +210,20 @@ function FactoryWorkspace() {
             onOpenDrilldown={setDrilldown}
           />
         );
+      case 'digest':
+        return (
+          <DigestView
+            onSelectOrderItem={handleSelectOrderItem}
+            onNavigate={navigateTo}
+          />
+        );
       case 'pending':
-        return <PendingOrdersView onSelectOrderItem={handleSelectOrderItem} />;
+        return (
+          <PendingOrdersView
+            onSelectOrderItem={handleSelectOrderItem}
+            onOpenBulkImport={() => setBulkImportOpen(true)}
+          />
+        );
       case 'parties':
         return <ActivePartiesView onOpenDrilldown={setDrilldown} />;
       case 'planning':
@@ -275,9 +304,14 @@ function FactoryWorkspace() {
       <NewOrderModal
         open={orderModalMode !== null}
         initialMode={orderModalMode || 'new'}
-        onClose={() => setOrderModalMode(null)}
+        prefillItem={prefillOrderItem}
+        onClose={() => {
+          setOrderModalMode(null);
+          setPrefillOrderItem(null);
+        }}
         onOrderCreated={(_ordId, createdItems, isRepeatMode) => {
           setOrderModalMode(null);
+          setPrefillOrderItem(null);
           navigateTo('dashboard');
           if (createdItems.length === 1) {
             setSelectedOrderItem(createdItems[0]);
@@ -287,6 +321,11 @@ function FactoryWorkspace() {
             setMaterialModalItem(createdItems[0]);
           }
         }}
+      />
+
+      <BulkOrderImportModal
+        open={bulkImportOpen}
+        onClose={() => setBulkImportOpen(false)}
       />
 
       <OrderDrilldownModal
@@ -318,6 +357,11 @@ function FactoryWorkspace() {
         onClose={() => setSelectedOrderItem(null)}
         onOpenMaterialModal={(it) => setMaterialModalItem(it)}
         onOpenFullOrder={handleOpenFullOrder}
+        onRepeatOrder={(it) => {
+          setSelectedOrderItem(null);
+          setPrefillOrderItem(it);
+          setOrderModalMode('repeat');
+        }}
       />
 
       <MaterialOrderModal
@@ -338,6 +382,19 @@ function FactoryWorkspace() {
 }
 
 export default function App() {
+  const trackParam =
+    typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('track')?.trim() || ''
+      : '';
+
+  if (trackParam) {
+    return (
+      <ErrorBoundary>
+        <PublicTrackingView trackingId={trackParam} />
+      </ErrorBoundary>
+    );
+  }
+
   return (
     <ErrorBoundary>
       <FactoryProvider>

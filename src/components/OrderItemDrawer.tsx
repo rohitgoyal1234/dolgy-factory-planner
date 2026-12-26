@@ -9,15 +9,23 @@ import {
   ChevronUp,
   ClipboardCheck,
   Edit3,
+  ExternalLink,
   FileDown,
   Image as ImageIcon,
+  Link2,
   MessageCircle,
   Plus,
   RotateCcw,
   Share2,
+  Truck,
   X,
 } from 'lucide-react';
-import { buildWhatsAppHref, copyTextSafely, formatOrderStatusMessage } from '../lib/shareUtils';
+import {
+  buildPublicTrackingUrl,
+  buildWhatsAppHref,
+  copyTextSafely,
+  formatOrderStatusMessage,
+} from '../lib/shareUtils';
 import { MaterialChoiceInput, useFactory } from '../context/FactoryContext';
 import {
   MATERIAL_TYPES,
@@ -67,14 +75,17 @@ export function OrderItemDrawer({
   onClose,
   onOpenMaterialModal,
   onOpenFullOrder,
+  onRepeatOrder,
 }: {
   item: OrderItem | null;
   onClose: () => void;
   onOpenMaterialModal: (item: OrderItem) => void;
   onOpenFullOrder: (ord: string) => void;
+  onRepeatOrder?: (item: OrderItem) => void;
 }) {
   const {
     orders,
+    parties,
     products,
     vendors,
     activeSectionNames,
@@ -87,6 +98,8 @@ export function OrderItemDrawer({
     sendOrderToPackingCheck,
     savePackingCheckQty,
     advanceOrderStage,
+    saveDispatchDetails,
+    publishPublicTracking,
     setOrderBatchQty,
     recordMaterialReceipt,
     closeMaterialShort,
@@ -114,6 +127,14 @@ export function OrderItemDrawer({
   const [prodFinishRemark, setProdFinishRemark] = useState('');
   const [submittingFinalQty, setSubmittingFinalQty] = useState(false);
   const [showMoreOptions, setShowMoreOptions] = useState(false);
+  const [showSharePreview, setShowSharePreview] = useState(false);
+  const [publishingLink, setPublishingLink] = useState(false);
+  const [transportInput, setTransportInput] = useState('');
+  const [lrInput, setLrInput] = useState('');
+  const [invoiceInput, setInvoiceInput] = useState('');
+  const [dispatchNoteInput, setDispatchNoteInput] = useState('');
+  const [savingDispatch, setSavingDispatch] = useState(false);
+  const [editingDispatch, setEditingDispatch] = useState(false);
 
   // Edit Order inline state
   const [editing, setEditing] = useState(false);
@@ -211,6 +232,13 @@ export function OrderItemDrawer({
     setFinalQtyInput(String(getPlannedBatchQty(cur)));
     setProdFinishRemark('');
     setSubmittingFinalQty(false);
+    setTransportInput(cur.transportName || '');
+    setLrInput(cur.lrNo || '');
+    setInvoiceInput(cur.invoiceNo || '');
+    setDispatchNoteInput(cur.dispatchNote || '');
+    setEditingDispatch(false);
+    setSavingDispatch(false);
+    setPublishingLink(false);
   }, [liveItem?.id]);
 
   // Keep batch/revert defaults synced when stage or batch changes, without wiping open edit forms
@@ -355,6 +383,13 @@ export function OrderItemDrawer({
     try {
       if (liveItem.stage === 3) {
         await advanceOrderStage(liveItem.id, '', parsedBatchQty);
+      } else if (liveItem.stage === 5) {
+        await advanceOrderStage(liveItem.id, '', undefined, undefined, {
+          transportName: transportInput,
+          lrNo: lrInput,
+          invoiceNo: invoiceInput,
+          dispatchNote: dispatchNoteInput,
+        });
       } else {
         await advanceOrderStage(liveItem.id);
       }
@@ -362,6 +397,55 @@ export function OrderItemDrawer({
       showToast(formatFirestoreErrorMessage(err, 'Failed to update stage'), 'error');
     } finally {
       setSavingStage(false);
+    }
+  };
+
+  const handleSaveDispatchMeta = async () => {
+    setSavingDispatch(true);
+    try {
+      await saveDispatchDetails(liveItem.id, {
+        transportName: transportInput,
+        lrNo: lrInput,
+        invoiceNo: invoiceInput,
+        dispatchNote: dispatchNoteInput,
+      });
+      setEditingDispatch(false);
+    } catch (err) {
+      showToast(formatFirestoreErrorMessage(err, 'Failed to save dispatch details'), 'error');
+    } finally {
+      setSavingDispatch(false);
+    }
+  };
+
+  const handlePublishAndCopyTracking = async (openWhatsAppAfter = false) => {
+    setPublishingLink(true);
+    try {
+      const { url } = await publishPublicTracking(liveItem);
+      const ok = await copyTextSafely(url);
+      showToast(
+        ok
+          ? 'Live tracking link updated & copied!'
+          : `Tracking link ready: ${url}`,
+        'success'
+      );
+      if (openWhatsAppAfter) {
+        const matchedParty = parties.find(
+          (p) => p.name.trim().toLowerCase() === liveItem.party.trim().toLowerCase()
+        );
+        const clientPhone = matchedParty?.wa || matchedParty?.mobile || '';
+        const msg = formatOrderStatusMessage(liveItem, false, url);
+        await copyTextSafely(msg);
+        showToast(
+          clientPhone
+            ? `Tracking link generated — WhatsApp summary ready for ${liveItem.party}`
+            : 'Tracking link generated & WhatsApp message copied',
+          'success'
+        );
+      }
+    } catch (err) {
+      showToast(formatFirestoreErrorMessage(err, 'Could not publish tracking link'), 'error');
+    } finally {
+      setPublishingLink(false);
     }
   };
 
@@ -620,31 +704,99 @@ export function OrderItemDrawer({
               </div>
             )}
 
-            <div className="flex flex-wrap items-center gap-2 pt-2">
-              <a
-                href={buildWhatsAppHref(formatOrderStatusMessage(liveItem, false))}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="min-h-[38px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs font-semibold transition-colors whitespace-nowrap"
-              >
-                <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-                WhatsApp Update
-              </a>
-              <button
-                type="button"
-                onClick={async () => {
-                  const ok = await copyTextSafely(formatOrderStatusMessage(liveItem, false));
-                  showToast(
-                    ok ? 'Order update copied for WhatsApp' : 'Could not copy automatically',
-                    ok ? 'success' : 'error'
-                  );
-                }}
-                className="min-h-[38px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors whitespace-nowrap"
-              >
-                <Share2 className="w-3.5 h-3.5 shrink-0" />
-                Copy Summary
-              </button>
-            </div>
+            {(() => {
+              const matchedParty = parties.find(
+                (p) => p.name.trim().toLowerCase() === liveItem.party.trim().toLowerCase()
+              );
+              const clientPhone = matchedParty?.wa || matchedParty?.mobile || '';
+              const trackingMessage = formatOrderStatusMessage(liveItem, false);
+              return (
+                <div className="pt-2 space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <a
+                      href={buildWhatsAppHref(trackingMessage, clientPhone)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={
+                        clientPhone
+                          ? `Send tracking update to ${liveItem.party} (${clientPhone})`
+                          : 'Send tracking update on WhatsApp'
+                      }
+                      className="min-h-[38px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                      WhatsApp Update
+                    </a>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const ok = await copyTextSafely(trackingMessage);
+                        showToast(
+                          ok ? 'Tracking update copied for WhatsApp' : 'Could not copy automatically',
+                          ok ? 'success' : 'error'
+                        );
+                      }}
+                      className="min-h-[38px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors whitespace-nowrap"
+                    >
+                      <Share2 className="w-3.5 h-3.5 shrink-0" />
+                      Copy Summary
+                    </button>
+                    <button
+                      type="button"
+                      disabled={publishingLink}
+                      onClick={() => void handlePublishAndCopyTracking(false)}
+                      className="min-h-[38px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-sky-200 dark:border-sky-800 bg-sky-50/70 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-950/70 text-sky-800 dark:text-sky-300 text-xs font-semibold transition-colors whitespace-nowrap disabled:opacity-60"
+                    >
+                      <Link2 className="w-3.5 h-3.5 shrink-0" />
+                      {publishingLink
+                        ? 'Syncing...'
+                        : liveItem.trackingId
+                          ? 'Refresh & Copy Link'
+                          : 'Create Tracking Link'}
+                    </button>
+                    {liveItem.trackingId && (
+                      <a
+                        href={buildPublicTrackingUrl(liveItem.trackingId)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="min-h-[38px] sm:min-h-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+                        title="Open public client tracking page"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        Open
+                      </a>
+                    )}
+                    {onRepeatOrder && can('order') && (
+                      <button
+                        type="button"
+                        onClick={() => onRepeatOrder(liveItem)}
+                        className="min-h-[38px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors whitespace-nowrap"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                        Repeat Order
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setShowSharePreview((v) => !v)}
+                      className="min-h-[38px] sm:min-h-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-sky-700 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/40 transition-colors whitespace-nowrap"
+                    >
+                      {showSharePreview ? 'Hide Preview' : 'Preview'}
+                      {showSharePreview ? (
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </div>
+                  {showSharePreview && (
+                    <pre className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-[11px] leading-relaxed text-slate-700 dark:text-slate-200 whitespace-pre-wrap font-sans overflow-x-auto">
+                      {trackingMessage}
+                    </pre>
+                  )}
+                </div>
+              );
+            })()}
           </div>
 
           {/* What to do next Action Card */}
@@ -670,13 +822,30 @@ export function OrderItemDrawer({
               )}
             </div>
           ) : liveItem.stage === 6 ? (
-            <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 space-y-1.5 text-emerald-800 dark:text-emerald-300">
-              <div className="flex items-center gap-3 text-sm font-semibold">
-                <Check className="w-5 h-5 shrink-0" />
-                Dispatched to customer — order completed.
+            <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 space-y-2.5 text-emerald-800 dark:text-emerald-300">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 text-sm font-semibold">
+                  <Check className="w-5 h-5 shrink-0" />
+                  Dispatched to customer — order completed.
+                </div>
+                {(can('production') || can('order') || can('admin')) && !editingDispatch && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTransportInput(liveItem.transportName || '');
+                      setLrInput(liveItem.lrNo || '');
+                      setInvoiceInput(liveItem.invoiceNo || '');
+                      setDispatchNoteInput(liveItem.dispatchNote || '');
+                      setEditingDispatch(true);
+                    }}
+                    className="text-xs font-semibold text-emerald-800 dark:text-emerald-300 hover:underline whitespace-nowrap"
+                  >
+                    {(liveItem.transportName || liveItem.lrNo || liveItem.invoiceNo) ? 'Edit LR/Inv' : '+ Add LR/Inv'}
+                  </button>
+                )}
               </div>
               {liveItem.finalQty && (
-                <div className="pl-8 text-xs font-medium tabular-nums flex flex-wrap gap-x-3 gap-y-1">
+                <div className="pl-7 text-xs font-medium tabular-nums flex flex-wrap gap-x-3 gap-y-1">
                   <span>Final Dispatched: {liveItem.finalQty.toLocaleString()} pcs</span>
                   {liveProdWastage > 0 ? (
                     <span className="text-amber-700 dark:text-amber-300 font-semibold">
@@ -685,6 +854,71 @@ export function OrderItemDrawer({
                   ) : (
                     <span>0 production wastage</span>
                   )}
+                </div>
+              )}
+              {(liveItem.transportName || liveItem.lrNo || liveItem.invoiceNo || liveItem.dispatchNote) && !editingDispatch && (
+                <div className="mt-1 p-3 rounded-lg bg-white/80 dark:bg-slate-900/70 border border-emerald-200/70 dark:border-emerald-800/70 text-xs text-slate-800 dark:text-slate-200 space-y-1">
+                  <div className="flex items-center gap-1.5 font-semibold text-emerald-800 dark:text-emerald-300">
+                    <Truck className="w-3.5 h-3.5" />
+                    Dispatch Logistics
+                  </div>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 tabular-nums">
+                    {liveItem.transportName && <span>Transport: <strong>{liveItem.transportName}</strong></span>}
+                    {liveItem.lrNo && <span>LR / Bilti: <strong>{liveItem.lrNo}</strong></span>}
+                    {liveItem.invoiceNo && <span>Invoice: <strong>{liveItem.invoiceNo}</strong></span>}
+                  </div>
+                  {liveItem.dispatchNote && <div className="text-slate-600 dark:text-slate-400">{liveItem.dispatchNote}</div>}
+                </div>
+              )}
+              {editingDispatch && (
+                <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 space-y-2 text-slate-900 dark:text-white">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={transportInput}
+                      onChange={(e) => setTransportInput(e.target.value)}
+                      placeholder="Transport Name (e.g. VRL)"
+                      className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                    />
+                    <input
+                      type="text"
+                      value={lrInput}
+                      onChange={(e) => setLrInput(e.target.value)}
+                      placeholder="LR / Bilti Number"
+                      className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                    />
+                    <input
+                      type="text"
+                      value={invoiceInput}
+                      onChange={(e) => setInvoiceInput(e.target.value)}
+                      placeholder="Invoice Number"
+                      className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                    />
+                    <input
+                      type="text"
+                      value={dispatchNoteInput}
+                      onChange={(e) => setDispatchNoteInput(e.target.value)}
+                      placeholder="Vehicle / Note (optional)"
+                      className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                    />
+                  </div>
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingDispatch(false)}
+                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingDispatch}
+                      onClick={() => void handleSaveDispatchMeta()}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-700 text-white text-xs font-semibold disabled:opacity-60"
+                    >
+                      {savingDispatch ? 'Saving...' : 'Save Logistics'}
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -818,27 +1052,67 @@ export function OrderItemDrawer({
               )}
 
               {liveItem.stage === 5 && (
-                <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-sky-200/80 dark:border-sky-800/70 grid grid-cols-2 gap-3 text-xs">
-                  <div>
-                    <span className="text-slate-500 dark:text-slate-400 block">Final Ready for Dispatch</span>
-                    <span className="text-sm font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
-                      {liveFinalReadyQty.toLocaleString()} pcs
-                    </span>
+                <div className="space-y-2.5">
+                  <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-sky-200/80 dark:border-sky-800/70 grid grid-cols-2 gap-3 text-xs">
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block">Final Ready for Dispatch</span>
+                      <span className="text-sm font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                        {liveFinalReadyQty.toLocaleString()} pcs
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block">
+                        Production Wastage (vs {plannedBatchQty.toLocaleString()} batch)
+                      </span>
+                      <span
+                        className={`text-sm font-bold tabular-nums ${
+                          liveProdWastage > 0
+                            ? 'text-amber-700 dark:text-amber-400'
+                            : 'text-slate-700 dark:text-slate-200'
+                        }`}
+                      >
+                        {liveProdWastage > 0 ? `${liveProdWastage.toLocaleString()} pcs` : '0 pcs'}
+                      </span>
+                    </div>
                   </div>
-                  <div>
-                    <span className="text-slate-500 dark:text-slate-400 block">
-                      Production Wastage (vs {plannedBatchQty.toLocaleString()} batch)
-                    </span>
-                    <span
-                      className={`text-sm font-bold tabular-nums ${
-                        liveProdWastage > 0
-                          ? 'text-amber-700 dark:text-amber-400'
-                          : 'text-slate-700 dark:text-slate-200'
-                      }`}
-                    >
-                      {liveProdWastage > 0 ? `${liveProdWastage.toLocaleString()} pcs` : '0 pcs'}
-                    </span>
-                  </div>
+                  {canAdvanceCurrent && (
+                    <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 space-y-2">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                        <Truck className="w-3.5 h-3.5 text-sky-700 dark:text-sky-400" />
+                        Dispatch Details (optional — added to client tracking)
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          value={transportInput}
+                          onChange={(e) => setTransportInput(e.target.value)}
+                          placeholder="Transport Name (e.g. VRL)"
+                          className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                        />
+                        <input
+                          type="text"
+                          value={lrInput}
+                          onChange={(e) => setLrInput(e.target.value)}
+                          placeholder="LR / Bilti No."
+                          className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                        />
+                        <input
+                          type="text"
+                          value={invoiceInput}
+                          onChange={(e) => setInvoiceInput(e.target.value)}
+                          placeholder="Invoice No."
+                          className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                        />
+                        <input
+                          type="text"
+                          value={dispatchNoteInput}
+                          onChange={(e) => setDispatchNoteInput(e.target.value)}
+                          placeholder="Vehicle / Note (optional)"
+                          className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                        />
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -984,21 +1258,52 @@ export function OrderItemDrawer({
                   {liveItem.delayWhy && ` Logged reason: ${liveItem.delayWhy}`}
                 </p>
                 {can('design') && (
-                  <div className="flex gap-2 pt-1">
-                    <input
-                      type="text"
-                      value={delayReasonInput}
-                      onChange={(e) => setDelayReasonInput(e.target.value)}
-                      placeholder="Write delay reason..."
-                      className="flex-1 px-3 py-1.5 text-sm rounded-lg border border-red-300 dark:border-red-800 bg-white dark:bg-slate-950"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleSaveDelay}
-                      className="px-3 py-1.5 rounded-lg bg-red-700 text-white text-xs font-semibold shrink-0"
-                    >
-                      Save reason
-                    </button>
+                  <div className="space-y-2 pt-1">
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        'Awaiting Artwork',
+                        'Client Approval',
+                        'Vendor Delay',
+                        'Raw Material Short',
+                        'Machine Maintenance',
+                      ].map((tag) => (
+                        <button
+                          key={tag}
+                          type="button"
+                          onClick={async () => {
+                            setDelayReasonInput(tag);
+                            try {
+                              await saveDesignDelayReason(liveItem.id, tag);
+                            } catch (err) {
+                              showToast(formatFirestoreErrorMessage(err, 'Failed to save reason'), 'error');
+                            }
+                          }}
+                          className={`px-2 py-1 rounded-md text-[11px] font-semibold border transition-colors ${
+                            liveItem.delayWhy === tag
+                              ? 'bg-red-700 text-white border-red-700'
+                              : 'bg-white dark:bg-slate-950 text-red-700 dark:text-red-300 border-red-200 dark:border-red-800 hover:bg-red-100 dark:hover:bg-red-950/60'
+                          }`}
+                        >
+                          {tag}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={delayReasonInput}
+                        onChange={(e) => setDelayReasonInput(e.target.value)}
+                        placeholder="Write delay reason..."
+                        className="flex-1 px-3 py-1.5 text-sm rounded-lg border border-red-300 dark:border-red-800 bg-white dark:bg-slate-950"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleSaveDelay}
+                        className="px-3 py-1.5 rounded-lg bg-red-700 text-white text-xs font-semibold shrink-0"
+                      >
+                        Save reason
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>

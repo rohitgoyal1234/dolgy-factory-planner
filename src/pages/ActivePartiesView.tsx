@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
-import { Building2, ChevronRight, Search } from 'lucide-react';
+import { Building2, ChevronRight, MessageCircle, Search } from 'lucide-react';
 import { useFactory } from '../context/FactoryContext';
 import { DrilldownState, OrderItem } from '../types/factory';
+import { buildWhatsAppHref, formatPartyCombinedTrackingMessage } from '../lib/shareUtils';
 import {
   PRIORITY_RANK,
   computePriority,
@@ -19,7 +20,7 @@ export function ActivePartiesView({
 }: {
   onOpenDrilldown: (state: DrilldownState) => void;
 }) {
-  const { scopedOrders: orders, workspaceScope, getOrderType, canViewValues } = useFactory();
+  const { scopedOrders: orders, parties, workspaceScope, getOrderType, canViewValues } = useFactory();
   const [searchText, setSearchText] = useState('');
 
   const partyGroups = useMemo(() => {
@@ -124,18 +125,46 @@ export function ActivePartiesView({
                     {pg.orderCards.length} active order(s) · {pg.pendingCount} pending item(s)
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onOpenDrilldown({
-                      title: `${pg.party} — Active Orders`,
-                      items: pg.orderCards.flatMap((c) => c.pendingItems),
-                    })
-                  }
-                  className="text-xs font-semibold text-sky-700 dark:text-sky-400 hover:underline whitespace-nowrap"
-                >
-                  Inspect all →
-                </button>
+                <div className="flex items-center gap-3 shrink-0">
+                  {(() => {
+                    const matched = parties.find(
+                      (p) => p.name.trim().toLowerCase() === pg.party.trim().toLowerCase()
+                    );
+                    const phone = matched?.wa || matched?.mobile || '';
+                    const msg = formatPartyCombinedTrackingMessage(
+                      pg.party,
+                      pg.orderCards.flatMap((c) => c.pendingItems)
+                    );
+                    return (
+                      <a
+                        href={buildWhatsAppHref(msg, phone)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={
+                          phone
+                            ? `WhatsApp combined update to ${pg.party} (${phone})`
+                            : `WhatsApp combined update for ${pg.party}`
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 text-white text-xs font-semibold whitespace-nowrap"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">WhatsApp</span>
+                      </a>
+                    );
+                  })()}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenDrilldown({
+                        title: `${pg.party} — Active Orders`,
+                        items: pg.orderCards.flatMap((c) => c.pendingItems),
+                      })
+                    }
+                    className="text-xs font-semibold text-sky-700 dark:text-sky-400 hover:underline whitespace-nowrap"
+                  >
+                    Inspect all →
+                  </button>
+                </div>
               </div>
 
               <div className="divide-y divide-slate-100 dark:divide-slate-800">

@@ -180,10 +180,58 @@ export interface OrderItem {
   delayLogged?: boolean;
   hasRef?: boolean;
   hasPhoto?: boolean;
+  transportName?: string;
+  lrNo?: string;
+  invoiceNo?: string;
+  dispatchNote?: string;
+  trackingId?: string;
   mat?: Partial<Record<MaterialKey, MaterialOrder[]>>;
   tl: TimelineEvent[];
   createdBy: string;
   createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface DispatchInfo {
+  transportName?: string;
+  lrNo?: string;
+  invoiceNo?: string;
+  dispatchNote?: string;
+}
+
+export interface PublicTrackingStep {
+  label: string;
+  state: 'done' | 'active' | 'pending';
+  date?: string;
+  detail?: string;
+}
+
+export interface PublicTrackingDoc {
+  trackingId: string;
+  itemId: string;
+  ord: string;
+  party: string;
+  product: string;
+  pack?: string;
+  brand?: string;
+  qty: number;
+  finalQty?: number;
+  d: string;
+  stage: number;
+  cancel: boolean;
+  rep?: boolean;
+  delayWhy?: string;
+  transportName?: string;
+  lrNo?: string;
+  invoiceNo?: string;
+  dispatchNote?: string;
+  matSummary?: string;
+  matReadyCount?: number;
+  matTotalCount?: number;
+  steps: PublicTrackingStep[];
+  latestUpdateText?: string;
+  latestUpdateAt?: number;
+  updatedBy: string;
   updatedAt?: unknown;
 }
 
@@ -288,6 +336,7 @@ export interface ContainerStock {
 
 export type NavPage =
   | 'dashboard'
+  | 'digest'
   | 'pending'
   | 'parties'
   | 'planning'

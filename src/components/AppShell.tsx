@@ -24,6 +24,7 @@ import {
   Search,
   ShieldCheck,
   Sun,
+  SunMedium,
   Users,
   X,
 } from 'lucide-react';
@@ -48,6 +49,7 @@ interface NavGroup {
 
 const PAGE_TITLES: Record<NavPage, string> = {
   dashboard: 'Dashboard',
+  digest: 'Morning Digest',
   pending: 'Pending Orders',
   parties: 'Active Parties',
   planning: 'Production Planning',
@@ -208,6 +210,7 @@ export function AppShell({
         title: 'Operations',
         items: [
           { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, visible: true },
+          { id: 'digest', label: 'Morning Digest', icon: SunMedium, visible: true },
           { id: 'pending', label: 'Pending Orders', icon: CalendarClock, visible: true },
           { id: 'parties', label: 'Active Parties', icon: Building2, visible: true },
           { id: 'planning', label: 'Production Planning', icon: Layers, visible: true },

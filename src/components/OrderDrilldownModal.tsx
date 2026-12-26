@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ChevronDown, ChevronRight, Download, FileDown, Search, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, Download, FileDown, Search, X } from 'lucide-react';
 import { DrilldownState, MaterialKey, OrderItem } from '../types/factory';
 import { downloadCsv } from '../lib/exportCsv';
 import { useFactory } from '../context/FactoryContext';
@@ -84,6 +84,7 @@ export function OrderDrilldownModal({
   const [readyRemark, setReadyRemark] = useState('');
   const [savingReady, setSavingReady] = useState(false);
   const [advancingId, setAdvancingId] = useState<string | null>(null);
+  const [bulkAdvancing, setBulkAdvancing] = useState(false);
   const [generatingPdf, setGeneratingPdf] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({});
 
@@ -397,6 +398,39 @@ export function OrderDrilldownModal({
   };
 
   const selectedItems = filtered.filter((o) => selectedIds[o.id]);
+  const eligibleBulkAdvanceItems = selectedItems.filter(
+    (o) =>
+      !o.cancel &&
+      ((can('order') && o.stage === 0) ||
+        (canAdvanceProd && ((o.stage === 2 && isMaterialsComplete(o)) || o.stage === 3 || o.stage === 5)))
+  );
+
+  const handleBulkAdvance = async () => {
+    if (!eligibleBulkAdvanceItems.length) return;
+    setBulkAdvancing(true);
+    let done = 0;
+    let failed = 0;
+    for (const o of eligibleBulkAdvanceItems) {
+      try {
+        await advanceOrderStage(
+          o.id,
+          'Bulk stage update',
+          o.stage === 3 ? getPlannedBatchQty(o) : undefined
+        );
+        done++;
+      } catch {
+        failed++;
+      }
+    }
+    setBulkAdvancing(false);
+    setSelectedIds({});
+    if (failed > 0) {
+      showToast(`Advanced ${done} item(s), ${failed} could not be updated.`, 'error');
+    } else {
+      showToast(`Advanced ${done} item(s) to the next stage.`, 'success');
+    }
+  };
+
   const toggleSelectItem = (id: string) =>
     setSelectedIds((prev) => ({ ...prev, [id]: !prev[id] }));
   const toggleSelectGroup = (items: OrderItem[]) => {
@@ -1427,6 +1461,17 @@ export function OrderDrilldownModal({
               </button>
             </div>
             <div className="flex items-center gap-2">
+              {eligibleBulkAdvanceItems.length > 0 && (
+                <button
+                  type="button"
+                  disabled={bulkAdvancing}
+                  onClick={() => void handleBulkAdvance()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors disabled:opacity-60"
+                >
+                  <ArrowRight className="w-3.5 h-3.5" />
+                  {bulkAdvancing ? 'Advancing...' : `Advance Selected (${eligibleBulkAdvanceItems.length})`}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleBulkExportCsv}

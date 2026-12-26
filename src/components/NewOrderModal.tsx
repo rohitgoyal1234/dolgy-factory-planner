@@ -66,11 +66,13 @@ function makeEmptyItem(key: number, defaultSec: string, dispatchDate: string): D
 export function NewOrderModal({
   open,
   initialMode = 'new',
+  prefillItem = null,
   onClose,
   onOrderCreated,
 }: {
   open: boolean;
   initialMode?: 'new' | 'repeat';
+  prefillItem?: OrderItem | null;
   onClose: () => void;
   onOrderCreated: (ordId: string, createdItems: OrderItem[], isRepeatMode: boolean) => void;
 }) {
@@ -134,6 +136,45 @@ export function NewOrderModal({
     const matchedOwnFilter = ENCYCLO_COMPANIES.find(
       (c) => c.name.toLowerCase() === ownCompanyFilter.trim().toLowerCase()
     );
+    if (prefillItem) {
+      const preParty = prefillItem.party || '';
+      const isOwnPrefill =
+        prefillItem.companyType === 'own' ||
+        ENCYCLO_COMPANIES.some((c) => c.name.toLowerCase() === preParty.trim().toLowerCase());
+      const preSec = activeSectionNames.includes(prefillItem.sec) ? prefillItem.sec : defaultSec;
+      const preKeys = prefillItem.mat ? (Object.keys(prefillItem.mat) as MaterialKey[]) : [];
+      setMode('repeat');
+      setOrderFor(isOwnPrefill ? 'own' : 'third_party');
+      setPartyInput(preParty);
+      setOrderDate(freshToday);
+      setMasterDate(freshDispatch);
+      setDispatchEditedManually(false);
+      setShowQuickParty(false);
+      setQpName('');
+      setQpMobile('');
+      setQpCity('');
+      setRepeatSearch(prefillItem.product);
+      setRepeatDropdownOpen(false);
+      setActiveRowSearchKey(null);
+      setAutoFillSource(`${prefillItem.product} (${prefillItem.party} · Cloned from ${prefillItem.ord})`);
+      setLoadingPhotoRowKey(null);
+      setCounter(1);
+      setItems([
+        {
+          ...makeEmptyItem(1, preSec, freshDispatch),
+          productName: prefillItem.product,
+          sec: preSec,
+          qty: String(prefillItem.qty || ''),
+          rate: prefillItem.rate ? String(prefillItem.rate) : '',
+          mrp: prefillItem.mrp ? String(prefillItem.mrp) : '',
+          pack: prefillItem.pack || '',
+          materialKeys: preKeys.length ? preKeys : undefined,
+        },
+      ]);
+      setError('');
+      return;
+    }
+
     setMode(initialMode);
     setOrderFor(defaultOrderFor);
     setPartyInput(
@@ -156,7 +197,7 @@ export function NewOrderModal({
     setCounter(1);
     setItems([makeEmptyItem(1, defaultSec, freshDispatch)]);
     setError('');
-  }, [open, initialMode, defaultSec, workspaceScope, ownCompanyFilter]);
+  }, [open, initialMode, prefillItem, activeSectionNames, defaultSec, workspaceScope, ownCompanyFilter]);
 
   useEffect(() => {
     const onDocMouseDown = (e: MouseEvent) => {

@@ -41,6 +41,7 @@ export function ReportsView({
     workspaceScope,
     ownCompanyFilter,
     getOrderType,
+    canViewValues,
     showToast,
   } = useFactory();
   const [tab, setTab] = useState<'daily' | 'pending'>('daily');
@@ -144,6 +145,53 @@ export function ReportsView({
     showToast('Pending orders CSV exported', 'success');
   };
 
+  const handleExportDispatchRegisterCsv = () => {
+    const dispatched = orders.filter((o) => !o.cancel && o.stage === 6);
+    if (dispatched.length === 0) {
+      showToast('No dispatched orders found in this workspace yet.', 'info');
+      return;
+    }
+    const headers = [
+      'Dispatch Date',
+      'Order ID',
+      'Invoice No',
+      'Party',
+      'Product',
+      'Section',
+      'Pack',
+      'Ordered Qty',
+      'Dispatched Qty',
+      ...(canViewValues ? ['Rate', 'Taxable Value'] : []),
+      'Transport',
+      'LR / Bilti No',
+      'Dispatch Note',
+    ];
+    const rows = dispatched.map((o) => {
+      const dispEntry = [...o.tl].reverse().find((t) => t.to === STAGES[6]);
+      const dispDate = dispEntry ? isoDate(dispEntry.t) : o.d || '';
+      const dispQty = o.finalQty || o.batchQty || o.qty;
+      const rate = Number(o.rate) || 0;
+      const value = dispQty * rate;
+      return [
+        dispDate,
+        o.ord,
+        o.invoiceNo || '',
+        o.party,
+        o.product,
+        o.sec,
+        o.pack || '',
+        o.qty,
+        dispQty,
+        ...(canViewValues ? [rate || '', value ? Math.round(value * 100) / 100 : ''] : []),
+        o.transportName || '',
+        o.lrNo || '',
+        o.dispatchNote || '',
+      ];
+    });
+    downloadCsv(`dispatch-register-tally-${reportDate}`, headers, rows);
+    showToast(`Dispatch Register exported (${dispatched.length} rows)`, 'success');
+  };
+
   const handleCopyWhatsapp = async () => {
     try {
       await navigator.clipboard.writeText(whatsappText);
@@ -215,7 +263,15 @@ export function ReportsView({
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  Export CSV
+                  Pending CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportDispatchRegisterCsv}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300 text-xs font-semibold transition-colors"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Dispatch Register (Tally)
                 </button>
                 <button
                   type="button"

@@ -182,6 +182,11 @@
         "delayLogged": { "type": "boolean" },
         "hasRef": { "type": "boolean" },
         "hasPhoto": { "type": "boolean" },
+        "transportName": { "type": "string", "maxLength": 120 },
+        "lrNo": { "type": "string", "maxLength": 80 },
+        "invoiceNo": { "type": "string", "maxLength": 80 },
+        "dispatchNote": { "type": "string", "maxLength": 300 },
+        "trackingId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "mat": { "type": "object" },
         "tl": { "type": "array" },
         "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
@@ -308,6 +313,40 @@
         "wipedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "wipedBy", "wipedAt"]
+    },
+    "PublicTracking": {
+      "title": "PublicTracking",
+      "description": "Client-safe read-only order tracking snapshot with no internal vendor names, pricing, or PII.",
+      "type": "object",
+      "properties": {
+        "trackingId": { "type": "string", "minLength": 8, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ord": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "party": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "product": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "pack": { "type": "string", "maxLength": 120 },
+        "brand": { "type": "string", "maxLength": 100 },
+        "qty": { "type": "number" },
+        "finalQty": { "type": "number" },
+        "d": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "stage": { "type": "number" },
+        "cancel": { "type": "boolean" },
+        "rep": { "type": "boolean" },
+        "delayWhy": { "type": "string", "maxLength": 300 },
+        "transportName": { "type": "string", "maxLength": 120 },
+        "lrNo": { "type": "string", "maxLength": 80 },
+        "invoiceNo": { "type": "string", "maxLength": 80 },
+        "dispatchNote": { "type": "string", "maxLength": 300 },
+        "matSummary": { "type": "string", "maxLength": 200 },
+        "matReadyCount": { "type": "number" },
+        "matTotalCount": { "type": "number" },
+        "steps": { "type": "array" },
+        "latestUpdateText": { "type": "string", "maxLength": 400 },
+        "latestUpdateAt": { "type": "number" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["trackingId", "itemId", "ord", "party", "product", "qty", "d", "stage", "cancel", "steps", "updatedBy", "updatedAt"]
     }
   },
   "firestore": {
@@ -358,6 +397,10 @@
     "/appMeta/{metaId}": {
       "schema": { "$ref": "#/entities/AppMeta" },
       "description": "Immutable one-time clean-slate workspace markers."
+    },
+    "/publicTracking/{trackingId}": {
+      "schema": { "$ref": "#/entities/PublicTracking" },
+      "description": "Unguessable client-safe read-only order tracking snapshots (get only, no list)."
     }
   }
 }

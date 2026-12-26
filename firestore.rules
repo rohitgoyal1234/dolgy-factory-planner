@@ -175,7 +175,7 @@ service cloud.firestore {
 
     function isValidOrderItem(d) {
       return d.keys().hasAll(['id', 'ord', 'party', 'product', 'sec', 'qty', 'd', 'stage', 'l', 'o', 'cancel', 'tl', 'createdBy', 'createdAt', 'updatedAt']) &&
-        d.keys().hasOnly(['id', 'ord', 'party', 'companyType', 'brand', 'product', 'sec', 'pack', 'qty', 'batchQty', 'finalQty', 'prodWastage', 'mrp', 'rate', 'd', 'stage', 'l', 'o', 's', 't', 'b', 'c', 'j', 'pr', 'cancel', 'rep', 'delayWhy', 'dDelay', 'delayLogged', 'hasRef', 'hasPhoto', 'mat', 'tl', 'createdBy', 'createdAt', 'updatedAt']) &&
+        d.keys().hasOnly(['id', 'ord', 'party', 'companyType', 'brand', 'product', 'sec', 'pack', 'qty', 'batchQty', 'finalQty', 'prodWastage', 'mrp', 'rate', 'd', 'stage', 'l', 'o', 's', 't', 'b', 'c', 'j', 'pr', 'cancel', 'rep', 'delayWhy', 'dDelay', 'delayLogged', 'hasRef', 'hasPhoto', 'transportName', 'lrNo', 'invoiceNo', 'dispatchNote', 'trackingId', 'mat', 'tl', 'createdBy', 'createdAt', 'updatedAt']) &&
         isValidId(d.id) &&
         d.ord is string && d.ord.size() >= 1 && d.ord.size() <= 64 &&
         d.party is string && d.party.size() >= 1 && d.party.size() <= 150 &&
@@ -201,6 +201,11 @@ service cloud.firestore {
         optBool(d, 'delayLogged') &&
         optBool(d, 'hasRef') &&
         optBool(d, 'hasPhoto') &&
+        optStr(d, 'transportName', 120) &&
+        optStr(d, 'lrNo', 80) &&
+        optStr(d, 'invoiceNo', 80) &&
+        optStr(d, 'dispatchNote', 300) &&
+        (!('trackingId' in d) || (d.trackingId is string && d.trackingId.size() <= 64 && d.trackingId.matches('^[a-zA-Z0-9_-]*$'))) &&
         (!('mat' in d) || (d.mat is map && d.mat.keys().hasOnly(['l', 'o', 's', 't', 'b', 'c', 'j']))) &&
         d.tl is list && d.tl.size() >= 1 && d.tl.size() <= 80 && d.tl[0] is map &&
         d.createdBy is string && d.createdBy.size() >= 1 && d.createdBy.size() <= 128 &&
@@ -276,6 +281,37 @@ service cloud.firestore {
         isValidId(d.id) &&
         d.wipedBy is string && d.wipedBy.size() >= 1 && d.wipedBy.size() <= 128 &&
         d.wipedAt is timestamp;
+    }
+
+    function isValidPublicTracking(d) {
+      return d.keys().hasAll(['trackingId', 'itemId', 'ord', 'party', 'product', 'qty', 'd', 'stage', 'cancel', 'steps', 'updatedBy', 'updatedAt']) &&
+        d.keys().hasOnly(['trackingId', 'itemId', 'ord', 'party', 'product', 'pack', 'brand', 'qty', 'finalQty', 'd', 'stage', 'cancel', 'rep', 'delayWhy', 'transportName', 'lrNo', 'invoiceNo', 'dispatchNote', 'matSummary', 'matReadyCount', 'matTotalCount', 'steps', 'latestUpdateText', 'latestUpdateAt', 'updatedBy', 'updatedAt']) &&
+        d.trackingId is string && d.trackingId.size() >= 8 && d.trackingId.size() <= 64 && d.trackingId.matches('^[a-zA-Z0-9_-]+$') &&
+        isValidId(d.itemId) &&
+        d.ord is string && d.ord.size() >= 1 && d.ord.size() <= 64 &&
+        d.party is string && d.party.size() >= 1 && d.party.size() <= 150 &&
+        d.product is string && d.product.size() >= 1 && d.product.size() <= 150 &&
+        optStr(d, 'pack', 120) &&
+        optStr(d, 'brand', 100) &&
+        d.qty is number && d.qty > 0 && d.qty <= 100000000 &&
+        (!('finalQty' in d) || (d.finalQty is number && d.finalQty > 0 && d.finalQty <= 100000000)) &&
+        d.d is string && d.d.size() == 10 && d.d.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        d.stage is number && d.stage >= 0 && d.stage <= 6 &&
+        d.cancel is bool &&
+        optBool(d, 'rep') &&
+        optStr(d, 'delayWhy', 300) &&
+        optStr(d, 'transportName', 120) &&
+        optStr(d, 'lrNo', 80) &&
+        optStr(d, 'invoiceNo', 80) &&
+        optStr(d, 'dispatchNote', 300) &&
+        optStr(d, 'matSummary', 200) &&
+        optNum(d, 'matReadyCount') &&
+        optNum(d, 'matTotalCount') &&
+        d.steps is list && d.steps.size() >= 1 && d.steps.size() <= 8 && d.steps[0] is map &&
+        optStr(d, 'latestUpdateText', 400) &&
+        optNum(d, 'latestUpdateAt') &&
+        d.updatedBy is string && d.updatedBy.size() >= 1 && d.updatedBy.size() <= 128 &&
+        d.updatedAt is timestamp;
     }
 
     // Users Collection (PII isolated: owner or admin only)
@@ -422,7 +458,11 @@ service cloud.firestore {
           // Action: Material Order / Receipt / Close Short / Lock / Auto-advance
           (hasPerm('material') && !existing().cancel && existing().stage < 6 && incoming().diff(existing()).affectedKeys().hasOnly(['stage', 'mat', 'l', 'o', 's', 't', 'b', 'c', 'j', 'hasRef', 'hasPhoto', 'tl', 'updatedAt'])) ||
           // Action: Production & Dispatch Step Advance or Revert
-          (hasPerm('production') && !existing().cancel && existing().stage >= 2 && existing().stage < 6 && incoming().diff(existing()).affectedKeys().hasOnly(['stage', 'batchQty', 'finalQty', 'prodWastage', 'mat', 'l', 'o', 's', 't', 'b', 'c', 'j', 'tl', 'updatedAt']))
+          (hasPerm('production') && !existing().cancel && existing().stage >= 2 && existing().stage < 6 && incoming().diff(existing()).affectedKeys().hasOnly(['stage', 'batchQty', 'finalQty', 'prodWastage', 'transportName', 'lrNo', 'invoiceNo', 'dispatchNote', 'mat', 'l', 'o', 's', 't', 'b', 'c', 'j', 'tl', 'updatedAt'])) ||
+          // Action: Update Dispatch Logistics (Transport / LR / Invoice) on Ready or Dispatched items
+          ((hasPerm('production') || hasPerm('order')) && !existing().cancel && existing().stage >= 5 && incoming().diff(existing()).affectedKeys().hasOnly(['transportName', 'lrNo', 'invoiceNo', 'dispatchNote', 'tl', 'updatedAt'])) ||
+          // Action: Link Public Tracking ID (any active member sharing order tracking link)
+          (!existing().cancel && incoming().diff(existing()).affectedKeys().hasOnly(['trackingId', 'updatedAt']))
         );
       allow delete: if isAdmin() && isValidId(itemId);
     }
@@ -523,6 +563,21 @@ service cloud.firestore {
         incoming().id == metaId &&
         incoming().wipedBy == request.auth.uid &&
         incoming().wipedAt == request.time;
+    }
+
+    // Client-Safe Public Tracking Snapshots (get-only by unguessable trackingId, zero list/scrape)
+    match /publicTracking/{trackingId} {
+      allow get: if isValidId(trackingId) && trackingId.size() >= 8 && trackingId.size() <= 64;
+      allow create: if isActiveMember() && isValidId(trackingId) && isValidPublicTracking(incoming()) &&
+        incoming().trackingId == trackingId &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow update: if isActiveMember() && isValidId(trackingId) && isValidPublicTracking(incoming()) &&
+        incoming().trackingId == existing().trackingId &&
+        incoming().itemId == existing().itemId &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(trackingId);
     }
   }
 }

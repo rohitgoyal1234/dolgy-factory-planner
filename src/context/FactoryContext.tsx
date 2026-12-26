@@ -38,6 +38,7 @@ import {
   ContainerCategory,
   ContainerStock,
   ContainerStockLog,
+  DispatchInfo,
   EMPTY_PERMS,
   ENCYCLO_COMPANIES,
   MATERIAL_TYPES,
@@ -91,6 +92,11 @@ import {
   DAY_MS,
   computePriority,
 } from '../lib/factoryLogic';
+import {
+  buildPublicTrackingUrl,
+  getClientSafeMaterialBreakdown,
+  getOrderTrackingSteps,
+} from '../lib/shareUtils';
 
 export type MasterType = 'party' | 'product' | 'section' | 'vendor';
 
@@ -199,8 +205,11 @@ interface FactoryContextValue {
     itemId: string,
     remark?: string,
     batchQtyOverride?: number,
-    finalQtyOverride?: number
+    finalQtyOverride?: number,
+    dispatchInfo?: DispatchInfo
   ) => Promise<void>;
+  saveDispatchDetails: (itemId: string, info: DispatchInfo) => Promise<void>;
+  publishPublicTracking: (item: OrderItem) => Promise<{ trackingId: string; url: string }>;
   setOrderBatchQty: (itemId: string, batchQty: number) => Promise<void>;
   moveToAwaitingMaterials: (
     itemId: string,
@@ -228,6 +237,9 @@ interface FactoryContextValue {
   removeMaterialFromItem: (itemId: string, key: MaterialKey, index: number) => Promise<void>;
   placePendingMaterialOrder: (itemId: string, key: MaterialKey, index: number, choice: MaterialChoiceInput) => Promise<void>;
   recordMaterialReceipt: (itemId: string, key: MaterialKey, index: number, qty: number, note?: string) => Promise<void>;
+  bulkRecordMaterialReceipt: (
+    entries: { itemId: string; key: MaterialKey; index: number; qty: number }[]
+  ) => Promise<number>;
   closeMaterialShort: (itemId: string, key: MaterialKey, index: number) => Promise<void>;
   submitVendorBill: (vendorName: string, billNo: string, billDate: string, entries: BillEntryInput[]) => Promise<void>;
   reconcilePackingStock: (input: {
@@ -1774,7 +1786,13 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
   );
 
   const advanceOrderStage = useCallback(
-    async (itemId: string, remark = '', batchQtyOverride?: number, finalQtyOverride?: number) => {
+    async (
+      itemId: string,
+      remark = '',
+      batchQtyOverride?: number,
+      finalQtyOverride?: number,
+      dispatchInfo?: DispatchInfo
+    ) => {
       const o = orders.find((x) => x.id === itemId);
       if (!o || o.cancel || o.stage >= 6) return;
       const permNeeded: PermissionKey = o.stage <= 1 ? 'design' : 'production';
@@ -1855,7 +1873,20 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
             }`
           : '';
 
-      const combinedNote = [batchNote, finalNote, dispatchSummaryNote, remark.trim()]
+      const cleanTransport = dispatchInfo?.transportName?.trim().slice(0, 120) || '';
+      const cleanLr = dispatchInfo?.lrNo?.trim().slice(0, 80) || '';
+      const cleanInv = dispatchInfo?.invoiceNo?.trim().slice(0, 80) || '';
+      const cleanDispatchNote = dispatchInfo?.dispatchNote?.trim().slice(0, 300) || '';
+      const logisticsNote = [
+        cleanTransport ? `Transport: ${cleanTransport}` : '',
+        cleanLr ? `LR: ${cleanLr}` : '',
+        cleanInv ? `Inv: ${cleanInv}` : '',
+        cleanDispatchNote,
+      ]
+        .filter(Boolean)
+        .join(' · ');
+
+      const combinedNote = [batchNote, finalNote, dispatchSummaryNote, logisticsNote, remark.trim()]
         .filter(Boolean)
         .join(' · ');
 
@@ -1876,6 +1907,12 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         tl: nextTl,
         updatedAt: serverTimestamp(),
       };
+      if (o.stage === 5 && dispatchInfo) {
+        if (cleanTransport) updatePayload.transportName = cleanTransport;
+        if (cleanLr) updatePayload.lrNo = cleanLr;
+        if (cleanInv) updatePayload.invoiceNo = cleanInv;
+        if (cleanDispatchNote) updatePayload.dispatchNote = cleanDispatchNote;
+      }
       if (chosenBatch !== undefined) {
         if (chosenBatch !== o.qty) {
           updatePayload.batchQty = chosenBatch;
@@ -2007,6 +2044,134 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       writeContainerDraftsToBatch,
       writeStockDraftsToBatch,
     ]
+  );
+
+  const saveDispatchDetails = useCallback(
+    async (itemId: string, info: DispatchInfo) => {
+      if (!can('production') && !can('order') && !can('admin')) {
+        showToast('Production or order permission required to update dispatch details.', 'error');
+        return;
+      }
+      const o = orders.find((x) => x.id === itemId);
+      if (!o || o.cancel || o.stage < 5) return;
+
+      const cleanTransport = info.transportName?.trim().slice(0, 120) || '';
+      const cleanLr = info.lrNo?.trim().slice(0, 80) || '';
+      const cleanInv = info.invoiceNo?.trim().slice(0, 80) || '';
+      const cleanNote = info.dispatchNote?.trim().slice(0, 300) || '';
+      const summary = [
+        cleanTransport ? `Transport: ${cleanTransport}` : '',
+        cleanLr ? `LR: ${cleanLr}` : '',
+        cleanInv ? `Inv: ${cleanInv}` : '',
+        cleanNote,
+      ]
+        .filter(Boolean)
+        .join(' · ');
+
+      const nextTl = [
+        ...o.tl,
+        {
+          t: Date.now(),
+          act: 'Dispatch details updated',
+          by: actorName,
+          from: STAGES[o.stage],
+          to: STAGES[o.stage],
+          note: summary || 'Cleared dispatch details',
+        },
+      ].slice(-80);
+
+      try {
+        await updateDoc(doc(db, 'orderItems', itemId), {
+          transportName: cleanTransport || deleteField(),
+          lrNo: cleanLr || deleteField(),
+          invoiceNo: cleanInv || deleteField(),
+          dispatchNote: cleanNote || deleteField(),
+          tl: nextTl,
+          updatedAt: serverTimestamp(),
+        });
+        showToast('Dispatch logistics saved', 'success');
+      } catch (err) {
+        reportFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
+      }
+    },
+    [actorName, can, orders, reportFirestoreError, showToast]
+  );
+
+  const publishPublicTracking = useCallback(
+    async (item: OrderItem): Promise<{ trackingId: string; url: string }> => {
+      if (!actorUid) throw new Error('Sign in required to create tracking link.');
+      const live = orders.find((x) => x.id === item.id) || item;
+      const existingId = live.trackingId && /^[a-zA-Z0-9_-]{8,64}$/.test(live.trackingId) ? live.trackingId : '';
+      const randomPart =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID().replace(/-/g, '').slice(0, 12)
+          : Math.random().toString(36).slice(2, 14);
+      const trackingId = existingId || `trk_${randomPart}`;
+
+      const matInfo = getClientSafeMaterialBreakdown(live);
+      const steps = getOrderTrackingSteps(live).map((s) =>
+        stripUndefined({
+          label: s.label.slice(0, 80),
+          state: s.state,
+          date: s.date ? s.date.slice(0, 40) : undefined,
+          detail: s.detail ? s.detail.slice(0, 180) : undefined,
+        })
+      );
+      const latestEv = [...(live.tl || [])].sort((a, b) => b.t - a.t)[0];
+      const latestUpdateText = latestEv
+        ? `${latestEv.act || latestEv.to}${latestEv.note ? ` — ${latestEv.note}` : ''}`.slice(0, 400)
+        : undefined;
+
+      const payload: Record<string, unknown> = stripUndefined({
+        trackingId,
+        itemId: live.id,
+        ord: live.ord.slice(0, 64),
+        party: live.party.slice(0, 150),
+        product: live.product.slice(0, 150),
+        pack: live.pack ? live.pack.slice(0, 120) : undefined,
+        brand: live.brand ? live.brand.slice(0, 100) : undefined,
+        qty: live.qty,
+        finalQty: live.stage >= 5 && live.finalQty && live.finalQty > 0 ? live.finalQty : undefined,
+        d: live.d,
+        stage: live.stage,
+        cancel: Boolean(live.cancel),
+        rep: live.rep ? true : undefined,
+        delayWhy: live.delayWhy ? live.delayWhy.slice(0, 300) : undefined,
+        transportName: live.transportName ? live.transportName.slice(0, 120) : undefined,
+        lrNo: live.lrNo ? live.lrNo.slice(0, 80) : undefined,
+        invoiceNo: live.invoiceNo ? live.invoiceNo.slice(0, 80) : undefined,
+        dispatchNote: live.dispatchNote ? live.dispatchNote.slice(0, 300) : undefined,
+        matSummary: matInfo.summary.slice(0, 200),
+        matReadyCount: matInfo.ready,
+        matTotalCount: matInfo.total,
+        steps,
+        latestUpdateText,
+        latestUpdateAt: latestEv?.t || undefined,
+        updatedBy: actorUid,
+        updatedAt: serverTimestamp(),
+      });
+
+      try {
+        const batch = writeBatch(db);
+        const pubRef = doc(db, 'publicTracking', trackingId);
+        if (existingId) {
+          batch.set(pubRef, payload);
+        } else {
+          batch.set(pubRef, payload);
+          if (!live.cancel) {
+            batch.update(doc(db, 'orderItems', live.id), {
+              trackingId,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+        await batch.commit();
+        return { trackingId, url: buildPublicTrackingUrl(trackingId) };
+      } catch (err) {
+        throw reportFirestoreError(err, OperationType.WRITE, `publicTracking/${trackingId}`);
+      }
+    },
+    [actorUid, orders, reportFirestoreError]
   );
 
   const setOrderBatchQty = useCallback(
@@ -3153,6 +3318,177 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         );
       } catch (err) {
         reportFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
+      }
+    },
+    [
+      actorName,
+      can,
+      loadOrInitContainerDraft,
+      loadOrInitStockDraft,
+      orders,
+      reportFirestoreError,
+      resolveOrderContainerId,
+      showToast,
+      writeContainerDraftsToBatch,
+      writeStockDraftsToBatch,
+    ]
+  );
+
+  const bulkRecordMaterialReceipt = useCallback(
+    async (
+      entries: { itemId: string; key: MaterialKey; index: number; qty: number }[]
+    ): Promise<number> => {
+      if (!can('material')) {
+        showToast('You do not have permission to record receipts.', 'error');
+        return 0;
+      }
+      const valid = entries.filter((e) => e.qty > 0);
+      if (valid.length === 0) return 0;
+
+      // Group entries by order item so multi-material updates on the same item stay atomic
+      const byItem = new Map<string, { key: MaterialKey; index: number; qty: number }[]>();
+      for (const e of valid) {
+        const list = byItem.get(e.itemId) || [];
+        list.push({ key: e.key, index: e.index, qty: Math.round(e.qty) });
+        byItem.set(e.itemId, list);
+      }
+
+      const now = Date.now();
+      const stockDrafts = new Map<string, { exists: boolean; data: PackingStock }>();
+      const cntDrafts = new Map<string, { exists: boolean; data: ContainerStock }>();
+      const batch = writeBatch(db);
+      let recordedCount = 0;
+      let autoAdvancedCount = 0;
+
+      for (const [itemId, itemEntries] of byItem.entries()) {
+        const o = orders.find((x) => x.id === itemId);
+        if (!o || o.cancel || !o.mat) continue;
+
+        const matCopy: Partial<Record<MaterialKey, MaterialOrder[]>> = JSON.parse(
+          JSON.stringify(o.mat)
+        );
+        const tl = [...o.tl];
+        const flagUpdates: Record<string, boolean> = {};
+        let touched = false;
+
+        for (let i = 0; i < itemEntries.length; i++) {
+          const { key, index, qty } = itemEntries[i];
+          const m = matCopy[key]?.[index];
+          if (!m || m.pendingOrder || m.closed) continue;
+          const pendingBefore = getMaterialPendingQty(m);
+          if (pendingBefore <= 0) continue;
+
+          m.rc.push({ t: now + i, q: qty, rem: 'Bulk receive', by: actorName });
+          const matName = getMaterialDisplayName(o, key);
+          const pendingAfter = getMaterialPendingQty(m);
+          const totalRcv = getMaterialReceivedQty(m);
+          flagUpdates[key] = matCopy[key]!.every((x) => getMaterialPendingQty(x) === 0);
+
+          tl.push({
+            t: now + i,
+            act: `${matName} ${pendingAfter === 0 ? 'fully received' : 'partially received'}`,
+            by: actorName,
+            from: STAGES[o.stage],
+            to: STAGES[o.stage],
+            note: `Bulk receive: ${qty.toLocaleString()} · Total: ${totalRcv.toLocaleString()} of ${m.qty.toLocaleString()}`,
+          });
+
+          if (key === 'l' || key === 'o') {
+            const draft = await loadOrInitStockDraft(o.product, stockDrafts);
+            const stockNote = `${o.ord} · ${m.vendor} · Bulk receive`;
+            if (key === 'l') {
+              draft.data.labelStock += qty;
+              draft.data.labelReceivedTotal += qty;
+              draft.data.logs.push({
+                t: now + i,
+                type: 'l',
+                kind: 'receipt',
+                delta: qty,
+                bookQty: draft.data.labelStock,
+                by: actorName,
+                note: stockNote,
+                orderItemId: o.id,
+              });
+            } else {
+              draft.data.outerStock += qty;
+              draft.data.outerReceivedTotal += qty;
+              draft.data.logs.push({
+                t: now + i,
+                type: 'o',
+                kind: 'receipt',
+                delta: qty,
+                bookQty: draft.data.outerStock,
+                by: actorName,
+                note: stockNote,
+                orderItemId: o.id,
+              });
+            }
+          } else if (isContainerCategory(key)) {
+            const cid = m.containerId || resolveOrderContainerId(o, key);
+            if (cid) {
+              const draft = await loadOrInitContainerDraft(cid, cntDrafts);
+              if (draft) {
+                draft.data.stock += qty;
+                draft.data.receivedTotal += qty;
+                draft.data.logs.push({
+                  t: now + i,
+                  kind: 'receipt',
+                  delta: qty,
+                  bookQty: draft.data.stock,
+                  by: actorName,
+                  note: `${o.product} · ${o.ord} · ${m.vendor} · Bulk receive`,
+                  orderItemId: o.id,
+                });
+              }
+            }
+          }
+
+          recordedCount++;
+          touched = true;
+        }
+
+        if (!touched) continue;
+        const updatedO: OrderItem = { ...o, ...flagUpdates, mat: matCopy };
+        const allDone = isMaterialsComplete(updatedO);
+        const nextStage = o.stage === 2 && allDone && !o.cancel ? 3 : o.stage;
+        if (nextStage === 3 && o.stage === 2) {
+          autoAdvancedCount++;
+          tl.push({
+            t: now + 99,
+            act: STAGE_EVENTS[3],
+            by: actorName,
+            from: 'Materials Ready',
+            to: STAGES[3],
+            note: formatReadyBatchNote(updatedO, 'All materials received (bulk)'),
+          });
+        }
+
+        batch.update(doc(db, 'orderItems', itemId), {
+          mat: matCopy,
+          ...flagUpdates,
+          stage: nextStage,
+          tl: tl.slice(-80),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      if (recordedCount === 0) return 0;
+
+      if (stockDrafts.size > 0) writeStockDraftsToBatch(batch, stockDrafts);
+      if (cntDrafts.size > 0) writeContainerDraftsToBatch(batch, cntDrafts);
+
+      try {
+        await batch.commit();
+        showToast(
+          autoAdvancedCount > 0
+            ? `${recordedCount} item(s) received — ${autoAdvancedCount} moved to Ready for Production!`
+            : `${recordedCount} material item(s) received in bulk`,
+          'success'
+        );
+        return recordedCount;
+      } catch (err) {
+        reportFirestoreError(err, OperationType.WRITE, 'bulkMaterialReceipt');
+        return 0;
       }
     },
     [
@@ -5241,6 +5577,8 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     createOrder,
     quickAddParty,
     advanceOrderStage,
+    saveDispatchDetails,
+    publishPublicTracking,
     setOrderBatchQty,
     moveToAwaitingMaterials,
     sendOrderToPackingCheck,
@@ -5250,6 +5588,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     removeMaterialFromItem,
     placePendingMaterialOrder,
     recordMaterialReceipt,
+    bulkRecordMaterialReceipt,
     closeMaterialShort,
     submitVendorBill,
     reconcilePackingStock,

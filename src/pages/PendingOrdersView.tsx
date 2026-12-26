@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ChevronRight, Search } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Copy, FileSpreadsheet, MessageCircle, Search } from 'lucide-react';
 import { useFactory } from '../context/FactoryContext';
 import { OrderItem, STAGES } from '../types/factory';
+import {
+  buildWhatsAppHref,
+  copyTextSafely,
+  formatPartyCombinedTrackingMessage,
+} from '../lib/shareUtils';
 import {
   PRIORITY_RANK,
   computePriority,
@@ -23,10 +28,21 @@ import { ProductThumb } from '../components/ProductThumb';
 
 export function PendingOrdersView({
   onSelectOrderItem,
+  onOpenBulkImport,
 }: {
   onSelectOrderItem: (item: OrderItem) => void;
+  onOpenBulkImport?: () => void;
 }) {
-  const { scopedOrders: orders, workspaceScope, ownCompanyFilter, getOrderType, canViewValues } = useFactory();
+  const {
+    scopedOrders: orders,
+    parties,
+    workspaceScope,
+    ownCompanyFilter,
+    getOrderType,
+    can,
+    canViewValues,
+    showToast,
+  } = useFactory();
   const [selectedParty, setSelectedParty] = useState<string | null>(null);
   const [searchText, setSearchText] = useState('');
   const [orderFilter, setOrderFilter] = useState<string>('ALL');
@@ -141,11 +157,50 @@ export function PendingOrdersView({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            {(() => {
+              const matchedParty = parties.find(
+                (p) => p.name.trim().toLowerCase() === selectedParty.trim().toLowerCase()
+              );
+              const partyPhone = matchedParty?.wa || matchedParty?.mobile || '';
+              const combinedMsg = formatPartyCombinedTrackingMessage(selectedParty, partyItems);
+              return (
+                <>
+                  <a
+                    href={buildWhatsAppHref(combinedMsg, partyPhone)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={
+                      partyPhone
+                        ? `Send combined status to ${selectedParty} (${partyPhone})`
+                        : `Send combined status for ${selectedParty}`
+                    }
+                    className="min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl sm:rounded-lg bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 text-white text-xs font-semibold whitespace-nowrap"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    Party WhatsApp
+                  </a>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const ok = await copyTextSafely(combinedMsg);
+                      showToast(
+                        ok ? `Combined update copied for ${selectedParty}` : 'Could not copy',
+                        ok ? 'success' : 'error'
+                      );
+                    }}
+                    className="min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold whitespace-nowrap"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    Copy
+                  </button>
+                </>
+              );
+            })()}
             <select
               value={orderFilter}
               onChange={(e) => setOrderFilter(e.target.value)}
-              className="w-full sm:w-auto min-h-[40px] sm:min-h-0 px-3 py-2 text-xs font-medium rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+              className="flex-1 sm:flex-none min-h-[40px] sm:min-h-0 px-3 py-2 text-xs font-medium rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
             >
               <option value="ALL">All Orders ({partyOrderIds.length})</option>
               {partyOrderIds.map((id) => (
@@ -157,7 +212,7 @@ export function PendingOrdersView({
             <select
               value={stageFilter}
               onChange={(e) => setStageFilter(e.target.value)}
-              className="w-full sm:w-auto min-h-[40px] sm:min-h-0 px-3 py-2 text-xs font-medium rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+              className="flex-1 sm:flex-none min-h-[40px] sm:min-h-0 px-3 py-2 text-xs font-medium rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
             >
               <option value="ALL">All Stages</option>
               <option value="0">New Order</option>
@@ -389,15 +444,27 @@ export function PendingOrdersView({
           </p>
         </div>
 
-        <div className="relative w-full sm:w-72">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={searchText}
-            onChange={(e) => setSearchText(e.target.value)}
-            placeholder="Filter party name..."
-            className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 focus:border-sky-600 focus:outline-none"
-          />
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          {onOpenBulkImport && can('order') && (
+            <button
+              type="button"
+              onClick={onOpenBulkImport}
+              className="min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold whitespace-nowrap"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-sky-700 dark:text-sky-400" />
+              Import CSV
+            </button>
+          )}
+          <div className="relative flex-1 sm:w-72">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              placeholder="Filter party name..."
+              className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 focus:border-sky-600 focus:outline-none"
+            />
+          </div>
         </div>
       </div>
 
