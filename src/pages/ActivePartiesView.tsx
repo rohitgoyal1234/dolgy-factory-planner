@@ -149,44 +149,74 @@ export function ActivePartiesView({
                         items: orders.filter((x) => x.ord === oc.ord && !x.cancel),
                       })
                     }
-                    className="w-full px-5 py-3.5 flex flex-wrap items-center justify-between gap-4 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
+                    className="w-full px-4 sm:px-5 py-3.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40 active:bg-slate-50 dark:active:bg-slate-800/60 transition-colors"
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-3">
-                        <span className="font-bold text-sm text-slate-900 dark:text-white">{oc.ord}</span>
-                        <PriorityLabel priority={oc.topPriority} />
+                    {/* Mobile 2-row card */}
+                    <div className="sm:hidden flex items-center justify-between gap-3">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-sm text-slate-900 dark:text-white">{oc.ord}</span>
+                          <PriorityLabel priority={oc.topPriority} />
+                        </div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                          {oc.pendingItems.length}/{oc.totalInOrd} pending · Ordered {oc.orderDate}
+                        </div>
+                        <div className="flex items-center gap-3 text-xs tabular-nums">
+                          <span className={oc.minDays < 0 ? 'font-bold text-red-600 dark:text-red-400' : 'text-slate-700 dark:text-slate-200 font-medium'}>
+                            {oc.earliestDate === oc.latestDate
+                              ? formatShortDate(oc.earliestDate)
+                              : `${formatShortDate(oc.earliestDate)} – ${formatShortDate(oc.latestDate)}`}
+                            {oc.minDays < 0 ? ` (${-oc.minDays}d late)` : ` (${oc.minDays}d)`}
+                          </span>
+                          {canViewValues && (
+                            <span className="font-bold text-slate-900 dark:text-white">
+                              {formatINR(oc.val, true)}
+                            </span>
+                          )}
+                        </div>
                       </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                        Ordered {oc.orderDate} · {oc.pendingItems.length} of {oc.totalInOrd} items pending
-                      </div>
+                      <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" />
                     </div>
 
-                    <div className="flex items-center gap-5 shrink-0">
-                      {canViewValues && (
-                        <div className="text-right tabular-nums">
-                          <div className="text-xs text-slate-400">Pending value</div>
-                          <div className="text-sm font-semibold text-slate-900 dark:text-white">
-                            {formatINR(oc.val, true)}
-                          </div>
+                    {/* Desktop Row (Untouched) */}
+                    <div className="hidden sm:flex flex-wrap items-center justify-between gap-4">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-3">
+                          <span className="font-bold text-sm text-slate-900 dark:text-white">{oc.ord}</span>
+                          <PriorityLabel priority={oc.topPriority} />
                         </div>
-                      )}
-                      <div className="text-right tabular-nums">
-                        <div className="text-sm font-medium text-slate-900 dark:text-white">
-                          {oc.earliestDate === oc.latestDate
-                            ? formatShortDate(oc.earliestDate)
-                            : `${formatShortDate(oc.earliestDate)} – ${formatShortDate(oc.latestDate)}`}
-                        </div>
-                        <div
-                          className={`text-xs ${
-                            oc.minDays < 0
-                              ? 'text-red-600 dark:text-red-400 font-semibold'
-                              : 'text-slate-500 dark:text-slate-400'
-                          }`}
-                        >
-                          {oc.minDays < 0 ? `${-oc.minDays}d late` : `${oc.minDays}d left`}
+                        <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                          Ordered {oc.orderDate} · {oc.pendingItems.length} of {oc.totalInOrd} items pending
                         </div>
                       </div>
-                      <ChevronRight className="w-4 h-4 text-slate-400" />
+
+                      <div className="flex items-center gap-5 shrink-0">
+                        {canViewValues && (
+                          <div className="text-right tabular-nums">
+                            <div className="text-xs text-slate-400">Pending value</div>
+                            <div className="text-sm font-semibold text-slate-900 dark:text-white">
+                              {formatINR(oc.val, true)}
+                            </div>
+                          </div>
+                        )}
+                        <div className="text-right tabular-nums">
+                          <div className="text-sm font-medium text-slate-900 dark:text-white">
+                            {oc.earliestDate === oc.latestDate
+                              ? formatShortDate(oc.earliestDate)
+                              : `${formatShortDate(oc.earliestDate)} – ${formatShortDate(oc.latestDate)}`}
+                          </div>
+                          <div
+                            className={`text-xs ${
+                              oc.minDays < 0
+                                ? 'text-red-600 dark:text-red-400 font-semibold'
+                                : 'text-slate-500 dark:text-slate-400'
+                            }`}
+                          >
+                            {oc.minDays < 0 ? `${-oc.minDays}d late` : `${oc.minDays}d left`}
+                          </div>
+                        </div>
+                        <ChevronRight className="w-4 h-4 text-slate-400" />
+                      </div>
                     </div>
                   </button>
                 ))}

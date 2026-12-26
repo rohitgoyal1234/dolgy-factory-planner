@@ -4,13 +4,14 @@ import { X } from 'lucide-react';
 import { useFactory } from '../context/FactoryContext';
 import { OrderItem } from '../types/factory';
 
-export type ProductThumbSize = 'xs' | 'sm' | 'md' | 'lg';
+export type ProductThumbSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 
 const SIZE_CLASSES: Record<ProductThumbSize, string> = {
   xs: 'w-8 h-8 rounded-md',
   sm: 'w-9 h-9 rounded-lg',
   md: 'w-10 h-10 rounded-lg',
   lg: 'w-11 h-11 rounded-xl',
+  xl: 'w-16 h-16 rounded-xl',
 };
 
 export function ProductThumb({

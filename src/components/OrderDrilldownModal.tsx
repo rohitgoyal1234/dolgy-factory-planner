@@ -439,6 +439,7 @@ export function OrderDrilldownModal({
 
         {/* Toolbar */}
         <div className="px-3.5 sm:px-6 py-2.5 sm:py-3 bg-slate-50 dark:bg-slate-950/50 border-b border-slate-200 dark:border-slate-800 space-y-2 sm:space-y-2.5 shrink-0">
+          {/* Row 1: Search */}
           <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             <div className="relative flex-1 min-w-[200px]">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -446,170 +447,173 @@ export function OrderDrilldownModal({
                 type="text"
                 value={filterText}
                 onChange={(e) => setFilterText(e.target.value)}
-                placeholder="Filter by product, party, vendor, or ID..."
-                className="w-full pl-9 pr-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 focus:border-sky-600 focus:outline-none"
+                placeholder="Search product, party, vendor..."
+                className="w-full min-h-[40px] sm:min-h-0 pl-9 pr-3 py-2 sm:py-1.5 text-base sm:text-sm rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 focus:border-sky-600 focus:outline-none"
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg">
-              <button
-                type="button"
-                onClick={() => setGroupBy('party')}
-                className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
-                  groupBy === 'party'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400'
-                }`}
-              >
-                By Party
-              </button>
-              <button
-                type="button"
-                onClick={() => setGroupBy('sec')}
-                className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
-                  groupBy === 'sec'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400'
-                }`}
-              >
-                By Section
-              </button>
-              <button
-                type="button"
-                onClick={() => setGroupBy('vendor')}
-                className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
-                  groupBy === 'vendor'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400'
-                }`}
-              >
-                By Vendor
-              </button>
-              {allowMaterialMode && (
+            {/* Grouping + Sort + PDF (Scrollable single row on mobile, wrapping unchanged on desktop) */}
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar w-full sm:w-auto sm:flex-wrap sm:overflow-visible">
+              <div className="flex sm:flex-wrap items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-xl sm:rounded-lg shrink-0">
                 <button
                   type="button"
-                  onClick={() => setGroupBy('material')}
-                  className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
-                    groupBy === 'material'
+                  onClick={() => setGroupBy('party')}
+                  className={`px-2.5 py-1.5 sm:py-1 text-xs font-semibold rounded-lg sm:rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                    groupBy === 'party'
                       ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
                       : 'text-slate-600 dark:text-slate-400'
                   }`}
                 >
-                  By Material
+                  By Party
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setGroupBy('sec')}
+                  className={`px-2.5 py-1.5 sm:py-1 text-xs font-semibold rounded-lg sm:rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                    groupBy === 'sec'
+                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  By Section
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGroupBy('vendor')}
+                  className={`px-2.5 py-1.5 sm:py-1 text-xs font-semibold rounded-lg sm:rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                    groupBy === 'vendor'
+                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  By Vendor
+                </button>
+                {allowMaterialMode && (
+                  <button
+                    type="button"
+                    onClick={() => setGroupBy('material')}
+                    className={`px-2.5 py-1.5 sm:py-1 text-xs font-semibold rounded-lg sm:rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                      groupBy === 'material'
+                        ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400'
+                    }`}
+                  >
+                    By Material
+                  </button>
+                )}
+              </div>
+
+              <select
+                value={sortBy}
+                onChange={(e) => {
+                  const next = e.target.value as 'priority' | 'dispatch' | 'vendor' | 'material' | 'name';
+                  setSortBy(next);
+                  if (next === 'vendor') setGroupBy('vendor');
+                  if (next === 'material' && allowMaterialMode) setGroupBy('material');
+                }}
+                className="shrink-0 min-h-[36px] sm:min-h-0 px-3 py-1.5 text-xs font-medium rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+              >
+                <option value="priority">Sort: Most Urgent</option>
+                <option value="dispatch">Sort: Earliest Dispatch</option>
+                <option value="vendor">Sort: Vendor (A to Z)</option>
+                {allowMaterialMode && (
+                  <option value="material">Sort: Packing Material</option>
+                )}
+                <option value="name">Sort: A to Z</option>
+              </select>
+
+              {allowMaterialMode && filtered.length > 0 && (
+                <button
+                  type="button"
+                  disabled={generatingPdf}
+                  onClick={async () => {
+                    setGeneratingPdf(true);
+                    try {
+                      const pendingTargets = filtered.filter(
+                        (o) => getPendingSheetRows(o).length > 0
+                      );
+                      if (!pendingTargets.length) {
+                        showToast('No pending packing materials left to print.', 'info');
+                        return;
+                      }
+                      const sheetItems: CheckSheetPdfItem[] = [];
+                      for (const o of pendingTargets) {
+                        let photo = '';
+                        const own = await fetchOrderMedia(o.id).catch(() => null);
+                        if (own?.designPhoto) {
+                          photo = own.designPhoto;
+                        } else {
+                          photo = await findSavedProductDesignPhoto(o.product, o.party).catch(() => '');
+                        }
+                        sheetItems.push({
+                          item: o,
+                          designPhoto: photo,
+                          packingStock: getProductPackingStock(o.product),
+                        });
+                      }
+                      const scopeLabel =
+                        workspaceScope === 'own'
+                          ? 'Own Company'
+                          : workspaceScope === 'third_party'
+                            ? 'Third Party'
+                            : 'All Orders';
+                      const res = await generatePackingCheckPdf(sheetItems, {
+                        title: drilldown.title,
+                        scopeLabel,
+                      });
+                      showToast(
+                        `Pending Check PDF ready (${res.pages} page${res.pages === 1 ? '' : 's'})`,
+                        'success'
+                      );
+                    } catch (err) {
+                      showToast(
+                        formatFirestoreErrorMessage(err, 'Could not generate Check Sheet PDF'),
+                        'error'
+                      );
+                    } finally {
+                      setGeneratingPdf(false);
+                    }
+                  }}
+                  className="shrink-0 min-h-[36px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl sm:rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-sky-600 dark:hover:bg-sky-500 text-white text-xs font-semibold disabled:opacity-60 whitespace-nowrap"
+                >
+                  <FileDown className="w-3.5 h-3.5" />
+                  {generatingPdf
+                    ? 'PDF...'
+                    : `Check Sheet PDF (${filtered.filter((o) => getPendingSheetRows(o).length > 0).length})`}
+                </button>
+              )}
+
+              {groups.length > 1 && (
+                <div className="hidden sm:flex items-center gap-2 text-xs font-semibold shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setAllExpanded(true)}
+                    className="text-sky-700 dark:text-sky-400 hover:underline"
+                  >
+                    Open all
+                  </button>
+                  <span className="text-slate-300 dark:text-slate-700">·</span>
+                  <button
+                    type="button"
+                    onClick={() => setAllExpanded(false)}
+                    className="text-sky-700 dark:text-sky-400 hover:underline"
+                  >
+                    Collapse
+                  </button>
+                </div>
               )}
             </div>
-
-            <select
-              value={sortBy}
-              onChange={(e) => {
-                const next = e.target.value as 'priority' | 'dispatch' | 'vendor' | 'material' | 'name';
-                setSortBy(next);
-                if (next === 'vendor') setGroupBy('vendor');
-                if (next === 'material' && allowMaterialMode) setGroupBy('material');
-              }}
-              className="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
-            >
-              <option value="priority">Sort: Most Urgent</option>
-              <option value="dispatch">Sort: Earliest Dispatch</option>
-              <option value="vendor">Sort: Vendor (A to Z)</option>
-              {allowMaterialMode && (
-                <option value="material">Sort: Packing Material (Label, Outer, Bottle, Cap...)</option>
-              )}
-              <option value="name">Sort: A to Z</option>
-            </select>
-
-            {allowMaterialMode && filtered.length > 0 && (
-              <button
-                type="button"
-                disabled={generatingPdf}
-                onClick={async () => {
-                  setGeneratingPdf(true);
-                  try {
-                    const pendingTargets = filtered.filter(
-                      (o) => getPendingSheetRows(o).length > 0
-                    );
-                    if (!pendingTargets.length) {
-                      showToast('No pending packing materials left to print.', 'info');
-                      return;
-                    }
-                    const sheetItems: CheckSheetPdfItem[] = [];
-                    for (const o of pendingTargets) {
-                      let photo = '';
-                      const own = await fetchOrderMedia(o.id).catch(() => null);
-                      if (own?.designPhoto) {
-                        photo = own.designPhoto;
-                      } else {
-                        photo = await findSavedProductDesignPhoto(o.product, o.party).catch(() => '');
-                      }
-                      sheetItems.push({
-                        item: o,
-                        designPhoto: photo,
-                        packingStock: getProductPackingStock(o.product),
-                      });
-                    }
-                    const scopeLabel =
-                      workspaceScope === 'own'
-                        ? 'Own Company'
-                        : workspaceScope === 'third_party'
-                          ? 'Third Party'
-                          : 'All Orders';
-                    const res = await generatePackingCheckPdf(sheetItems, {
-                      title: drilldown.title,
-                      scopeLabel,
-                    });
-                    showToast(
-                      `Pending Check PDF ready (${res.pages} page${res.pages === 1 ? '' : 's'})`,
-                      'success'
-                    );
-                  } catch (err) {
-                    showToast(
-                      formatFirestoreErrorMessage(err, 'Could not generate Check Sheet PDF'),
-                      'error'
-                    );
-                  } finally {
-                    setGeneratingPdf(false);
-                  }
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-sky-600 dark:hover:bg-sky-500 text-white text-xs font-semibold disabled:opacity-60 whitespace-nowrap"
-              >
-                <FileDown className="w-3.5 h-3.5" />
-                {generatingPdf
-                  ? 'Preparing PDF...'
-                  : `Check Sheet PDF (${filtered.filter((o) => getPendingSheetRows(o).length > 0).length})`}
-              </button>
-            )}
-
-            {groups.length > 1 && (
-              <div className="flex items-center gap-2 text-xs font-semibold">
-                <button
-                  type="button"
-                  onClick={() => setAllExpanded(true)}
-                  className="text-sky-700 dark:text-sky-400 hover:underline"
-                >
-                  Open all
-                </button>
-                <span className="text-slate-300 dark:text-slate-700">·</span>
-                <button
-                  type="button"
-                  onClick={() => setAllExpanded(false)}
-                  className="text-sky-700 dark:text-sky-400 hover:underline"
-                >
-                  Collapse
-                </button>
-              </div>
-            )}
           </div>
 
           {allowMaterialMode && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 mr-1">
+            <div className="flex overflow-x-auto no-scrollbar sm:flex-wrap items-center gap-1.5">
+              <span className="hidden sm:inline text-xs font-semibold text-slate-500 dark:text-slate-400 mr-1">
                 Packing Material:
               </span>
               <button
                 type="button"
                 onClick={() => setMatFilter('all')}
-                className={`px-2.5 py-1 text-xs font-semibold rounded-md border transition-colors tabular-nums ${
+                className={`shrink-0 px-3 sm:px-2.5 py-1.5 sm:py-1 text-xs font-semibold rounded-lg sm:rounded-md border transition-colors tabular-nums whitespace-nowrap ${
                   matFilter === 'all'
                     ? 'bg-sky-700 text-white border-sky-700 dark:bg-sky-600 dark:border-sky-600'
                     : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -624,7 +628,7 @@ export function OrderDrilldownModal({
                   key={g.id}
                   type="button"
                   onClick={() => setMatFilter(g.id)}
-                  className={`px-2.5 py-1 text-xs font-semibold rounded-md border transition-colors tabular-nums ${
+                  className={`shrink-0 px-3 sm:px-2.5 py-1.5 sm:py-1 text-xs font-semibold rounded-lg sm:rounded-md border transition-colors tabular-nums whitespace-nowrap ${
                     matFilter === g.id
                       ? 'bg-sky-700 text-white border-sky-700 dark:bg-sky-600 dark:border-sky-600'
                       : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -644,7 +648,7 @@ export function OrderDrilldownModal({
         </div>
 
         {/* Grouped List */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-3">
+        <div className="flex-1 overflow-y-auto bg-slate-100/70 sm:bg-transparent dark:bg-slate-950/40 sm:dark:bg-transparent p-3 sm:p-6 pb-20 sm:pb-6 space-y-3">
           {groups.length === 0 ? (
             <div className="py-12 text-center text-sm text-slate-500 dark:text-slate-400">
               No products match this view.
@@ -661,135 +665,231 @@ export function OrderDrilldownModal({
                   <button
                     type="button"
                     onClick={() => setExpanded((prev) => ({ ...prev, [g.key]: !isOpen }))}
-                    className="w-full px-4 py-3 flex items-center justify-between gap-4 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors text-left"
+                    className={`w-full px-3.5 sm:px-4 py-3.5 sm:py-3 text-left transition-colors ${
+                      isOpen
+                        ? 'bg-slate-50 dark:bg-slate-800/60'
+                        : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                    }`}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      {isOpen ? (
-                        <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
-                      ) : (
-                        <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
-                      )}
-                      <span className="font-semibold text-sm text-slate-900 dark:text-white truncate">
-                        {g.key}
-                      </span>
-                      <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
-                        {g.items.length} {g.items.length === 1 ? 'item' : 'items'}
+                    {/* Mobile 2-line Party Header (zero collision!) */}
+                    <div className="sm:hidden flex items-center justify-between gap-3">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="font-bold text-[15px] text-slate-900 dark:text-white truncate">
+                            {g.key}
+                          </span>
+                          <span className="text-xs font-semibold text-sky-700 dark:text-sky-400 tabular-nums shrink-0">
+                            ({g.items.length})
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2.5 text-xs tabular-nums">
+                          <span
+                            className={
+                              g.minDays < 0
+                                ? 'text-red-600 dark:text-red-400 font-semibold'
+                                : 'text-slate-500 dark:text-slate-400'
+                            }
+                          >
+                            {formatShortDate(g.earliestDate)}
+                            {g.minDays < 0 ? ` · ${-g.minDays}d late` : g.minDays === 0 ? ' · Today' : ` · ${g.minDays}d`}
+                          </span>
+                          <PriorityLabel priority={g.topPriority} />
+                        </div>
+                      </div>
+                      <span className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0">
+                        {isOpen ? (
+                          <ChevronDown className="w-4 h-4 text-slate-600 dark:text-slate-300" />
+                        ) : (
+                          <ChevronRight className="w-4 h-4 text-slate-500 dark:text-slate-400" />
+                        )}
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-4 shrink-0">
-                      <span
-                        className={`text-xs font-medium tabular-nums ${
-                          g.minDays < 0
-                            ? 'text-red-600 dark:text-red-400 font-semibold'
-                            : 'text-slate-500 dark:text-slate-400'
-                        }`}
-                      >
-                        {formatShortDate(g.earliestDate)}
-                        {g.minDays < 0 ? ` (${-g.minDays}d late)` : ''}
-                      </span>
-                      <PriorityLabel priority={g.topPriority} />
+                    {/* Desktop Single-Row Header (100% Untouched) */}
+                    <div className="hidden sm:flex items-center justify-between gap-4">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {isOpen ? (
+                          <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                        ) : (
+                          <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                        )}
+                        <span className="font-semibold text-sm text-slate-900 dark:text-white truncate">
+                          {g.key}
+                        </span>
+                        <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                          {g.items.length} {g.items.length === 1 ? 'item' : 'items'}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-4 shrink-0">
+                        <span
+                          className={`text-xs font-medium tabular-nums ${
+                            g.minDays < 0
+                              ? 'text-red-600 dark:text-red-400 font-semibold'
+                              : 'text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          {formatShortDate(g.earliestDate)}
+                          {g.minDays < 0 ? ` (${-g.minDays}d late)` : ''}
+                        </span>
+                        <PriorityLabel priority={g.topPriority} />
+                      </div>
                     </div>
                   </button>
 
                   {isOpen && (
                     <>
-                    {/* Mobile Card View (Amazon / Flipkart order cards) */}
-                    <div className="md:hidden border-t border-slate-100 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">
+                    {/* Mobile Card View (Myntra / Amazon / Flipkart Product List) */}
+                    <div className="md:hidden border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-2.5 space-y-2.5">
                       {g.items.map((o) => {
                         const d = daysUntilDispatch(o);
                         const batchSug = getBatchSuggestion(o);
                         const itemVendors = showVendorCol ? getItemMaterialVendors(o, rowKeysScope) : [];
+                        const matSummary = hasMaterialCol
+                          ? (Object.keys(o.mat || {}) as MaterialKey[]).flatMap((k) =>
+                              (o.mat?.[k] || []).map((m) => ({
+                                name: getMaterialDisplayName(o, k),
+                                pendingOrder: Boolean(m.pendingOrder),
+                                pndQty: getMaterialPendingQty(m),
+                              }))
+                            )
+                          : [];
                         return (
                           <div
                             key={o.id}
                             onClick={() => onSelectOrderItem(o)}
-                            className="p-3.5 active:bg-slate-50 dark:active:bg-slate-800/60 cursor-pointer flex items-start gap-3"
+                            className="p-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 active:scale-[0.99] transition-transform cursor-pointer space-y-2.5"
                           >
-                            <ProductThumb item={o} size="md" enableZoom={false} />
-                            <div className="flex-1 min-w-0 space-y-1">
-                              <div className="flex items-start justify-between gap-2">
-                                <div className="text-[14px] font-bold text-slate-900 dark:text-white leading-snug">
-                                  {o.product}
+                            <div className="flex items-start gap-3">
+                              <ProductThumb item={o} size="xl" enableZoom={false} />
+                              <div className="flex-1 min-w-0 space-y-1">
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="text-[15px] font-bold text-slate-900 dark:text-white leading-snug">
+                                    {o.product}
+                                  </div>
+                                  <span
+                                    className={`text-[11px] font-bold shrink-0 tabular-nums mt-0.5 ${
+                                      d < 0
+                                        ? 'text-red-600 dark:text-red-400'
+                                        : d <= 3
+                                          ? 'text-amber-700 dark:text-amber-400'
+                                          : 'text-slate-500 dark:text-slate-400'
+                                    }`}
+                                  >
+                                    {d < 0 ? `${-d}d late` : d === 0 ? 'Today' : `${d}d`}
+                                  </span>
                                 </div>
-                                <span
-                                  className={`text-[11px] font-bold shrink-0 tabular-nums ${
-                                    d < 0
-                                      ? 'text-red-600 dark:text-red-400'
-                                      : d <= 3
+
+                                <div className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+                                  <strong className="text-slate-900 dark:text-white text-[13px]">
+                                    {o.qty.toLocaleString()} pcs
+                                  </strong>
+                                  {o.pack ? ` · ${o.pack}` : ''}
+                                  {o.sec ? ` · ${o.sec}` : ''}
+                                </div>
+
+                                {groupBy !== 'party' && (
+                                  <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                                    {o.party}
+                                  </div>
+                                )}
+
+                                {itemVendors.length > 0 && (
+                                  <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                    Vendor: {itemVendors.join(', ')}
+                                  </div>
+                                )}
+
+                                {batchSug.hasCustomBatch && (
+                                  <div className="text-[11px] font-semibold text-sky-700 dark:text-sky-400 tabular-nums">
+                                    Planned Batch: {batchSug.plannedBatchQty.toLocaleString()} pcs
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+
+                            {matSummary.length > 0 && (
+                              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
+                                {matSummary.map((ms, i) => (
+                                  <span
+                                    key={`${ms.name}_${i}`}
+                                    className={`font-semibold tabular-nums ${
+                                      ms.pendingOrder
                                         ? 'text-amber-700 dark:text-amber-400'
-                                        : 'text-slate-500 dark:text-slate-400'
-                                  }`}
-                                >
-                                  {d < 0 ? `${-d}d late` : d === 0 ? 'Today' : `${d}d`}
-                                </span>
+                                        : ms.pndQty > 0
+                                          ? 'text-sky-700 dark:text-sky-400'
+                                          : 'text-emerald-700 dark:text-emerald-400'
+                                    }`}
+                                  >
+                                    {ms.name}:{' '}
+                                    {ms.pendingOrder
+                                      ? 'Check'
+                                      : ms.pndQty > 0
+                                        ? `${ms.pndQty.toLocaleString()} due`
+                                        : 'Ready'}
+                                  </span>
+                                ))}
                               </div>
-                              <div className="text-xs text-slate-500 dark:text-slate-400 truncate tabular-nums">
-                                {o.party} · <strong className="text-slate-800 dark:text-slate-200">{o.qty.toLocaleString()} pcs</strong>
-                                {o.pack ? ` · ${o.pack}` : ''}
-                              </div>
-                              {itemVendors.length > 0 && (
-                                <div className="text-[11px] text-slate-500 truncate">
-                                  Vendor: {itemVendors.join(', ')}
-                                </div>
-                              )}
-                              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                                <span className="text-xs font-semibold text-sky-700 dark:text-sky-400 truncate">
+                            )}
+
+                            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold text-sky-700 dark:text-sky-400 truncate">
                                   {getItemStatusText(o)}
-                                </span>
-                                <span className="text-[11px] text-slate-400 tabular-nums">
-                                  {formatShortDate(o.d)}
+                                </div>
+                                <div className="text-[11px] text-slate-400 tabular-nums">
+                                  Dispatch {formatShortDate(o.d)}
                                   {showValues ? ` · ${formatINR(getItemValue(o), true)}` : ''}
-                                </span>
+                                </div>
                               </div>
-                              {batchSug.hasCustomBatch && (
-                                <div className="text-[11px] font-semibold text-sky-700 dark:text-sky-400 tabular-nums">
-                                  Planned Batch: {batchSug.plannedBatchQty.toLocaleString()} pcs
-                                </div>
-                              )}
-                              {!hasMaterialCol && (
-                                <div className="flex flex-wrap items-center gap-2 pt-1" onClick={(e) => e.stopPropagation()}>
-                                  {canAdvanceProd && o.stage === 2 && isMaterialsComplete(o) && (
-                                    <button
-                                      type="button"
-                                      disabled={advancingId === o.id}
-                                      onClick={() => void handleQuickAdvanceStage(o)}
-                                      className="min-h-[36px] px-3 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold"
-                                    >
-                                      {advancingId === o.id ? 'Saving...' : 'Move to Ready'}
-                                    </button>
-                                  )}
-                                  {canAdvanceProd && o.stage === 3 && (
-                                    <button
-                                      type="button"
-                                      disabled={advancingId === o.id}
-                                      onClick={() => void handleQuickAdvanceStage(o, getPlannedBatchQty(o))}
-                                      className="min-h-[36px] px-3 rounded-lg bg-sky-700 dark:bg-sky-600 text-white text-xs font-semibold"
-                                    >
-                                      {advancingId === o.id ? 'Saving...' : 'Start Production'}
-                                    </button>
-                                  )}
-                                  {canAdvanceProd && o.stage === 4 && (
-                                    <button
-                                      type="button"
-                                      onClick={() => openReadyPrompt(o)}
-                                      className="min-h-[36px] px-3 rounded-lg bg-sky-700 dark:bg-sky-600 text-white text-xs font-semibold"
-                                    >
-                                      Ready to Dispatch
-                                    </button>
-                                  )}
-                                  {canAdvanceProd && o.stage === 5 && (
-                                    <button
-                                      type="button"
-                                      disabled={advancingId === o.id}
-                                      onClick={() => void handleQuickAdvanceStage(o)}
-                                      className="min-h-[36px] px-3 rounded-lg bg-emerald-700 dark:bg-emerald-600 text-white text-xs font-semibold"
-                                    >
-                                      {advancingId === o.id ? 'Saving...' : 'Mark Dispatched'}
-                                    </button>
-                                  )}
-                                </div>
-                              )}
+
+                              <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+                                {!hasMaterialCol && canAdvanceProd && o.stage === 2 && isMaterialsComplete(o) ? (
+                                  <button
+                                    type="button"
+                                    disabled={advancingId === o.id}
+                                    onClick={() => void handleQuickAdvanceStage(o)}
+                                    className="min-h-[38px] px-3.5 rounded-xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold"
+                                  >
+                                    {advancingId === o.id ? 'Saving...' : 'Move to Ready'}
+                                  </button>
+                                ) : !hasMaterialCol && canAdvanceProd && o.stage === 3 ? (
+                                  <button
+                                    type="button"
+                                    disabled={advancingId === o.id}
+                                    onClick={() => void handleQuickAdvanceStage(o, getPlannedBatchQty(o))}
+                                    className="min-h-[38px] px-3.5 rounded-xl bg-sky-700 dark:bg-sky-600 text-white text-xs font-semibold"
+                                  >
+                                    {advancingId === o.id ? 'Saving...' : 'Start Prod.'}
+                                  </button>
+                                ) : !hasMaterialCol && canAdvanceProd && o.stage === 4 ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => openReadyPrompt(o)}
+                                    className="min-h-[38px] px-3.5 rounded-xl bg-sky-700 dark:bg-sky-600 text-white text-xs font-semibold"
+                                  >
+                                    Ready to Ship
+                                  </button>
+                                ) : !hasMaterialCol && canAdvanceProd && o.stage === 5 ? (
+                                  <button
+                                    type="button"
+                                    disabled={advancingId === o.id}
+                                    onClick={() => void handleQuickAdvanceStage(o)}
+                                    className="min-h-[38px] px-3.5 rounded-xl bg-emerald-700 dark:bg-emerald-600 text-white text-xs font-semibold"
+                                  >
+                                    {advancingId === o.id ? 'Saving...' : 'Dispatch'}
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => onSelectOrderItem(o)}
+                                    className="min-h-[36px] px-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs font-semibold inline-flex items-center gap-1"
+                                  >
+                                    Open
+                                    <ChevronRight className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
                             </div>
                           </div>
                         );

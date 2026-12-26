@@ -119,8 +119,8 @@ export function PendingOrdersView({
 
     return (
       <div className="space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-3 sm:gap-4">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => {
@@ -128,24 +128,24 @@ export function PendingOrdersView({
                 setOrderFilter('ALL');
                 setStageFilter('ALL');
               }}
-              className="p-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+              className="min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 p-2 flex items-center justify-center rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
               aria-label="Back to party summary"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
-            <div>
-              <h1 className="text-xl font-bold text-slate-900 dark:text-white">{selectedParty}</h1>
+            <div className="min-w-0">
+              <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white truncate">{selectedParty}</h1>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {partyOrderIds.length} active order(s) · {partyItems.length} pending item(s)
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
             <select
               value={orderFilter}
               onChange={(e) => setOrderFilter(e.target.value)}
-              className="px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+              className="w-full sm:w-auto min-h-[40px] sm:min-h-0 px-3 py-2 text-xs font-medium rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
             >
               <option value="ALL">All Orders ({partyOrderIds.length})</option>
               {partyOrderIds.map((id) => (
@@ -157,7 +157,7 @@ export function PendingOrdersView({
             <select
               value={stageFilter}
               onChange={(e) => setStageFilter(e.target.value)}
-              className="px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+              className="w-full sm:w-auto min-h-[40px] sm:min-h-0 px-3 py-2 text-xs font-medium rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
             >
               <option value="ALL">All Stages</option>
               <option value="0">New Order</option>
@@ -171,26 +171,26 @@ export function PendingOrdersView({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
-            <div className="text-xs text-slate-500 dark:text-slate-400">Pending Items</div>
-            <div className="text-2xl font-bold tabular-nums mt-1">{partyItems.length}</div>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 sm:p-4">
+            <div className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">Pending Items</div>
+            <div className="text-xl sm:text-2xl font-bold tabular-nums mt-0.5 sm:mt-1">{partyItems.length}</div>
           </div>
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
-            <div className="text-xs text-slate-500 dark:text-slate-400">Ready to Dispatch</div>
-            <div className="text-2xl font-bold tabular-nums text-emerald-700 dark:text-emerald-400 mt-1">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 sm:p-4">
+            <div className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">Ready to Dispatch</div>
+            <div className="text-xl sm:text-2xl font-bold tabular-nums text-emerald-700 dark:text-emerald-400 mt-0.5 sm:mt-1">
               {partyItems.filter((x) => x.stage === 5).length}
             </div>
           </div>
           {canViewValues && (
             <>
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
-                <div className="text-xs text-slate-500 dark:text-slate-400">Pending Value</div>
-                <div className="text-2xl font-bold tabular-nums mt-1">{formatINR(totalVal, true)}</div>
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 sm:p-4">
+                <div className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">Pending Value</div>
+                <div className="text-xl sm:text-2xl font-bold tabular-nums mt-0.5 sm:mt-1">{formatINR(totalVal, true)}</div>
               </div>
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
-                <div className="text-xs text-slate-500 dark:text-slate-400">Ready Value</div>
-                <div className="text-2xl font-bold tabular-nums text-emerald-700 dark:text-emerald-400 mt-1">
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 sm:p-4">
+                <div className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">Ready Value</div>
+                <div className="text-xl sm:text-2xl font-bold tabular-nums text-emerald-700 dark:text-emerald-400 mt-0.5 sm:mt-1">
                   {formatINR(readyVal, true)}
                 </div>
               </div>
@@ -202,10 +202,10 @@ export function PendingOrdersView({
           {groupedByOrder.map((grp) => (
             <section
               key={grp.ord}
-              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden"
+              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-xl overflow-hidden"
             >
-              <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70 dark:bg-slate-950/30">
-                <div>
+              <div className="px-3.5 sm:px-5 py-3 sm:py-3.5 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50/80 dark:bg-slate-950/30">
+                <div className="min-w-0">
                   <span className="font-bold text-sm text-slate-900 dark:text-white">{grp.ord}</span>
                   <span className="text-xs text-slate-500 dark:text-slate-400 ml-2">
                     Ordered {grp.orderDate} · {grp.items.length} item(s)
@@ -217,8 +217,8 @@ export function PendingOrdersView({
                   </div>
                 )}
               </div>
-              {/* Mobile Order Product Cards */}
-              <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+              {/* Mobile Order Product Cards (Myntra / Amazon style) */}
+              <div className="md:hidden bg-slate-50/60 dark:bg-slate-950/30 p-2.5 space-y-2.5">
                 {grp.items.map((o) => {
                   const d = daysUntilDispatch(o);
                   const batchSug = getBatchSuggestion(o);
@@ -226,40 +226,48 @@ export function PendingOrdersView({
                     <div
                       key={o.id}
                       onClick={() => onSelectOrderItem(o)}
-                      className="p-3.5 active:bg-slate-50 dark:active:bg-slate-800/60 cursor-pointer flex items-start gap-3"
+                      className="p-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 active:scale-[0.99] transition-transform cursor-pointer space-y-2.5"
                     >
-                      <ProductThumb item={o} size="md" enableZoom={false} />
-                      <div className="flex-1 min-w-0 space-y-1">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="text-[14px] font-bold text-slate-900 dark:text-white leading-snug">
-                            {o.product}
+                      <div className="flex items-start gap-3">
+                        <ProductThumb item={o} size="xl" enableZoom={false} />
+                        <div className="flex-1 min-w-0 space-y-1">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="text-[15px] font-bold text-slate-900 dark:text-white leading-snug">
+                              {o.product}
+                            </div>
+                            <span
+                              className={`text-[11px] font-bold shrink-0 tabular-nums mt-0.5 ${
+                                d < 0 ? 'text-red-600 dark:text-red-400' : d <= 3 ? 'text-amber-700 dark:text-amber-400' : 'text-slate-500'
+                              }`}
+                            >
+                              {d < 0 ? `${-d}d late` : d === 0 ? 'Today' : `${d}d`}
+                            </span>
                           </div>
-                          <span
-                            className={`text-[11px] font-bold shrink-0 tabular-nums ${
-                              d < 0 ? 'text-red-600 dark:text-red-400' : 'text-slate-500'
-                            }`}
-                          >
-                            {d < 0 ? `${-d}d late` : d === 0 ? 'Today' : `${d}d`}
-                          </span>
-                        </div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums truncate">
-                          <strong className="text-slate-800 dark:text-slate-200">{o.qty.toLocaleString()} pcs</strong> · {o.sec}
-                          {o.pack ? ` · ${o.pack}` : ''}
-                          {canViewValues ? ` · ${formatINR(getItemValue(o), true)}` : ''}
-                        </div>
-                        {batchSug.hasCustomBatch && (
-                          <div className="text-[11px] font-semibold text-sky-700 dark:text-sky-400 tabular-nums">
-                            Batch: {batchSug.plannedBatchQty.toLocaleString()} pcs
+                          <div className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+                            <strong className="text-slate-900 dark:text-white text-[13px]">{o.qty.toLocaleString()} pcs</strong> · {o.sec}
+                            {o.pack ? ` · ${o.pack}` : ''}
+                            {canViewValues ? ` · ${formatINR(getItemValue(o), true)}` : ''}
                           </div>
-                        )}
-                        <div className="flex items-center justify-between gap-2 pt-0.5">
-                          <span className="text-xs font-semibold text-sky-700 dark:text-sky-400 truncate">
+                          {batchSug.hasCustomBatch && (
+                            <div className="text-[11px] font-semibold text-sky-700 dark:text-sky-400 tabular-nums">
+                              Batch: {batchSug.plannedBatchQty.toLocaleString()} pcs
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-sky-700 dark:text-sky-400 truncate">
                             {getItemStatusText(o)}
-                          </span>
-                          <span className="text-[11px] text-slate-400 shrink-0 tabular-nums">
-                            {formatShortDate(o.d)}
-                          </span>
+                          </div>
+                          <div className="text-[11px] text-slate-400 tabular-nums">
+                            Dispatch {formatShortDate(o.d)}
+                          </div>
                         </div>
+                        <span className="min-h-[34px] px-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs font-semibold inline-flex items-center gap-1 shrink-0">
+                          Open
+                          <ChevronRight className="w-3.5 h-3.5" />
+                        </span>
                       </div>
                     </div>
                   );
