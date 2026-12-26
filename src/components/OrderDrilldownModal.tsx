@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ChevronDown, ChevronRight, FileDown, Search, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronRight, Download, FileDown, Search, X } from 'lucide-react';
 import { DrilldownState, MaterialKey, OrderItem } from '../types/factory';
+import { downloadCsv } from '../lib/exportCsv';
 import { useFactory } from '../context/FactoryContext';
 import {
   PACKING_MATERIAL_GROUPS,
@@ -84,6 +85,7 @@ export function OrderDrilldownModal({
   const [savingReady, setSavingReady] = useState(false);
   const [advancingId, setAdvancingId] = useState<string | null>(null);
   const [generatingPdf, setGeneratingPdf] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     setFilterText('');
@@ -98,6 +100,7 @@ export function OrderDrilldownModal({
     setGroupBy('party');
     setSortBy('priority');
     setMatFilter('all');
+    setSelectedIds({});
   }, [drilldown?.title]);
 
   const mKeys = drilldown?.materialKeys;
@@ -390,6 +393,74 @@ export function OrderDrilldownModal({
       showToast(formatFirestoreErrorMessage(err, 'Failed to update stage'), 'error');
     } finally {
       setAdvancingId(null);
+    }
+  };
+
+  const selectedItems = filtered.filter((o) => selectedIds[o.id]);
+  const toggleSelectItem = (id: string) =>
+    setSelectedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  const toggleSelectGroup = (items: OrderItem[]) => {
+    const allSelected = items.every((o) => selectedIds[o.id]);
+    setSelectedIds((prev) => {
+      const next = { ...prev };
+      for (const o of items) {
+        if (allSelected) delete next[o.id];
+        else next[o.id] = true;
+      }
+      return next;
+    });
+  };
+
+  const handleBulkExportCsv = () => {
+    const target = selectedItems.length ? selectedItems : filtered;
+    downloadCsv(
+      drilldown.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'orders-export',
+      ['Order ID', 'Party', 'Product', 'Section', 'Pack', 'Qty', 'Dispatch Date', 'Status', 'Priority'],
+      target.map((o) => [
+        o.ord,
+        o.party,
+        o.product,
+        o.sec,
+        o.pack || '',
+        o.qty,
+        o.d || '',
+        getItemStatusText(o),
+        computePriority(o),
+      ])
+    );
+    showToast(`Exported ${target.length} item(s) to CSV`, 'success');
+  };
+
+  const handleBulkCheckPdf = async () => {
+    const pendingItems = selectedItems.filter((o) => getPendingSheetRows(o).length > 0);
+    if (!pendingItems.length) {
+      showToast('None of the selected items have pending packing materials.', 'info');
+      return;
+    }
+    setGeneratingPdf(true);
+    try {
+      const pdfItems: CheckSheetPdfItem[] = await Promise.all(
+        pendingItems.map(async (item) => {
+          const media = await fetchOrderMedia(item.id).catch(() => null);
+          const photo =
+            media?.designPhoto ||
+            (await findSavedProductDesignPhoto(item.product, item.party).catch(() => undefined)) ||
+            media?.refPhoto ||
+            undefined;
+          return {
+            item,
+            isOwn: getOrderType(item) === 'own',
+            designPhoto: photo || undefined,
+            packingStock: getProductPackingStock(item.product),
+          };
+        })
+      );
+      await generatePackingCheckPdf(pdfItems, { title: `${drilldown.title} (Selected)` });
+      showToast(`Check sheet PDF generated for ${pdfItems.length} item(s)`, 'success');
+    } catch (err) {
+      showToast(formatFirestoreErrorMessage(err, 'Failed to generate PDF'), 'error');
+    } finally {
+      setGeneratingPdf(false);
     }
   };
 
@@ -896,11 +967,20 @@ export function OrderDrilldownModal({
                       })}
                     </div>
 
-                    {/* Desktop Table View (100% Untouched) */}
-                    <div className="hidden md:block border-t border-slate-100 dark:border-slate-800 overflow-x-auto">
+                    {/* Desktop Table View (Enhanced with multi-select checkboxes & sticky header) */}
+                    <div className="hidden md:block border-t border-slate-100 dark:border-slate-800 overflow-x-auto max-h-[55vh]">
                       <table className="w-full text-left text-sm">
-                        <thead>
-                          <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-950/30">
+                        <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-950">
+                          <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400">
+                            <th className="py-2.5 pl-4 pr-2 w-10">
+                              <input
+                                type="checkbox"
+                                checked={g.items.length > 0 && g.items.every((o) => selectedIds[o.id])}
+                                onChange={() => toggleSelectGroup(g.items)}
+                                className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-sky-700 focus:ring-sky-600 cursor-pointer"
+                                aria-label={`Select all in ${g.key}`}
+                              />
+                            </th>
                             <th className="py-2.5 px-4">Priority</th>
                             <th className="py-2.5 px-4">Product</th>
                             <th className="py-2.5 px-4">Section</th>
@@ -941,8 +1021,22 @@ export function OrderDrilldownModal({
                               <tr
                                 key={`${g.key}_${o.id}`}
                                 onClick={() => onSelectOrderItem(o)}
-                                className="hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer transition-colors"
+                                className={`hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer transition-colors ${
+                                  selectedIds[o.id] ? 'bg-sky-50/60 dark:bg-sky-950/25' : ''
+                                }`}
                               >
+                                <td
+                                  className="py-2.5 pl-4 pr-2 align-top"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(selectedIds[o.id])}
+                                    onChange={() => toggleSelectItem(o.id)}
+                                    className="mt-1 w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-sky-700 focus:ring-sky-600 cursor-pointer"
+                                    aria-label={`Select ${o.product}`}
+                                  />
+                                </td>
                                 <td className="py-2.5 px-4 align-top">
                                   <PriorityLabel priority={computePriority(o)} />
                                 </td>
@@ -1318,6 +1412,41 @@ export function OrderDrilldownModal({
             })
           )}
         </div>
+
+        {/* Desktop Bulk Action Bar */}
+        {selectedItems.length > 0 && (
+          <div className="hidden md:flex items-center justify-between gap-4 px-6 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-900 dark:bg-slate-950 text-white shrink-0">
+            <div className="flex items-center gap-3 text-xs">
+              <span className="font-bold tabular-nums">{selectedItems.length} selected</span>
+              <button
+                type="button"
+                onClick={() => setSelectedIds({})}
+                className="text-slate-300 hover:text-white underline"
+              >
+                Clear
+              </button>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleBulkExportCsv}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Export CSV
+              </button>
+              <button
+                type="button"
+                disabled={generatingPdf}
+                onClick={() => void handleBulkCheckPdf()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition-colors disabled:opacity-60"
+              >
+                <FileDown className="w-3.5 h-3.5" />
+                {generatingPdf ? 'Preparing PDF...' : 'Print Check PDF'}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
 

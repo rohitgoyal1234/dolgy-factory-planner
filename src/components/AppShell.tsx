@@ -32,7 +32,7 @@ import { ENCYCLO_COMPANIES, NavPage, OrderItem, WorkspaceScope } from '../types/
 import { computePriority, getItemStatusText, isActiveItem } from '../lib/factoryLogic';
 import { PriorityLabel } from './PriorityLabel';
 import { ProductThumb } from './ProductThumb';
-import { OfflineIndicator, PWAInstallButton } from './PWAInstallButton';
+import { MobileInstallBanner, OfflineIndicator, PWAInstallButton } from './PWAInstallButton';
 
 interface NavItem {
   id: NavPage;
@@ -81,6 +81,7 @@ export function AppShell({
   onOpenRepeatOrder,
   onOpenOrderItem,
   onOpenTodayQueue,
+  onOpenCommandPalette,
   children,
 }: {
   activePage: NavPage;
@@ -92,6 +93,7 @@ export function AppShell({
   onOpenRepeatOrder?: () => void;
   onOpenOrderItem: (item: OrderItem) => void;
   onOpenTodayQueue: () => void;
+  onOpenCommandPalette?: () => void;
   children: React.ReactNode;
 }) {
   const {
@@ -121,6 +123,7 @@ export function AppShell({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        if (onOpenCommandPalette) return; // Handled globally by CommandPalette
         e.preventDefault();
         searchInputRef.current?.focus();
         setSearchOpen(true);
@@ -131,7 +134,7 @@ export function AppShell({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [onOpenCommandPalette]);
 
   useEffect(() => {
     const handleClick = (e: MouseEvent) => {
@@ -568,7 +571,7 @@ export function AppShell({
             </div>
           </div>
 
-          {/* Zone 2: Global Search */}
+          {/* Zone 2: Global Search (opens Ctrl+K Command Palette) */}
           <div ref={searchBoxRef} className="relative flex-1 max-w-md hidden sm:block">
             <div className="relative flex items-center">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 pointer-events-none" />
@@ -581,9 +584,19 @@ export function AppShell({
                   setSearchQuery(e.target.value);
                   setSearchOpen(true);
                 }}
-                placeholder="Search product, party, or order ID (Ctrl+K)"
-                className="w-full pl-9 pr-4 py-2 text-sm rounded-lg bg-slate-100 dark:bg-slate-800 border border-transparent focus:border-sky-600 focus:bg-white dark:focus:bg-slate-900 focus:outline-none text-slate-900 dark:text-slate-100 placeholder:text-slate-400 transition-colors"
+                placeholder="Search orders, parties, products..."
+                className="w-full pl-9 pr-16 py-2 text-sm rounded-lg bg-slate-100 dark:bg-slate-800 border border-transparent focus:border-sky-600 focus:bg-white dark:focus:bg-slate-900 focus:outline-none text-slate-900 dark:text-slate-100 placeholder:text-slate-400 transition-colors"
               />
+              {onOpenCommandPalette && (
+                <button
+                  type="button"
+                  onClick={onOpenCommandPalette}
+                  className="absolute right-2 px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-mono text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
+                  title="Open quick search (Ctrl+K)"
+                >
+                  Ctrl+K
+                </button>
+              )}
             </div>
 
             {searchOpen && searchQuery.trim() && (
@@ -843,6 +856,7 @@ export function AppShell({
           </button>
         </div>
       </nav>
+      <MobileInstallBanner />
       <OfflineIndicator />
     </div>
   );

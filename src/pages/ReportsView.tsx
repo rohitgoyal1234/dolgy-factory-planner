@@ -1,7 +1,17 @@
 import { useMemo, useState } from 'react';
-import { Check, Copy } from 'lucide-react';
+import { Check, Copy, Download } from 'lucide-react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { useFactory } from '../context/FactoryContext';
 import { MATERIAL_TYPES, MaterialKey, OrderItem, STAGES } from '../types/factory';
+import { downloadCsv } from '../lib/exportCsv';
 import {
   PRIORITY_RANK,
   buildDailyReportText,
@@ -99,6 +109,41 @@ export function ReportsView({
     }));
   }, [orders]);
 
+  const stageChartData = useMemo(() => {
+    const shortLabels = ['New', 'Design', 'Materials', 'Ready Prod', 'In Prod', 'Ready Ship'];
+    return [0, 1, 2, 3, 4, 5].map((stageIdx) => {
+      const stageItems = orders.filter((o) => !o.cancel && o.stage === stageIdx);
+      const overdue = stageItems.filter((o) => daysUntilDispatch(o) < 0).length;
+      return {
+        stage: shortLabels[stageIdx],
+        fullStage: STAGES[stageIdx],
+        active: stageItems.length,
+        overdue,
+      };
+    });
+  }, [orders]);
+
+  const handleExportCsv = () => {
+    const active = orders.filter((o) => !o.cancel && o.stage < 6);
+    downloadCsv(
+      `factory-pending-report-${reportDate}`,
+      ['Order ID', 'Party', 'Product', 'Section', 'Pack', 'Qty', 'Stage', 'Dispatch Date', 'Days Left', 'Priority'],
+      active.map((o) => [
+        o.ord,
+        o.party,
+        o.product,
+        o.sec,
+        o.pack || '',
+        o.qty,
+        STAGES[o.stage] || '',
+        o.d || '',
+        daysUntilDispatch(o),
+        computePriority(o),
+      ])
+    );
+    showToast('Pending orders CSV exported', 'success');
+  };
+
   const handleCopyWhatsapp = async () => {
     try {
       await navigator.clipboard.writeText(whatsappText);
@@ -163,14 +208,24 @@ export function ReportsView({
                 />
               </div>
 
-              <button
-                type="button"
-                onClick={handleCopyWhatsapp}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 text-white text-xs font-semibold transition-colors"
-              >
-                {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                {copied ? 'Copied!' : 'Copy WhatsApp Report'}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportCsv}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Export CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopyWhatsapp}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 text-white text-xs font-semibold transition-colors"
+                >
+                  {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copied ? 'Copied!' : 'Copy WhatsApp Report'}
+                </button>
+              </div>
             </div>
 
             <textarea
@@ -179,6 +234,67 @@ export function ReportsView({
               rows={7}
               className="w-full px-3.5 py-2.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200"
             />
+          </section>
+
+          {/* Pipeline & Bottleneck Chart */}
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <div>
+                <h2 className="font-bold text-sm text-slate-900 dark:text-white">
+                  Active Orders &amp; Delays by Stage
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Spot bottlenecks across production and material stages
+                </p>
+              </div>
+              <div className="flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-xs bg-sky-600" />
+                  Active
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-xs bg-red-600" />
+                  Overdue
+                </span>
+              </div>
+            </div>
+            <div className="h-56 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={stageChartData} margin={{ top: 4, right: 8, left: -16, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.22)" vertical={false} />
+                  <XAxis
+                    dataKey="stage"
+                    tick={{ fontSize: 11, fill: '#64748b' }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    allowDecimals={false}
+                    tick={{ fontSize: 11, fill: '#64748b' }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    formatter={(value: unknown, name: unknown) => [
+                      `${Number(value) || 0} items`,
+                      name === 'active' ? 'Active' : 'Overdue',
+                    ]}
+                    labelFormatter={(_, payload) =>
+                      (payload?.[0]?.payload as { fullStage?: string } | undefined)?.fullStage || ''
+                    }
+                    contentStyle={{
+                      backgroundColor: '#0f172a',
+                      border: '1px solid #334155',
+                      borderRadius: '10px',
+                      color: '#f8fafc',
+                      fontSize: '12px',
+                    }}
+                  />
+                  <Bar dataKey="active" fill="#0284c7" radius={[6, 6, 0, 0]} maxBarSize={30} />
+                  <Bar dataKey="overdue" fill="#dc2626" radius={[6, 6, 0, 0]} maxBarSize={30} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
           </section>
 
           {/* Party-wise Breakdown */}

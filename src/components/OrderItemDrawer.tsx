@@ -11,10 +11,13 @@ import {
   Edit3,
   FileDown,
   Image as ImageIcon,
+  MessageCircle,
   Plus,
   RotateCcw,
+  Share2,
   X,
 } from 'lucide-react';
+import { buildWhatsAppHref, copyTextSafely, formatOrderStatusMessage } from '../lib/shareUtils';
 import { MaterialChoiceInput, useFactory } from '../context/FactoryContext';
 import {
   MATERIAL_TYPES,
@@ -616,6 +619,32 @@ export function OrderItemDrawer({
                 Urgent — critical dispatch window with packing materials pending
               </div>
             )}
+
+            <div className="flex flex-wrap items-center gap-2 pt-2">
+              <a
+                href={buildWhatsAppHref(formatOrderStatusMessage(liveItem, false))}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[38px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs font-semibold transition-colors whitespace-nowrap"
+              >
+                <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                WhatsApp Update
+              </a>
+              <button
+                type="button"
+                onClick={async () => {
+                  const ok = await copyTextSafely(formatOrderStatusMessage(liveItem, false));
+                  showToast(
+                    ok ? 'Order update copied for WhatsApp' : 'Could not copy automatically',
+                    ok ? 'success' : 'error'
+                  );
+                }}
+                className="min-h-[38px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors whitespace-nowrap"
+              >
+                <Share2 className="w-3.5 h-3.5 shrink-0" />
+                Copy Summary
+              </button>
+            </div>
           </div>
 
           {/* What to do next Action Card */}

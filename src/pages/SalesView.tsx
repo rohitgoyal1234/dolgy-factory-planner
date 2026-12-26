@@ -1,5 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Lock } from 'lucide-react';
+import { ChevronRight, Download, Lock } from 'lucide-react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { useFactory } from '../context/FactoryContext';
 import { DrilldownState, OrderItem } from '../types/factory';
 import {
@@ -9,6 +18,7 @@ import {
   getMonthKey,
   getOrderDateLabel,
 } from '../lib/factoryLogic';
+import { downloadCsv } from '../lib/exportCsv';
 
 export function SalesView({
   onOpenDrilldown,
@@ -178,7 +188,7 @@ export function SalesView({
           <select
             value={partyFilter}
             onChange={(e) => setPartyFilter(e.target.value)}
-            className="px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+            className="min-h-[40px] md:min-h-0 px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
           >
             <option value="ALL">All Parties</option>
             {partyNames.map((p) => (
@@ -187,6 +197,31 @@ export function SalesView({
               </option>
             ))}
           </select>
+
+          <button
+            type="button"
+            onClick={() =>
+              downloadCsv(
+                `sales-report-${monthFilter.toLowerCase()}`,
+                ['Order ID', 'Party', 'Product', 'Section', 'Pack', 'Qty', 'Stage', 'Order Date', 'Value (INR)'],
+                filtered.map((o) => [
+                  o.ord,
+                  o.party,
+                  o.product,
+                  o.sec,
+                  o.pack || '',
+                  o.qty,
+                  o.stage === 6 ? 'Dispatched' : o.stage === 5 ? 'Ready to Dispatch' : 'In Process',
+                  getOrderDateLabel(o),
+                  Math.round(getItemValue(o)),
+                ])
+              )
+            }
+            className="min-h-[40px] md:min-h-0 inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Export CSV
+          </button>
         </div>
       </div>
 
@@ -274,13 +309,163 @@ export function SalesView({
         </div>
       </div>
 
+      {/* Interactive Analytics Charts */}
+      {byMonth.length > 0 && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <section className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5">
+            <div className="flex items-center justify-between gap-2 mb-4">
+              <div>
+                <h2 className="font-bold text-sm text-slate-900 dark:text-white">
+                  Monthly Revenue Trend
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Booked vs dispatched value across recent months
+                </p>
+              </div>
+              <div className="flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-xs bg-sky-600" />
+                  Booked
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-xs bg-emerald-600" />
+                  Dispatched
+                </span>
+              </div>
+            </div>
+            <div className="h-64 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={[...byMonth].reverse().slice(-8)}
+                  margin={{ top: 4, right: 8, left: 0, bottom: 0 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.22)" vertical={false} />
+                  <XAxis
+                    dataKey="label"
+                    tick={{ fontSize: 11, fill: '#64748b' }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    tick={{ fontSize: 11, fill: '#64748b' }}
+                    axisLine={false}
+                    tickLine={false}
+                    width={54}
+                    tickFormatter={(v: number) =>
+                      v >= 100000
+                        ? `₹${(v / 100000).toFixed(1)}L`
+                        : v >= 1000
+                          ? `₹${Math.round(v / 1000)}k`
+                          : `₹${v}`
+                    }
+                  />
+                  <Tooltip
+                    formatter={(value: unknown, name: unknown) => [
+                      formatINR(Number(value) || 0, true),
+                      name === 'total' ? 'Booked' : 'Dispatched',
+                    ]}
+                    contentStyle={{
+                      backgroundColor: '#0f172a',
+                      border: '1px solid #334155',
+                      borderRadius: '10px',
+                      color: '#f8fafc',
+                      fontSize: '12px',
+                    }}
+                  />
+                  <Bar dataKey="total" name="total" fill="#0284c7" radius={[6, 6, 0, 0]} maxBarSize={32} />
+                  <Bar dataKey="dispatched" name="dispatched" fill="#059669" radius={[6, 6, 0, 0]} maxBarSize={32} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </section>
+
+          <section className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5">
+            <div className="mb-4">
+              <h2 className="font-bold text-sm text-slate-900 dark:text-white">
+                Top Parties by Value
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Highest revenue accounts in selected view
+              </p>
+            </div>
+            <div className="h-64 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={byParty.slice(0, 6).map((p) => ({
+                    name: p.party.length > 16 ? `${p.party.slice(0, 15)}…` : p.party,
+                    fullName: p.party,
+                    total: p.total,
+                  }))}
+                  layout="vertical"
+                  margin={{ top: 4, right: 14, left: 4, bottom: 0 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.22)" horizontal={false} />
+                  <XAxis
+                    type="number"
+                    tick={{ fontSize: 11, fill: '#64748b' }}
+                    axisLine={false}
+                    tickLine={false}
+                    tickFormatter={(v: number) =>
+                      v >= 100000
+                        ? `₹${(v / 100000).toFixed(1)}L`
+                        : v >= 1000
+                          ? `₹${Math.round(v / 1000)}k`
+                          : `₹${v}`
+                    }
+                  />
+                  <YAxis
+                    type="category"
+                    dataKey="name"
+                    width={108}
+                    tick={{ fontSize: 11, fill: '#64748b' }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    formatter={(value: unknown) => [formatINR(Number(value) || 0, true), 'Booked']}
+                    labelFormatter={(_, payload) =>
+                      (payload?.[0]?.payload as { fullName?: string } | undefined)?.fullName || ''
+                    }
+                    contentStyle={{
+                      backgroundColor: '#0f172a',
+                      border: '1px solid #334155',
+                      borderRadius: '10px',
+                      color: '#f8fafc',
+                      fontSize: '12px',
+                    }}
+                  />
+                  <Bar dataKey="total" fill="#0369a1" radius={[0, 6, 6, 0]} maxBarSize={22} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </section>
+        </div>
+      )}
+
       {/* Month & Party Tables */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
           <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800">
             <h2 className="font-bold text-sm text-slate-900 dark:text-white">Month-wise Sales</h2>
           </div>
-          <div className="overflow-x-auto">
+          {/* Mobile Month Cards */}
+          <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+            {byMonth.map((m) => (
+              <div key={`mob_${m.month}`} className="px-4 py-3 flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-sm font-bold text-slate-900 dark:text-white">{m.label}</div>
+                  <div className="text-xs text-slate-500 tabular-nums">
+                    {m.ordersCount} orders · Dispatched {formatINR(m.dispatched, true)}
+                  </div>
+                </div>
+                <div className="text-sm font-bold tabular-nums text-slate-900 dark:text-white shrink-0">
+                  {formatINR(m.total, true)}
+                </div>
+              </div>
+            ))}
+          </div>
+          {/* Desktop Month Table */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-500">
@@ -312,7 +497,34 @@ export function SalesView({
           <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800">
             <h2 className="font-bold text-sm text-slate-900 dark:text-white">Party-wise Sales</h2>
           </div>
-          <div className="overflow-x-auto">
+          {/* Mobile Party Cards */}
+          <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+            {byParty.map((p) => (
+              <button
+                key={`mob_${p.party}`}
+                type="button"
+                onClick={() => onOpenDrilldown({ title: `${p.party} — Sales`, items: p.list })}
+                className="w-full px-4 py-3 text-left flex items-center justify-between gap-3 active:bg-slate-50 dark:active:bg-slate-800/60"
+              >
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                    {p.party}
+                  </div>
+                  <div className="text-xs text-slate-500 tabular-nums mt-0.5">
+                    {p.ordersCount} orders · Pending {formatINR(p.pending, true)}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span className="text-sm font-bold tabular-nums text-slate-900 dark:text-white">
+                    {formatINR(p.total, true)}
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-slate-400" />
+                </div>
+              </button>
+            ))}
+          </div>
+          {/* Desktop Party Table */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-500">
@@ -360,9 +572,36 @@ export function SalesView({
         <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800">
           <h2 className="font-bold text-sm text-slate-900 dark:text-white">Order-wise Value</h2>
         </div>
-        <div className="overflow-x-auto">
+        {/* Mobile Order Cards */}
+        <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+          {byOrder.map((o) => (
+            <button
+              key={`mob_${o.ord}`}
+              type="button"
+              onClick={() => onOpenDrilldown({ title: `${o.party} · ${o.ord}`, items: o.list })}
+              className="w-full px-4 py-3 text-left flex items-center justify-between gap-3 active:bg-slate-50 dark:active:bg-slate-800/60"
+            >
+              <div className="min-w-0">
+                <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                  {o.party}
+                </div>
+                <div className="text-xs text-slate-500 tabular-nums mt-0.5">
+                  {o.ord} · {o.orderDate} · {o.dispatched}/{o.itemsCount} dispatched
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span className="text-sm font-bold tabular-nums text-slate-900 dark:text-white">
+                  {formatINR(o.total, true)}
+                </span>
+                <ChevronRight className="w-4 h-4 text-slate-400" />
+              </div>
+            </button>
+          ))}
+        </div>
+        {/* Desktop Order Table */}
+        <div className="hidden md:block overflow-x-auto max-h-[540px]">
           <table className="w-full text-left text-sm">
-            <thead>
+            <thead className="sticky top-0 z-10 bg-white dark:bg-slate-900">
               <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-500">
                 <th className="py-2.5 px-4">Order ID</th>
                 <th className="py-2.5 px-4">Party</th>

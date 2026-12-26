@@ -5,11 +5,13 @@ import {
   CheckCircle2,
   FileDown,
   Image as ImageIcon,
+  MessageCircle,
   Plus,
   SlidersHorizontal,
   Trash2,
   X,
 } from 'lucide-react';
+import { buildWhatsAppHref, formatMaterialCheckMessage } from '../lib/shareUtils';
 import { useFactory } from '../context/FactoryContext';
 import { MATERIAL_TYPES, MaterialKey, OrderItem } from '../types/factory';
 import {
@@ -196,6 +198,16 @@ export function MaterialCheckPage({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <a
+              href={buildWhatsAppHref(formatMaterialCheckMessage(liveItem))}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Share pending packing materials on WhatsApp"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs font-semibold transition-colors"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">WhatsApp</span>
+            </a>
             <button
               type="button"
               disabled={generatingPdf || getPendingSheetRows(liveItem).length === 0}

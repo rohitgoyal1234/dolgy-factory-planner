@@ -799,89 +799,37 @@ export function MastersView({
       {/* Tables */}
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
         {tab === 'party' && (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-500 bg-slate-50/70 dark:bg-slate-950/30">
-                  <th className="py-3 px-4">Party Name</th>
-                  <th className="py-3 px-4">Contact</th>
-                  <th className="py-3 px-4">City / State</th>
-                  <th className="py-3 px-4">Orders</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {filteredParties.map((p) => {
-                  const partyOrders = orders.filter((o) => o.party === p.name && !o.cancel);
-                  const pending = partyOrders.filter(isActiveItem);
-                  const dispatched = partyOrders.filter((o) => o.stage === 6);
-                  return (
-                    <tr key={p.id} className={!p.active ? 'opacity-50' : ''}>
-                      <td className="py-3 px-4">
-                        <div className="font-semibold text-slate-900 dark:text-white">{p.name}</div>
-                        <div className="text-xs text-slate-500">
-                          <span
-                            className={
-                              getPartyType(p) === 'own'
-                                ? 'text-sky-700 dark:text-sky-400 font-medium'
-                                : ''
-                            }
-                          >
-                            {getPartyType(p) === 'own' ? 'Own Company · Encyclo Group' : 'Third Party'}
-                          </span>
-                          {p.gst ? ` · GST: ${p.gst}` : ''}
+          <>
+            {/* Mobile Party Cards */}
+            <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+              {filteredParties.map((p) => {
+                const partyOrders = orders.filter((o) => o.party === p.name && !o.cancel);
+                const pending = partyOrders.filter(isActiveItem);
+                const dispatched = partyOrders.filter((o) => o.stage === 6);
+                return (
+                  <div key={`mob_${p.id}`} className={`p-4 space-y-2.5 ${!p.active ? 'opacity-55' : ''}`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
+                          {p.name}
                         </div>
-                      </td>
-                      <td className="py-3 px-4 text-xs text-slate-600 dark:text-slate-300">
-                        <div>{p.person || '—'}</div>
-                        <div className="tabular-nums">{p.mobile || ''}</div>
-                      </td>
-                      <td className="py-3 px-4 text-xs text-slate-600 dark:text-slate-300">
-                        {[p.city, p.state].filter(Boolean).join(', ') || '—'}
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="flex flex-wrap gap-2 text-xs font-semibold">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onOpenDrilldown({ title: `${p.name} — All Orders`, items: partyOrders })
-                            }
-                            className="text-sky-700 dark:text-sky-400 hover:underline"
-                          >
-                            All ({partyOrders.length})
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onOpenDrilldown({ title: `${p.name} — Pending`, items: pending })
-                            }
-                            className="text-amber-700 dark:text-amber-400 hover:underline"
-                          >
-                            Pending ({pending.length})
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onOpenDrilldown({ title: `${p.name} — Dispatched`, items: dispatched })
-                            }
-                            className="text-emerald-700 dark:text-emerald-400 hover:underline"
-                          >
-                            Dispatched ({dispatched.length})
-                          </button>
+                        <div className="text-xs text-slate-500 mt-0.5">
+                          {getPartyType(p) === 'own' ? 'Own Company' : 'Third Party'}
+                          {[p.city, p.state].filter(Boolean).length ? ` · ${[p.city, p.state].filter(Boolean).join(', ')}` : ''}
+                          {!p.active ? ' · Inactive' : ''}
                         </div>
-                      </td>
-                      <td className="py-3 px-4 text-xs font-semibold">
-                        <span className={p.active ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-400'}>
-                          {p.active ? 'Active' : 'Inactive'}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        {(p.person || p.mobile) && (
+                          <div className="text-xs text-slate-600 dark:text-slate-300 tabular-nums mt-0.5">
+                            {[p.person, p.mobile].filter(Boolean).join(' · ')}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
                           onClick={() => openEditParty(p)}
-                          className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 mr-1"
-                          title="Edit"
+                          className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                          aria-label={`Edit ${p.name}`}
                         >
                           <Edit3 className="w-4 h-4" />
                         </button>
@@ -894,6 +842,274 @@ export function MastersView({
                               showToast(formatFirestoreErrorMessage(err, 'Failed to update status'), 'error');
                             }
                           }}
+                          className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                          aria-label={p.active ? `Deactivate ${p.name}` : `Activate ${p.name}`}
+                        >
+                          <Power className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 text-xs font-semibold pt-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onOpenDrilldown({ title: `${p.name} — All Orders`, items: partyOrders })
+                        }
+                        className="px-2.5 py-1.5 rounded-lg bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-400 tabular-nums"
+                      >
+                        All ({partyOrders.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onOpenDrilldown({ title: `${p.name} — Pending`, items: pending })
+                        }
+                        className="px-2.5 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 tabular-nums"
+                      >
+                        Pending ({pending.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onOpenDrilldown({ title: `${p.name} — Dispatched`, items: dispatched })
+                        }
+                        className="px-2.5 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 tabular-nums"
+                      >
+                        Done ({dispatched.length})
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Party Table */}
+            <div className="hidden md:block overflow-x-auto max-h-[65vh]">
+              <table className="w-full text-left text-sm">
+                <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-950">
+                  <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-500">
+                    <th className="py-3 px-4">Party Name</th>
+                    <th className="py-3 px-4">Contact</th>
+                    <th className="py-3 px-4">City / State</th>
+                    <th className="py-3 px-4">Orders</th>
+                    <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {filteredParties.map((p) => {
+                    const partyOrders = orders.filter((o) => o.party === p.name && !o.cancel);
+                    const pending = partyOrders.filter(isActiveItem);
+                    const dispatched = partyOrders.filter((o) => o.stage === 6);
+                    return (
+                      <tr key={p.id} className={!p.active ? 'opacity-50' : ''}>
+                        <td className="py-3 px-4">
+                          <div className="font-semibold text-slate-900 dark:text-white">{p.name}</div>
+                          <div className="text-xs text-slate-500">
+                            <span
+                              className={
+                                getPartyType(p) === 'own'
+                                  ? 'text-sky-700 dark:text-sky-400 font-medium'
+                                  : ''
+                              }
+                            >
+                              {getPartyType(p) === 'own' ? 'Own Company · Encyclo Group' : 'Third Party'}
+                            </span>
+                            {p.gst ? ` · GST: ${p.gst}` : ''}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-xs text-slate-600 dark:text-slate-300">
+                          <div>{p.person || '—'}</div>
+                          <div className="tabular-nums">{p.mobile || ''}</div>
+                        </td>
+                        <td className="py-3 px-4 text-xs text-slate-600 dark:text-slate-300">
+                          {[p.city, p.state].filter(Boolean).join(', ') || '—'}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="flex flex-wrap gap-2 text-xs font-semibold">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onOpenDrilldown({ title: `${p.name} — All Orders`, items: partyOrders })
+                              }
+                              className="text-sky-700 dark:text-sky-400 hover:underline"
+                            >
+                              All ({partyOrders.length})
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onOpenDrilldown({ title: `${p.name} — Pending`, items: pending })
+                              }
+                              className="text-amber-700 dark:text-amber-400 hover:underline"
+                            >
+                              Pending ({pending.length})
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onOpenDrilldown({ title: `${p.name} — Dispatched`, items: dispatched })
+                              }
+                              className="text-emerald-700 dark:text-emerald-400 hover:underline"
+                            >
+                              Dispatched ({dispatched.length})
+                            </button>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-xs font-semibold">
+                          <span className={p.active ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-400'}>
+                            {p.active ? 'Active' : 'Inactive'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => openEditParty(p)}
+                            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 mr-1"
+                            title="Edit"
+                          >
+                            <Edit3 className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await toggleMasterActive('party', p.id);
+                              } catch (err) {
+                                showToast(formatFirestoreErrorMessage(err, 'Failed to update status'), 'error');
+                              }
+                            }}
+                            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                            title={p.active ? 'Deactivate' : 'Activate'}
+                          >
+                            <Power className="w-4 h-4" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+
+        {tab === 'product' && (
+          <>
+            {/* Mobile Product Cards */}
+            <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+              {filteredProducts.map((p) => (
+                <div key={`mob_${p.id}`} className={`p-4 flex items-start justify-between gap-3 ${!p.active ? 'opacity-55' : ''}`}>
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
+                      {p.name}
+                    </div>
+                    <div className="text-xs text-slate-500">
+                      {p.sec}
+                      {p.brand ? ` · ${p.brand}` : ''}
+                      {p.pack ? ` · ${p.pack}` : ''}
+                    </div>
+                    {(p.pk || p.lab || p.out) && (
+                      <div className="text-xs text-slate-500 truncate">
+                        {p.pk || [p.lab, p.out].filter(Boolean).join(' / ')}
+                      </div>
+                    )}
+                    {canViewValues && (p.rate || p.mrp) && (
+                      <div className="text-xs font-semibold text-slate-700 dark:text-slate-200 tabular-nums pt-0.5">
+                        {p.rate ? `Rate ${formatINR(p.rate, true)}` : ''}
+                        {p.rate && p.mrp ? ' · ' : ''}
+                        {p.mrp ? `MRP ${formatINR(p.mrp, true)}` : ''}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openEditProduct(p)}
+                      className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                      aria-label={`Edit ${p.name}`}
+                    >
+                      <Edit3 className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await toggleMasterActive('product', p.id);
+                        } catch (err) {
+                          showToast(formatFirestoreErrorMessage(err, 'Failed to update status'), 'error');
+                        }
+                      }}
+                      className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                      aria-label={p.active ? `Deactivate ${p.name}` : `Activate ${p.name}`}
+                    >
+                      <Power className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop Product Table */}
+            <div className="hidden md:block overflow-x-auto max-h-[65vh]">
+              <table className="w-full text-left text-sm">
+                <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-950">
+                  <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-500">
+                    <th className="py-3 px-4">Product Name</th>
+                    <th className="py-3 px-4">Section</th>
+                    <th className="py-3 px-4">Pack & Container</th>
+                    {canViewValues && (
+                      <>
+                        <th className="py-3 px-4 text-right">Rate</th>
+                        <th className="py-3 px-4 text-right">MRP</th>
+                      </>
+                    )}
+                    <th className="py-3 px-4">Packing Specs</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {filteredProducts.map((p) => (
+                    <tr key={p.id} className={!p.active ? 'opacity-50' : ''}>
+                      <td className="py-3 px-4">
+                        <div className="font-semibold text-slate-900 dark:text-white">{p.name}</div>
+                        {p.brand && <div className="text-xs text-slate-500">{p.brand}</div>}
+                      </td>
+                      <td className="py-3 px-4">{p.sec}</td>
+                      <td className="py-3 px-4 text-xs text-slate-600 dark:text-slate-300">
+                        {[p.pack, p.cont].filter(Boolean).join(' · ') || '—'}
+                      </td>
+                      {canViewValues && (
+                        <>
+                          <td className="py-3 px-4 text-right tabular-nums">
+                            {p.rate ? formatINR(p.rate, true) : '—'}
+                          </td>
+                          <td className="py-3 px-4 text-right tabular-nums">
+                            {p.mrp ? formatINR(p.mrp, true) : '—'}
+                          </td>
+                        </>
+                      )}
+                      <td className="py-3 px-4 text-xs text-slate-500">
+                        {p.pk || [p.lab, p.out].filter(Boolean).join(' / ') || '—'}
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => openEditProduct(p)}
+                          className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 mr-1"
+                          title="Edit"
+                        >
+                          <Edit3 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await toggleMasterActive('product', p.id);
+                            } catch (err) {
+                              showToast(formatFirestoreErrorMessage(err, 'Failed to update status'), 'error');
+                            }
+                          }}
                           className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
                           title={p.active ? 'Deactivate' : 'Activate'}
                         >
@@ -901,182 +1117,138 @@ export function MastersView({
                         </button>
                       </td>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {tab === 'product' && (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-500 bg-slate-50/70 dark:bg-slate-950/30">
-                  <th className="py-3 px-4">Product Name</th>
-                  <th className="py-3 px-4">Section</th>
-                  <th className="py-3 px-4">Pack & Container</th>
-                  {canViewValues && (
-                    <>
-                      <th className="py-3 px-4 text-right">Rate</th>
-                      <th className="py-3 px-4 text-right">MRP</th>
-                    </>
-                  )}
-                  <th className="py-3 px-4">Packing Specs</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {filteredProducts.map((p) => (
-                  <tr key={p.id} className={!p.active ? 'opacity-50' : ''}>
-                    <td className="py-3 px-4">
-                      <div className="font-semibold text-slate-900 dark:text-white">{p.name}</div>
-                      {p.brand && <div className="text-xs text-slate-500">{p.brand}</div>}
-                    </td>
-                    <td className="py-3 px-4">{p.sec}</td>
-                    <td className="py-3 px-4 text-xs text-slate-600 dark:text-slate-300">
-                      {[p.pack, p.cont].filter(Boolean).join(' · ') || '—'}
-                    </td>
-                    {canViewValues && (
-                      <>
-                        <td className="py-3 px-4 text-right tabular-nums">
-                          {p.rate ? formatINR(p.rate, true) : '—'}
-                        </td>
-                        <td className="py-3 px-4 text-right tabular-nums">
-                          {p.mrp ? formatINR(p.mrp, true) : '—'}
-                        </td>
-                      </>
-                    )}
-                    <td className="py-3 px-4 text-xs text-slate-500">
-                      {p.pk || [p.lab, p.out].filter(Boolean).join(' / ') || '—'}
-                    </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => openEditProduct(p)}
-                        className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 mr-1"
-                        title="Edit"
-                      >
-                        <Edit3 className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          try {
-                            await toggleMasterActive('product', p.id);
-                          } catch (err) {
-                            showToast(formatFirestoreErrorMessage(err, 'Failed to update status'), 'error');
-                          }
-                        }}
-                        className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-                        title={p.active ? 'Deactivate' : 'Activate'}
-                      >
-                        <Power className="w-4 h-4" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
 
         {tab === 'section' && (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-500 bg-slate-50/70 dark:bg-slate-950/30">
-                  <th className="py-3 px-4">Section</th>
-                  <th className="py-3 px-4">Code</th>
-                  <th className="py-3 px-4">Description</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {filteredSections.map((s) => (
-                  <tr key={s.id} className={!s.active ? 'opacity-50' : ''}>
-                    <td className="py-3 px-4 font-semibold text-slate-900 dark:text-white">{s.name}</td>
-                    <td className="py-3 px-4 font-mono text-xs">{s.code}</td>
-                    <td className="py-3 px-4 text-xs text-slate-500">{s.desc || '—'}</td>
-                    <td className="py-3 px-4 text-xs font-semibold">
-                      <span className={s.active ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-400'}>
-                        {s.active ? 'Active' : 'Inactive'}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => openEditSection(s)}
-                        className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 mr-1"
-                        title="Edit"
-                      >
-                        <Edit3 className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          try {
-                            await toggleMasterActive('section', s.id);
-                          } catch (err) {
-                            showToast(formatFirestoreErrorMessage(err, 'Failed to update status'), 'error');
-                          }
-                        }}
-                        className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-                        title={s.active ? 'Deactivate' : 'Activate'}
-                      >
-                        <Power className="w-4 h-4" />
-                      </button>
-                    </td>
+          <>
+            {/* Mobile Section Cards */}
+            <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+              {filteredSections.map((s) => (
+                <div key={`mob_${s.id}`} className={`p-4 flex items-center justify-between gap-3 ${!s.active ? 'opacity-55' : ''}`}>
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-slate-900 dark:text-white">
+                      {s.name}{' '}
+                      <span className="font-mono text-xs font-medium text-slate-500">({s.code})</span>
+                    </div>
+                    <div className="text-xs text-slate-500 mt-0.5">
+                      {s.desc || (s.active ? 'Active' : 'Inactive')}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openEditSection(s)}
+                      className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                      aria-label={`Edit ${s.name}`}
+                    >
+                      <Edit3 className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await toggleMasterActive('section', s.id);
+                        } catch (err) {
+                          showToast(formatFirestoreErrorMessage(err, 'Failed to update status'), 'error');
+                        }
+                      }}
+                      className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                      aria-label={s.active ? `Deactivate ${s.name}` : `Activate ${s.name}`}
+                    >
+                      <Power className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop Section Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-500 bg-slate-50/70 dark:bg-slate-950/30">
+                    <th className="py-3 px-4">Section</th>
+                    <th className="py-3 px-4">Code</th>
+                    <th className="py-3 px-4">Description</th>
+                    <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {filteredSections.map((s) => (
+                    <tr key={s.id} className={!s.active ? 'opacity-50' : ''}>
+                      <td className="py-3 px-4 font-semibold text-slate-900 dark:text-white">{s.name}</td>
+                      <td className="py-3 px-4 font-mono text-xs">{s.code}</td>
+                      <td className="py-3 px-4 text-xs text-slate-500">{s.desc || '—'}</td>
+                      <td className="py-3 px-4 text-xs font-semibold">
+                        <span className={s.active ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-400'}>
+                          {s.active ? 'Active' : 'Inactive'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => openEditSection(s)}
+                          className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 mr-1"
+                          title="Edit"
+                        >
+                          <Edit3 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await toggleMasterActive('section', s.id);
+                            } catch (err) {
+                              showToast(formatFirestoreErrorMessage(err, 'Failed to update status'), 'error');
+                            }
+                          }}
+                          className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                          title={s.active ? 'Deactivate' : 'Activate'}
+                        >
+                          <Power className="w-4 h-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
 
         {tab === 'vendor' && (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-500 bg-slate-50/70 dark:bg-slate-950/30">
-                  <th className="py-3 px-4">Vendor Name</th>
-                  <th className="py-3 px-4">Materials</th>
-                  <th className="py-3 px-4 text-right">Lead Time</th>
-                  <th className="py-3 px-4">Contact</th>
-                  <th className="py-3 px-4">Ledger</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {filteredVendors.map((v) => (
-                  <tr key={v.id} className={!v.active ? 'opacity-50' : ''}>
-                    <td className="py-3 px-4">
-                      <div className="font-semibold text-slate-900 dark:text-white">{v.name}</div>
-                      {v.city && <div className="text-xs text-slate-500">{v.city}</div>}
-                    </td>
-                    <td className="py-3 px-4 text-xs">{v.mat || 'All'}</td>
-                    <td className="py-3 px-4 text-right tabular-nums">{v.days}d</td>
-                    <td className="py-3 px-4 text-xs text-slate-500">
-                      {v.person || '—'} {v.mobile ? `· ${v.mobile}` : ''}
-                    </td>
-                    <td className="py-3 px-4">
-                      {can('material') && (
-                        <button
-                          type="button"
-                          onClick={() => onNavigate('vendor-history')}
-                          className="text-xs font-semibold text-sky-700 dark:text-sky-400 hover:underline"
-                        >
-                          Vendor history →
-                        </button>
+          <>
+            {/* Mobile Vendor Cards */}
+            <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+              {filteredVendors.map((v) => (
+                <div key={`mob_${v.id}`} className={`p-4 space-y-2 ${!v.active ? 'opacity-55' : ''}`}>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
+                        {v.name}
+                      </div>
+                      <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                        {v.mat || 'All materials'} · Lead {v.days}d
+                        {v.city ? ` · ${v.city}` : ''}
+                      </div>
+                      {(v.person || v.mobile) && (
+                        <div className="text-xs text-slate-600 dark:text-slate-300 tabular-nums mt-0.5">
+                          {[v.person, v.mobile].filter(Boolean).join(' · ')}
+                        </div>
                       )}
-                    </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
                         onClick={() => openEditVendor(v)}
-                        className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 mr-1"
-                        title="Edit"
+                        className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                        aria-label={`Edit ${v.name}`}
                       >
                         <Edit3 className="w-4 h-4" />
                       </button>
@@ -1089,17 +1261,92 @@ export function MastersView({
                             showToast(formatFirestoreErrorMessage(err, 'Failed to update status'), 'error');
                           }
                         }}
-                        className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-                        title={v.active ? 'Deactivate' : 'Activate'}
+                        className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                        aria-label={v.active ? `Deactivate ${v.name}` : `Activate ${v.name}`}
                       >
                         <Power className="w-4 h-4" />
                       </button>
-                    </td>
+                    </div>
+                  </div>
+                  {can('material') && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('vendor-history')}
+                      className="text-xs font-semibold text-sky-700 dark:text-sky-400 hover:underline"
+                    >
+                      View vendor history →
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop Vendor Table */}
+            <div className="hidden md:block overflow-x-auto max-h-[65vh]">
+              <table className="w-full text-left text-sm">
+                <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-950">
+                  <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-500">
+                    <th className="py-3 px-4">Vendor Name</th>
+                    <th className="py-3 px-4">Materials</th>
+                    <th className="py-3 px-4 text-right">Lead Time</th>
+                    <th className="py-3 px-4">Contact</th>
+                    <th className="py-3 px-4">Ledger</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {filteredVendors.map((v) => (
+                    <tr key={v.id} className={!v.active ? 'opacity-50' : ''}>
+                      <td className="py-3 px-4">
+                        <div className="font-semibold text-slate-900 dark:text-white">{v.name}</div>
+                        {v.city && <div className="text-xs text-slate-500">{v.city}</div>}
+                      </td>
+                      <td className="py-3 px-4 text-xs">{v.mat || 'All'}</td>
+                      <td className="py-3 px-4 text-right tabular-nums">{v.days}d</td>
+                      <td className="py-3 px-4 text-xs text-slate-500">
+                        {v.person || '—'} {v.mobile ? `· ${v.mobile}` : ''}
+                      </td>
+                      <td className="py-3 px-4">
+                        {can('material') && (
+                          <button
+                            type="button"
+                            onClick={() => onNavigate('vendor-history')}
+                            className="text-xs font-semibold text-sky-700 dark:text-sky-400 hover:underline"
+                          >
+                            Vendor history →
+                          </button>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => openEditVendor(v)}
+                          className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 mr-1"
+                          title="Edit"
+                        >
+                          <Edit3 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await toggleMasterActive('vendor', v.id);
+                            } catch (err) {
+                              showToast(formatFirestoreErrorMessage(err, 'Failed to update status'), 'error');
+                            }
+                          }}
+                          className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                          title={v.active ? 'Deactivate' : 'Activate'}
+                        >
+                          <Power className="w-4 h-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </section>
     </div>

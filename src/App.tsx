@@ -11,6 +11,7 @@ import { MaterialOrderModal } from './components/MaterialOrderModal';
 import { OrderDrilldownModal } from './components/OrderDrilldownModal';
 import { OrderItemDrawer } from './components/OrderItemDrawer';
 import { MaterialCheckPage } from './components/MaterialCheckPage';
+import { CommandPalette } from './components/CommandPalette';
 import { DashboardView } from './pages/DashboardView';
 import { MaterialTrackingView } from './pages/MaterialTrackingView';
 import { PackingStockView } from './pages/PackingStockView';
@@ -34,6 +35,18 @@ function FactoryWorkspace() {
   const [orderModalMode, setOrderModalMode] = useState<'new' | 'repeat' | null>(null);
   const [materialModalItem, setMaterialModalItem] = useState<OrderItem | null>(null);
   const [materialCheckItem, setMaterialCheckItem] = useState<OrderItem | null>(null);
+  const [commandOpen, setCommandOpen] = useState(false);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const activePage = pageHistory[pageHistory.length - 1] || 'dashboard';
   const previousPage: NavPage | null =
@@ -255,6 +268,7 @@ function FactoryWorkspace() {
       onOpenRepeatOrder={() => setOrderModalMode('repeat')}
       onOpenOrderItem={setSelectedOrderItem}
       onOpenTodayQueue={handleOpenTodayQueue}
+      onOpenCommandPalette={() => setCommandOpen(true)}
     >
       {renderPage()}
 
@@ -309,6 +323,15 @@ function FactoryWorkspace() {
       <MaterialOrderModal
         item={materialModalItem}
         onClose={() => setMaterialModalItem(null)}
+      />
+
+      <CommandPalette
+        open={commandOpen}
+        onClose={() => setCommandOpen(false)}
+        onNavigate={navigateTo}
+        onOpenNewOrder={() => setOrderModalMode('new')}
+        onOpenRepeatOrder={() => setOrderModalMode('repeat')}
+        onSelectOrderItem={handleSelectOrderItem}
       />
     </AppShell>
   );

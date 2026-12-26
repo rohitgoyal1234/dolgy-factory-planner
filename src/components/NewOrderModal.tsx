@@ -1397,9 +1397,9 @@ export function NewOrderModal({
             </div>
           )}
 
-          {/* Footer */}
-          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="text-sm font-semibold text-slate-900 dark:text-white tabular-nums">
+          {/* Sticky Mobile & Desktop Footer */}
+          <div className="sticky bottom-0 z-10 -mx-4 sm:-mx-6 px-4 sm:px-6 py-3.5 sm:py-4 border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+            <div className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white tabular-nums">
               {canViewValues
                 ? `Total Order Value: ${formatINR(totalOrderValue, true)} · ${items.length} item(s)`
                 : `${items.length} item(s) in order`}
@@ -1408,14 +1408,14 @@ export function NewOrderModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2.5 rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={submitting}
-                className="px-5 py-2.5 rounded-lg bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 dark:hover:bg-sky-500 text-white text-sm font-semibold disabled:opacity-60"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-5 py-2.5 rounded-xl sm:rounded-lg bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 dark:hover:bg-sky-500 text-white text-sm font-semibold disabled:opacity-60"
               >
                 {submitting
                   ? 'Saving Order...'

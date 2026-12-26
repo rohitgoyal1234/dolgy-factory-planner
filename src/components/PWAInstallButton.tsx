@@ -1,6 +1,8 @@
-import { useState } from 'react';
-import { Download, Smartphone, WifiOff } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { CheckCircle2, Download, Smartphone, WifiOff, X } from 'lucide-react';
 import { useOnlineStatus, usePWAInstall } from '../hooks/usePWAInstall';
+
+const INSTALL_BANNER_DISMISS_KEY = 'dolgy_install_banner_dismissed_v1';
 
 export function PWAInstallButton({ compact = false }: { compact?: boolean }) {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
@@ -76,7 +78,7 @@ export function PWAInstallButton({ compact = false }: { compact?: boolean }) {
             <button
               type="button"
               onClick={() => setShowManualGuide(false)}
-              className="w-full rounded-lg bg-sky-700 hover:bg-sky-800 text-white py-2 text-sm font-semibold"
+              className="w-full rounded-lg bg-sky-700 hover:bg-sky-800 text-white py-2.5 text-sm font-semibold"
             >
               Got it
             </button>
@@ -87,15 +89,100 @@ export function PWAInstallButton({ compact = false }: { compact?: boolean }) {
   );
 }
 
-export function OfflineIndicator() {
-  const isOnline = useOnlineStatus();
+/**
+ * Compact mobile install prompt that waits 10 seconds before appearing
+ * and never returns once dismissed.
+ */
+export function MobileInstallBanner() {
+  const { isInstallable, isInstalled, install } = usePWAInstall();
+  const [eligible, setEligible] = useState(false);
+  const [dismissed, setDismissed] = useState(() => {
+    try {
+      return localStorage.getItem(INSTALL_BANNER_DISMISS_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
 
-  if (isOnline) return null;
+  useEffect(() => {
+    if (!isInstallable || isInstalled || dismissed) return;
+    const timer = window.setTimeout(() => setEligible(true), 10000);
+    return () => window.clearTimeout(timer);
+  }, [isInstallable, isInstalled, dismissed]);
+
+  if (!eligible || !isInstallable || isInstalled || dismissed) return null;
+
+  const handleDismiss = () => {
+    setDismissed(true);
+    try {
+      localStorage.setItem(INSTALL_BANNER_DISMISS_KEY, '1');
+    } catch {
+      // Ignore
+    }
+  };
 
   return (
-    <div className="fixed bottom-20 lg:bottom-4 left-4 z-50 flex items-center gap-2 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white shadow-lg">
-      <WifiOff className="w-3.5 h-3.5 shrink-0" />
-      Offline Mode — Changes will sync automatically once online
+    <div className="lg:hidden fixed bottom-[76px] inset-x-3 z-40 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-lg px-3.5 py-2.5 flex items-center gap-3">
+      <Smartphone className="w-4 h-4 shrink-0 text-sky-400 dark:text-sky-700" />
+      <div className="min-w-0 flex-1">
+        <div className="text-xs font-bold leading-tight truncate">Install Dolgy Factory App</div>
+        <div className="text-[11px] text-slate-300 dark:text-slate-600 truncate">
+          Faster floor access from your home screen
+        </div>
+      </div>
+      <button
+        type="button"
+        onClick={install}
+        className="shrink-0 px-3 py-1.5 rounded-lg bg-sky-600 dark:bg-sky-700 text-white text-xs font-semibold whitespace-nowrap"
+      >
+        Install
+      </button>
+      <button
+        type="button"
+        onClick={handleDismiss}
+        className="shrink-0 p-1 rounded-md text-slate-400 hover:text-white dark:hover:text-slate-900"
+        aria-label="Dismiss install prompt"
+      >
+        <X className="w-4 h-4" />
+      </button>
+    </div>
+  );
+}
+
+export function OfflineIndicator() {
+  const isOnline = useOnlineStatus();
+  const wasOfflineRef = useRef(false);
+  const [showBackOnline, setShowBackOnline] = useState(false);
+
+  useEffect(() => {
+    if (!isOnline) {
+      wasOfflineRef.current = true;
+      setShowBackOnline(false);
+      return;
+    }
+    if (wasOfflineRef.current) {
+      wasOfflineRef.current = false;
+      setShowBackOnline(true);
+      const t = window.setTimeout(() => setShowBackOnline(false), 3500);
+      return () => window.clearTimeout(t);
+    }
+  }, [isOnline]);
+
+  if (isOnline && !showBackOnline) return null;
+
+  if (showBackOnline) {
+    return (
+      <div className="fixed bottom-20 lg:bottom-4 left-3 right-3 sm:right-auto sm:left-4 z-50 flex items-center gap-2 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white shadow-lg">
+        <CheckCircle2 className="w-4 h-4 shrink-0" />
+        Back online — changes synced
+      </div>
+    );
+  }
+
+  return (
+    <div className="fixed bottom-20 lg:bottom-4 left-3 right-3 sm:right-auto sm:left-4 z-50 flex items-center gap-2 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white shadow-lg">
+      <WifiOff className="w-4 h-4 shrink-0" />
+      You&apos;re offline — updates will sync automatically once connected
     </div>
   );
 }

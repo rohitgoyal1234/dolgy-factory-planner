@@ -34,6 +34,8 @@ import {
   isWaitingForMaterials,
 } from '../lib/factoryLogic';
 import { ProductThumb } from '../components/ProductThumb';
+import { OnboardingChecklist } from '../components/OnboardingChecklist';
+import { CardsGridSkeleton, TableRowsSkeleton } from '../components/Skeletons';
 
 type DispatchTab = 'due_soon' | 'overdue' | 'all';
 
@@ -207,15 +209,8 @@ export function DashboardView({
   if (dataLoading) {
     return (
       <div className="space-y-6">
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          {[1, 2, 3, 4].map((i) => (
-            <div
-              key={i}
-              className="h-24 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 animate-pulse"
-            />
-          ))}
-        </div>
-        <div className="h-64 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 animate-pulse" />
+        <CardsGridSkeleton count={4} />
+        <TableRowsSkeleton rows={6} cols={5} />
       </div>
     );
   }
@@ -376,6 +371,10 @@ export function DashboardView({
 
   return (
     <>
+      <div className="mb-4 lg:mb-6">
+        <OnboardingChecklist onNavigate={onNavigate} onOpenNewOrder={onOpenNewOrder} />
+      </div>
+
       {/* Dedicated Mobile App Home (Myntra / Flipkart / Amazon style — Desktop untouched) */}
       <div className="lg:hidden space-y-4">
         {/* 1. Horizontal Stage Strip (like Myntra / Flipkart top category row) */}
