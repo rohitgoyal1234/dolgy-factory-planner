@@ -375,9 +375,395 @@ export function DashboardView({
   ];
 
   return (
-    <div className="space-y-6">
-      {/* Header + Clean Primary Shortcuts */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <>
+      {/* Dedicated Mobile App Home (Myntra / Flipkart / Amazon style — Desktop untouched) */}
+      <div className="lg:hidden space-y-4">
+        {/* 1. Horizontal Stage Strip (like Myntra / Flipkart top category row) */}
+        <section className="-mx-3.5 px-3.5 overflow-x-auto no-scrollbar">
+          <div className="flex items-stretch gap-2.5 pb-1">
+            {pipelineSteps.map((s) => (
+              <button
+                key={s.step}
+                type="button"
+                onClick={s.onClick}
+                className={`min-w-[78px] shrink-0 rounded-2xl p-2.5 flex flex-col items-center justify-center text-center border active:scale-[0.97] transition-transform ${
+                  s.tone === 'alert'
+                    ? 'bg-sky-50 dark:bg-sky-950/40 border-sky-200 dark:border-sky-800'
+                    : s.tone === 'warn'
+                      ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800/70'
+                      : s.tone === 'ok'
+                        ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/70'
+                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
+                }`}
+              >
+                <span
+                  className={`text-xl font-bold font-display tabular-nums leading-none ${
+                    s.tone === 'alert'
+                      ? 'text-sky-700 dark:text-sky-400'
+                      : s.tone === 'warn'
+                        ? 'text-amber-700 dark:text-amber-400'
+                        : s.tone === 'ok'
+                          ? 'text-emerald-700 dark:text-emerald-400'
+                          : 'text-slate-900 dark:text-white'
+                  }`}
+                >
+                  {s.count}
+                </span>
+                <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 mt-1.5 leading-tight whitespace-nowrap">
+                  {s.label === 'Material Check'
+                    ? 'Mat. Check'
+                    : s.label === 'Waiting Material'
+                      ? 'Waiting'
+                      : s.label === 'Ready to Make'
+                        ? 'Ready'
+                        : s.label === 'In Production'
+                          ? 'In Prod.'
+                          : s.label === 'Ready to Dispatch'
+                            ? 'Dispatch'
+                            : s.label}
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {/* 2. Urgent Alert Banner (Compact single-line Amazon style) */}
+        {(buckets.delayed.length > 0 || buckets.delayRisk.length > 0) && (
+          <div className="space-y-2">
+            {buckets.delayed.length > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenDrilldown({ title: 'Overdue Orders', items: buckets.delayed })
+                }
+                className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 text-left active:scale-[0.99] transition-transform"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <CalendarClock className="w-5 h-5 text-amber-700 dark:text-amber-400 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-amber-900 dark:text-amber-300 tabular-nums truncate">
+                      {buckets.delayed.length} overdue order{buckets.delayed.length > 1 ? 's' : ''}
+                    </div>
+                    <div className="text-xs text-amber-800/80 dark:text-amber-400 truncate">
+                      Tap to check past dispatch dates
+                    </div>
+                  </div>
+                </div>
+                <ArrowRight className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
+              </button>
+            )}
+            {buckets.delayRisk.length > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenDrilldown({ title: 'Design Delay (>7 days)', items: buckets.delayRisk })
+                }
+                className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-left active:scale-[0.99] transition-transform"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <AlertTriangle className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-red-800 dark:text-red-300 tabular-nums truncate">
+                      {buckets.delayRisk.length} design{buckets.delayRisk.length > 1 ? 's' : ''} delayed (&gt;7d)
+                    </div>
+                    <div className="text-xs text-red-700/80 dark:text-red-400 truncate">
+                      Tap to review pending artwork
+                    </div>
+                  </div>
+                </div>
+                <ArrowRight className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0" />
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* 3. 2x2 Big Bold KPI Cards */}
+        <section className="grid grid-cols-2 gap-3">
+          <button
+            type="button"
+            onClick={() => onOpenDrilldown({ title: 'All Active Orders', items: activeOrders })}
+            className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-left active:scale-[0.98] transition-transform"
+          >
+            <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Active Orders</div>
+            <div className="text-3xl font-bold text-slate-900 dark:text-white mt-1 tabular-nums font-display">
+              {activeOrders.length}
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 tabular-nums truncate">
+              {buckets.activePartiesCount} parties · {buckets.designing.length} design
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              onOpenDrilldown({
+                title: 'Action Needed (Check & Vendor Late)',
+                items: buckets.actionNeeded,
+                enableMaterialBreakdown: true,
+              })
+            }
+            className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-left active:scale-[0.98] transition-transform"
+          >
+            <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Action Needed</div>
+            <div
+              className={`text-3xl font-bold mt-1 tabular-nums font-display ${
+                buckets.actionNeeded.length > 0
+                  ? 'text-amber-700 dark:text-amber-400'
+                  : 'text-slate-900 dark:text-white'
+              }`}
+            >
+              {buckets.actionNeeded.length}
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 tabular-nums truncate">
+              {buckets.matCheckPending.length} check · {buckets.vendorLateItems.length} late
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              onOpenDrilldown({
+                title: 'Due Soon & Overdue (Next 7 Days)',
+                items: buckets.dueSoonAndOverdue,
+              })
+            }
+            className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-left active:scale-[0.98] transition-transform"
+          >
+            <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Due &amp; Overdue</div>
+            <div
+              className={`text-3xl font-bold mt-1 tabular-nums font-display ${
+                buckets.delayed.length > 0
+                  ? 'text-red-600 dark:text-red-400'
+                  : buckets.dueNext7.length > 0
+                    ? 'text-amber-700 dark:text-amber-400'
+                    : 'text-slate-900 dark:text-white'
+              }`}
+            >
+              {buckets.dueSoonAndOverdue.length}
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 tabular-nums truncate">
+              {buckets.delayed.length} late · {buckets.dueNext7.length} next 7d
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('planning')}
+            className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-left active:scale-[0.98] transition-transform"
+          >
+            <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Production Queue</div>
+            <div className="text-3xl font-bold text-sky-700 dark:text-sky-400 mt-1 tabular-nums font-display">
+              {buckets.readyForProd.length + buckets.inProd.length}
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 tabular-nums truncate">
+              {buckets.readyForProd.length} ready · {buckets.inProd.length} running
+            </div>
+          </button>
+        </section>
+
+        {/* 4. Material Pending Horizontal Quick Strip */}
+        <section className="space-y-2">
+          <div className="flex items-center justify-between px-0.5">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">Material Pending</h2>
+            {can('material') && (
+              <button
+                type="button"
+                onClick={() => onNavigate('mat-all')}
+                className="text-xs font-semibold text-sky-700 dark:text-sky-400"
+              >
+                See all →
+              </button>
+            )}
+          </div>
+          <div className="-mx-3.5 px-3.5 overflow-x-auto no-scrollbar">
+            <div className="flex items-center gap-2 pb-0.5">
+              {materialQuickLinks.map((m) => (
+                <button
+                  key={m.key}
+                  type="button"
+                  onClick={() => {
+                    if (can('material')) {
+                      onNavigate(m.page);
+                    } else {
+                      onOpenDrilldown({
+                        title: `${m.label} Pending`,
+                        items: m.items,
+                        materialKeys: m.key === 'l' ? ['l', 's'] : [m.key],
+                      });
+                    }
+                  }}
+                  className="shrink-0 min-h-[42px] px-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 active:bg-slate-50 dark:active:bg-slate-800 tabular-nums"
+                >
+                  <span>{m.label}</span>
+                  <span
+                    className={`font-bold ${
+                      m.items.length > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-slate-400'
+                    }`}
+                  >
+                    {m.items.length}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* 5. Amazon / Flipkart Order Card Feed */}
+        <section className="space-y-3">
+          <div className="flex items-center justify-between gap-2 px-0.5">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">Dispatch Schedule</h2>
+            <button
+              type="button"
+              onClick={() => onNavigate('pending')}
+              className="text-xs font-semibold text-sky-700 dark:text-sky-400"
+            >
+              All orders →
+            </button>
+          </div>
+
+          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-200/75 dark:bg-slate-800">
+            {(
+              [
+                ['due_soon', 'Next 7d'],
+                ['overdue', `Late (${buckets.delayed.length})`],
+                ['all', 'All'],
+              ] as const
+            ).map(([tabId, tabLabel]) => (
+              <button
+                key={tabId}
+                type="button"
+                onClick={() => setDispatchTab(tabId)}
+                className={`min-h-[38px] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                  dispatchTab === tabId
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                {tabLabel}
+              </button>
+            ))}
+          </div>
+
+          {dispatchList.length === 0 ? (
+            <div className="p-8 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center text-sm text-slate-500 space-y-2">
+              <CheckCircle2 className="w-7 h-7 text-emerald-600 mx-auto" />
+              <div>
+                {dispatchTab === 'overdue'
+                  ? 'No overdue orders right now.'
+                  : dispatchTab === 'due_soon'
+                    ? 'Nothing due in the next 7 days.'
+                    : 'No active orders right now.'}
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {dispatchList.slice(0, 12).map((o) => {
+                const days = daysUntilDispatch(o);
+                const stageText = getItemStatusText(o);
+                return (
+                  <button
+                    key={o.id}
+                    type="button"
+                    onClick={() => onSelectOrderItem(o)}
+                    className="w-full p-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center gap-3 text-left active:scale-[0.99] transition-transform"
+                  >
+                    <ProductThumb item={o} size="md" enableZoom={false} />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="text-[14px] font-bold text-slate-900 dark:text-white truncate leading-snug">
+                          {o.product}
+                        </div>
+                        <span
+                          className={`text-[11px] font-bold shrink-0 tabular-nums ${
+                            days < 0
+                              ? 'text-red-600 dark:text-red-400'
+                              : days <= 3
+                                ? 'text-amber-700 dark:text-amber-400'
+                                : 'text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          {days < 0 ? `${-days}d late` : days === 0 ? 'Today' : `${days}d`}
+                        </span>
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5 tabular-nums">
+                        {o.party} · <strong className="text-slate-700 dark:text-slate-200">{o.qty.toLocaleString()} pcs</strong>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 mt-1.5">
+                        <span className="text-xs font-semibold text-sky-700 dark:text-sky-400 truncate">
+                          {stageText}
+                        </span>
+                        <span className="text-[11px] text-slate-400 shrink-0 tabular-nums">
+                          {formatShortDate(o.d)}
+                        </span>
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* 6. Quick Services / Account List (Myntra Style) */}
+        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden divide-y divide-slate-100 dark:divide-slate-800">
+          {can('material') && (
+            <button
+              type="button"
+              onClick={() => onNavigate('bills')}
+              className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-3 text-left active:bg-slate-50 dark:active:bg-slate-800"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <Receipt className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-slate-900 dark:text-white">Vendor Bill Entry</div>
+                  <div className="text-xs text-slate-500 truncate">Receive packing material &amp; update bill</div>
+                </div>
+              </div>
+              <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
+            </button>
+          )}
+          {shortcutItems
+            .filter((s) => s.visible)
+            .map((s) => {
+              const Icon = s.icon;
+              return (
+                <button
+                  key={s.label}
+                  type="button"
+                  onClick={s.onClick}
+                  className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-3 text-left active:bg-slate-50 dark:active:bg-slate-800"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Icon className="w-5 h-5 text-sky-700 dark:text-sky-400 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                        {s.label}
+                      </div>
+                      <div className="text-xs text-slate-500 truncate tabular-nums">{s.detail}</div>
+                    </div>
+                  </div>
+                  <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
+                </button>
+              );
+            })}
+        </section>
+
+        {hasMoreOrders && (
+          <button
+            type="button"
+            disabled={loadingMoreOrders}
+            onClick={() => void loadMoreOrders()}
+            className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200"
+          >
+            {loadingMoreOrders ? 'Loading older orders...' : 'Load 500 Older Orders'}
+          </button>
+        )}
+      </div>
+
+      {/* Desktop Dashboard (100% Untouched) */}
+      <div className="hidden lg:block space-y-6">
+        {/* Header + Clean Primary Shortcuts */}
+        <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-xl font-bold text-slate-900 dark:text-white font-display">
             {workspaceScope === 'own'
@@ -933,6 +1319,7 @@ export function DashboardView({
           </button>
         </div>
       )}
-    </div>
+      </div>
+    </>
   );
 }

@@ -138,7 +138,39 @@ export function TodayWorkView({
             No activity recorded for {formatShortDate(selectedDate)}.
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          {/* Mobile Work Log Cards */}
+          <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+            {filteredEvents.map((row, idx) => (
+              <button
+                key={`mob_${row.item.id}_${row.event.t}_${idx}`}
+                type="button"
+                onClick={() => onSelectOrderItem(row.item)}
+                className="w-full p-3.5 text-left active:bg-slate-50 dark:active:bg-slate-800/60 flex items-start gap-3"
+              >
+                <ProductThumb item={row.item} size="sm" enableZoom={false} />
+                <div className="flex-1 min-w-0 space-y-0.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                      {row.item.product}
+                    </span>
+                    <span className="text-[11px] text-slate-400 shrink-0 tabular-nums">
+                      {formatTime(row.event.t)}
+                    </span>
+                  </div>
+                  <div className="text-xs font-semibold text-sky-700 dark:text-sky-400">
+                    {row.event.act}
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                    {row.event.by} · {row.event.note || `${row.event.from} → ${row.event.to}`}
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
+
+          {/* Desktop Table (Untouched) */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-950/30">
@@ -188,6 +220,7 @@ export function TodayWorkView({
               </tbody>
             </table>
           </div>
+          </>
         )}
       </section>
     </div>

@@ -510,14 +510,14 @@ export function MaterialTrackingView({
                             setQtyInputs((prev) => ({ ...prev, [rowKey]: e.target.value }))
                           }
                           placeholder="Received now"
-                          className="flex-1 min-w-[110px] px-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 tabular-nums"
+                          className="flex-1 min-w-[110px] min-h-[42px] md:min-h-0 px-3 py-2 md:py-1.5 text-base md:text-sm rounded-xl md:rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 tabular-nums"
                         />
                         <button
                           type="button"
                           onClick={() =>
                             setQtyInputs((prev) => ({ ...prev, [rowKey]: String(pnd) }))
                           }
-                          className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800"
+                          className="min-h-[42px] md:min-h-0 px-3.5 md:px-2.5 py-2 md:py-1.5 rounded-xl md:rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800"
                         >
                           Full
                         </button>
@@ -537,7 +537,7 @@ export function MaterialTrackingView({
                               );
                             }
                           }}
-                          className="px-3.5 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 text-white text-xs font-semibold"
+                          className="min-h-[42px] md:min-h-0 px-4 md:px-3.5 py-2 md:py-1.5 rounded-xl md:rounded-lg bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 text-white text-xs font-semibold"
                         >
                           Receive
                         </button>

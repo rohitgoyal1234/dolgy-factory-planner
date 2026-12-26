@@ -204,7 +204,53 @@ export function ReportsView({
                       {grp.items.length} item(s)
                     </span>
                   </div>
-                  <div className="overflow-x-auto">
+                  {/* Mobile Report Cards */}
+                  <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                    {grp.items.map((o) => (
+                      <button
+                        key={`mob_${o.id}`}
+                        type="button"
+                        onClick={() => onSelectOrderItem(o)}
+                        className="w-full p-3.5 text-left active:bg-slate-50 dark:active:bg-slate-800/60 flex items-start gap-3"
+                      >
+                        <ProductThumb item={o} size="sm" enableZoom={false} />
+                        <div className="flex-1 min-w-0 space-y-0.5">
+                          <div className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
+                            {o.product}
+                          </div>
+                          <div className="text-xs text-slate-500 tabular-nums">
+                            {o.sec} · {o.qty.toLocaleString()} pcs
+                          </div>
+                          <div className="text-xs font-medium text-sky-700 dark:text-sky-400">
+                            {o.stage === 6
+                              ? 'Dispatched'
+                              : o.stage <= 1
+                                ? o.rep
+                                  ? 'Repeat: Place packing order'
+                                  : 'Design pending'
+                                : o.stage === 2
+                                  ? (Object.keys(o.mat || {}) as MaterialKey[])
+                                      .map((k) => {
+                                        const list = o.mat?.[k] || [];
+                                        const pnd = list.reduce(
+                                          (s, m) => s + getMaterialPendingQty(m),
+                                          0
+                                        );
+                                        const name =
+                                          MATERIAL_TYPES.find((t) => t.key === k)?.label || k;
+                                        return pnd > 0 ? `${name} (${pnd} pending)` : `${name} ready`;
+                                      })
+                                      .join(' · ')
+                                  : STAGES[o.stage]}
+                          </div>
+                        </div>
+                        <PriorityLabel priority={computePriority(o)} />
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Desktop Report Table (Untouched) */}
+                  <div className="hidden md:block overflow-x-auto">
                     <table className="w-full text-left text-sm">
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                         {grp.items.map((o) => (
@@ -279,7 +325,38 @@ export function ReportsView({
             {designPending.length === 0 ? (
               <div className="py-8 text-center text-sm text-slate-500">All designs complete.</div>
             ) : (
-              <div className="overflow-x-auto">
+              <>
+              {/* Mobile Design Pending Cards */}
+              <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                {designPending.map((o) => {
+                  const late = getDesignDelayDays(o);
+                  const elapsed = getDesignElapsedDays(o);
+                  return (
+                    <button
+                      key={`mob_dp_${o.id}`}
+                      type="button"
+                      onClick={() => onSelectOrderItem(o)}
+                      className="w-full p-3.5 text-left active:bg-slate-50 dark:active:bg-slate-800/60 flex items-start gap-3"
+                    >
+                      <ProductThumb item={o} size="sm" enableZoom={false} />
+                      <div className="flex-1 min-w-0 space-y-0.5">
+                        <div className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
+                          {o.product}
+                        </div>
+                        <div className="text-xs text-slate-500 tabular-nums">
+                          {o.party} · {o.qty.toLocaleString()} pcs · {elapsed}d waiting
+                        </div>
+                        <div className={`text-xs font-semibold ${late > 0 ? 'text-red-600 dark:text-red-400' : 'text-slate-500'}`}>
+                          {late > 0 ? `${late}d overdue${o.delayWhy ? ` (${o.delayWhy})` : ''}` : 'Within 7-day SLA'}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Desktop Table (Untouched) */}
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left text-sm">
                   <thead>
                     <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-500">
@@ -330,6 +407,7 @@ export function ReportsView({
                   </tbody>
                 </table>
               </div>
+              </>
             )}
           </section>
 

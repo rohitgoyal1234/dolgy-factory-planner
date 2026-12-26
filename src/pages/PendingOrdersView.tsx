@@ -217,7 +217,57 @@ export function PendingOrdersView({
                   </div>
                 )}
               </div>
-              <div className="overflow-x-auto">
+              {/* Mobile Order Product Cards */}
+              <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                {grp.items.map((o) => {
+                  const d = daysUntilDispatch(o);
+                  const batchSug = getBatchSuggestion(o);
+                  return (
+                    <div
+                      key={o.id}
+                      onClick={() => onSelectOrderItem(o)}
+                      className="p-3.5 active:bg-slate-50 dark:active:bg-slate-800/60 cursor-pointer flex items-start gap-3"
+                    >
+                      <ProductThumb item={o} size="md" enableZoom={false} />
+                      <div className="flex-1 min-w-0 space-y-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="text-[14px] font-bold text-slate-900 dark:text-white leading-snug">
+                            {o.product}
+                          </div>
+                          <span
+                            className={`text-[11px] font-bold shrink-0 tabular-nums ${
+                              d < 0 ? 'text-red-600 dark:text-red-400' : 'text-slate-500'
+                            }`}
+                          >
+                            {d < 0 ? `${-d}d late` : d === 0 ? 'Today' : `${d}d`}
+                          </span>
+                        </div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums truncate">
+                          <strong className="text-slate-800 dark:text-slate-200">{o.qty.toLocaleString()} pcs</strong> · {o.sec}
+                          {o.pack ? ` · ${o.pack}` : ''}
+                          {canViewValues ? ` · ${formatINR(getItemValue(o), true)}` : ''}
+                        </div>
+                        {batchSug.hasCustomBatch && (
+                          <div className="text-[11px] font-semibold text-sky-700 dark:text-sky-400 tabular-nums">
+                            Batch: {batchSug.plannedBatchQty.toLocaleString()} pcs
+                          </div>
+                        )}
+                        <div className="flex items-center justify-between gap-2 pt-0.5">
+                          <span className="text-xs font-semibold text-sky-700 dark:text-sky-400 truncate">
+                            {getItemStatusText(o)}
+                          </span>
+                          <span className="text-[11px] text-slate-400 shrink-0 tabular-nums">
+                            {formatShortDate(o.d)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop Table (Untouched) */}
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left text-sm">
                   <thead>
                     <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -349,7 +399,51 @@ export function PendingOrdersView({
             No pending orders found.
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          {/* Mobile Party Card List */}
+          <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+            {partySummaries.map((p) => (
+              <button
+                key={p.party}
+                type="button"
+                onClick={() => setSelectedParty(p.party)}
+                className="w-full px-4 py-3.5 text-left active:bg-slate-50 dark:active:bg-slate-800/60 flex items-center justify-between gap-3"
+              >
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-[15px] font-bold text-slate-900 dark:text-white truncate">
+                      {p.party}
+                    </span>
+                    {workspaceScope === 'all' &&
+                      activeItems.some((o) => o.party === p.party && getOrderType(o) === 'own') && (
+                        <span className="text-[11px] font-semibold text-sky-700 dark:text-sky-400 shrink-0">
+                          Own
+                        </span>
+                      )}
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                    {p.orderCount} order{p.orderCount > 1 ? 's' : ''} · {p.itemCount} items ·{' '}
+                    <span className={p.earliestDays < 0 ? 'text-red-600 dark:text-red-400 font-semibold' : ''}>
+                      {formatShortDate(p.earliestDate)}
+                      {p.earliestDays < 0 ? ` (${-p.earliestDays}d late)` : ''}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <PriorityLabel priority={p.topPriority} />
+                    {canViewValues && (
+                      <span className="text-xs font-bold text-slate-900 dark:text-white tabular-nums">
+                        {formatINR(p.totalValue, true)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" />
+              </button>
+            ))}
+          </div>
+
+          {/* Desktop Table (Untouched) */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-950/30">
@@ -420,6 +514,7 @@ export function PendingOrdersView({
               </tbody>
             </table>
           </div>
+          </>
         )}
       </section>
     </div>

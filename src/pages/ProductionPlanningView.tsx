@@ -286,7 +286,110 @@ export function ProductionPlanningView({
             </div>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          {/* Mobile Production Cards */}
+          <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+            {filtered.map((o) => {
+              const suggestion = getBatchSuggestion(o);
+              const canMake = suggestion.maxBatchQty;
+              const d = daysUntilDispatch(o);
+              return (
+                <div
+                  key={o.id}
+                  onClick={() => onSelectOrderItem(o)}
+                  className="p-3.5 active:bg-slate-50 dark:active:bg-slate-800/60 cursor-pointer space-y-2.5"
+                >
+                  <div className="flex items-start gap-3">
+                    <ProductThumb item={o} size="md" enableZoom={false} />
+                    <div className="flex-1 min-w-0 space-y-0.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="text-[14px] font-bold text-slate-900 dark:text-white leading-snug">
+                          {o.product}
+                        </div>
+                        <span
+                          className={`text-[11px] font-bold shrink-0 tabular-nums ${
+                            d < 0 ? 'text-red-600 dark:text-red-400' : 'text-slate-500'
+                          }`}
+                        >
+                          {d < 0 ? `${-d}d late` : d === 0 ? 'Today' : `${d}d`}
+                        </span>
+                      </div>
+                      <div className="text-xs text-slate-500 truncate">
+                        {o.party} · {o.sec}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs tabular-nums pt-0.5">
+                        <span className="text-slate-700 dark:text-slate-200">
+                          Order: <strong>{o.qty.toLocaleString()}</strong>
+                        </span>
+                        <span
+                          className={`font-bold ${
+                            canMake >= o.qty
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : canMake > 0
+                                ? 'text-amber-700 dark:text-amber-400'
+                                : 'text-slate-400'
+                          }`}
+                        >
+                          Max Batch: {canMake.toLocaleString()}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-sky-700 dark:text-sky-400">
+                      {STAGES[o.stage]} · {formatShortDate(o.d)}
+                    </span>
+                    {canAdvanceProd && (
+                      <div onClick={(e) => e.stopPropagation()}>
+                        {o.stage === 2 && isMaterialsComplete(o) ? (
+                          <button
+                            type="button"
+                            disabled={advancingId === o.id}
+                            onClick={() => void handleQuickAdvance(o)}
+                            className="min-h-[36px] px-3 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold"
+                          >
+                            {advancingId === o.id ? 'Saving...' : 'Move to Ready'}
+                          </button>
+                        ) : o.stage === 3 ? (
+                          <button
+                            type="button"
+                            disabled={advancingId === o.id}
+                            onClick={() => void handleQuickAdvance(o, suggestion.plannedBatchQty)}
+                            className="min-h-[36px] px-3 rounded-lg bg-sky-700 dark:bg-sky-600 text-white text-xs font-semibold"
+                          >
+                            {advancingId === o.id ? 'Saving...' : 'Start Prod.'}
+                          </button>
+                        ) : o.stage === 4 ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReadyModalItem(o);
+                              setReadyQtyInput(String(o.batchQty || o.qty));
+                            }}
+                            className="min-h-[36px] px-3 rounded-lg bg-sky-700 dark:bg-sky-600 text-white text-xs font-semibold"
+                          >
+                            Ready to Dispatch
+                          </button>
+                        ) : o.stage === 5 ? (
+                          <button
+                            type="button"
+                            disabled={advancingId === o.id}
+                            onClick={() => void handleQuickAdvance(o)}
+                            className="min-h-[36px] px-3 rounded-lg bg-emerald-700 dark:bg-emerald-600 text-white text-xs font-semibold"
+                          >
+                            {advancingId === o.id ? 'Saving...' : 'Mark Dispatched'}
+                          </button>
+                        ) : null}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop Matrix Table (Untouched) */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-950/30">
@@ -470,6 +573,7 @@ export function ProductionPlanningView({
               </tbody>
             </table>
           </div>
+          </>
         )}
       </section>
 

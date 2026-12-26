@@ -11,6 +11,7 @@ import {
   FileSpreadsheet,
   FileText,
   History,
+  Home,
   Layers,
   LayoutDashboard,
   LogOut,
@@ -110,10 +111,12 @@ export function AppShell({
   } = useFactory();
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const searchBoxRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const mobileSearchInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -289,7 +292,7 @@ export function AppShell({
                     key={item.id}
                     type="button"
                     onClick={() => handleSelectNav(item.id)}
-                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
+                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 lg:py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
                       active
                         ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-800 dark:text-sky-300 font-semibold'
                         : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-slate-100'
@@ -366,9 +369,169 @@ export function AppShell({
       )}
 
       {/* Main Content Wrapper */}
-      <div className="flex-1 lg:pl-64 flex flex-col min-w-0 pb-20 lg:pb-0">
-        {/* Top Bar (3-Zone Contract) */}
-        <header className="sticky top-0 z-10 h-16 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm border-b border-slate-200 dark:border-slate-800 px-4 lg:px-8 flex items-center justify-between gap-4 lg:gap-8">
+      <div className="flex-1 lg:pl-64 flex flex-col min-w-0 pb-24 lg:pb-0">
+        {/* Mobile App Header (Flipkart / Myntra / Amazon style — Desktop untouched) */}
+        <header className="lg:hidden sticky top-0 z-20 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
+          <div className="h-14 px-3 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              {canGoBack && onGoBack ? (
+                <button
+                  type="button"
+                  onClick={onGoBack}
+                  className="min-h-[40px] min-w-[40px] -ml-1 flex items-center justify-center rounded-full text-slate-800 dark:text-slate-100 active:bg-slate-100 dark:active:bg-slate-800"
+                  aria-label="Go back"
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('dashboard')}
+                  className="min-h-[40px] pl-1 pr-2 flex items-center gap-2 shrink-0"
+                  aria-label="Dolgy Factory Home"
+                >
+                  <Factory className="w-5 h-5 text-sky-700 dark:text-sky-400 shrink-0" />
+                </button>
+              )}
+              <div className="min-w-0">
+                <h1 className="font-display font-bold text-[16px] leading-tight text-slate-900 dark:text-white truncate">
+                  {activePage === 'dashboard' ? 'Dolgy Factory' : PAGE_TITLES[activePage]}
+                </h1>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileSearchOpen((v) => {
+                    const next = !v;
+                    if (next) {
+                      setTimeout(() => mobileSearchInputRef.current?.focus(), 60);
+                    } else {
+                      setSearchQuery('');
+                      setSearchOpen(false);
+                    }
+                    return next;
+                  });
+                }}
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full text-slate-700 dark:text-slate-200 active:bg-slate-100 dark:active:bg-slate-800"
+                aria-label="Search orders"
+              >
+                {mobileSearchOpen ? <X className="w-5 h-5" /> : <Search className="w-5 h-5" />}
+              </button>
+              {can('order') && onOpenRepeatOrder && (
+                <button
+                  type="button"
+                  onClick={onOpenRepeatOrder}
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full text-slate-700 dark:text-slate-200 active:bg-slate-100 dark:active:bg-slate-800"
+                  aria-label="Repeat order"
+                  title="Repeat Order"
+                >
+                  <RotateCcw className="w-4 h-4 text-sky-700 dark:text-sky-400" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={toggleDarkMode}
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full text-slate-600 dark:text-slate-300 active:bg-slate-100 dark:active:bg-slate-800"
+                aria-label="Toggle theme"
+              >
+                {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+
+          {mobileSearchOpen && (
+            <div className="px-3 pb-3 relative">
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  ref={mobileSearchInputRef}
+                  type="text"
+                  value={searchQuery}
+                  onFocus={() => setSearchOpen(true)}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setSearchOpen(true);
+                  }}
+                  placeholder="Search product, party, order ID..."
+                  className="w-full pl-10 pr-10 py-2.5 text-base rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:border-sky-600 focus:bg-white dark:focus:bg-slate-900 focus:outline-none"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-400"
+                    aria-label="Clear search"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+
+              {searchQuery.trim() && (
+                <div className="absolute left-3 right-3 top-full mt-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl z-40 max-h-[60vh] overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                  {searchResults.length > 0 ? (
+                    searchResults.map((o) => (
+                      <button
+                        key={o.id}
+                        type="button"
+                        onClick={() => {
+                          setMobileSearchOpen(false);
+                          setSearchOpen(false);
+                          setSearchQuery('');
+                          onOpenOrderItem(o);
+                        }}
+                        className="w-full px-3.5 py-3 text-left active:bg-slate-50 dark:active:bg-slate-800 flex items-center justify-between gap-3"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <ProductThumb item={o} size="sm" enableZoom={false} />
+                          <div className="min-w-0">
+                            <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                              {o.product}
+                            </div>
+                            <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                              {o.party} · {o.qty.toLocaleString()} pcs
+                            </div>
+                          </div>
+                        </div>
+                        <PriorityLabel priority={computePriority(o)} />
+                      </button>
+                    ))
+                  ) : (
+                    <div className="p-5 text-center text-xs text-slate-500 space-y-2">
+                      <div>
+                        No match in{' '}
+                        <span className="font-semibold">
+                          {workspaceScope === 'own'
+                            ? ownCompanyFilter === 'ALL'
+                              ? 'Encyclo Group'
+                              : ownCompanyFilter
+                            : workspaceScope === 'third_party'
+                              ? 'Third Party'
+                              : 'All Factory'}
+                        </span>
+                      </div>
+                      {workspaceScope !== 'all' && (
+                        <button
+                          type="button"
+                          onClick={() => setWorkspaceScope('all')}
+                          className="font-semibold text-sky-700 dark:text-sky-400 underline"
+                        >
+                          Search in All Factory
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </header>
+
+        {/* Desktop Top Bar (Untouched) */}
+        <header className="hidden lg:flex sticky top-0 z-10 h-16 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm border-b border-slate-200 dark:border-slate-800 px-8 items-center justify-between gap-8">
           {/* Zone 1: Page Breadcrumb / Back & Mobile Menu Trigger */}
           <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink-0">
             <button
@@ -509,85 +672,13 @@ export function AppShell({
           </div>
         </header>
 
-        {/* Mobile inline search bar */}
-        <div className="sm:hidden px-4 pt-3">
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onFocus={() => setSearchOpen(true)}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                setSearchOpen(true);
-              }}
-              placeholder="Search product, party, or order ID"
-              className="w-full pl-9 pr-4 py-2.5 text-sm rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-sky-600 focus:outline-none"
-            />
-            {searchOpen && searchQuery.trim() && (
-              <div className="absolute left-0 right-0 top-full mt-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl z-30 max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
-                {searchResults.length > 0 ? (
-                  searchResults.map((o) => (
-                    <button
-                      key={o.id}
-                      type="button"
-                      onClick={() => {
-                        setSearchOpen(false);
-                        setSearchQuery('');
-                        onOpenOrderItem(o);
-                      }}
-                      className="w-full px-3.5 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center justify-between gap-2"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <ProductThumb item={o} size="xs" enableZoom={false} />
-                        <div className="min-w-0">
-                          <div className="text-sm font-semibold truncate">{o.product}</div>
-                          <div className="text-xs text-slate-500 truncate">
-                            {o.id} · {o.party}
-                            {workspaceScope === 'all' && getOrderType(o) === 'own' ? ' · Own' : ''}
-                          </div>
-                        </div>
-                      </div>
-                      <PriorityLabel priority={computePriority(o)} />
-                    </button>
-                  ))
-                ) : (
-                  <div className="p-4 text-center text-xs text-slate-500 space-y-1.5">
-                    <div>
-                      No match in{' '}
-                      <span className="font-semibold">
-                        {workspaceScope === 'own'
-                          ? ownCompanyFilter === 'ALL'
-                            ? 'Encyclo Group'
-                            : ownCompanyFilter
-                          : workspaceScope === 'third_party'
-                            ? 'Third Party'
-                            : 'All Factory'}
-                      </span>
-                    </div>
-                    {workspaceScope !== 'all' && (
-                      <button
-                        type="button"
-                        onClick={() => setWorkspaceScope('all')}
-                        className="font-semibold text-sky-700 dark:text-sky-400 hover:underline"
-                      >
-                        Search in All Factory
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-
         {/* Main Viewport */}
-        <main className="flex-1 w-full max-w-[1360px] mx-auto px-4 lg:px-8 py-6">
-          {/* Clean Workspace Switcher: Third Party vs Encyclo Group vs All Factory */}
-          <div className="mb-5 pb-3.5 border-b border-slate-200 dark:border-slate-800 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+        <main className="flex-1 w-full max-w-[1360px] mx-auto px-3.5 sm:px-4 lg:px-8 py-3.5 lg:py-6">
+          {/* Clean Workspace Switcher: Single scrollable row on mobile, unchanged on desktop */}
+          <div className="mb-4 lg:mb-5 pb-3 lg:pb-3.5 border-b border-slate-200 dark:border-slate-800 space-y-2">
+            <div className="flex items-center justify-between gap-3">
               <div
-                className="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg bg-slate-200/75 dark:bg-slate-800/90"
+                className="flex lg:inline-flex items-center gap-1 p-1 rounded-xl lg:rounded-lg bg-slate-200/75 dark:bg-slate-800/90 overflow-x-auto no-scrollbar w-full lg:w-auto"
                 role="tablist"
                 aria-label="Workspace View"
               >
@@ -606,7 +697,7 @@ export function AppShell({
                       role="tab"
                       aria-selected={active}
                       onClick={() => setWorkspaceScope(tab.id)}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
+                      className={`flex-1 lg:flex-none inline-flex items-center justify-center gap-1.5 px-2.5 lg:px-3 py-2 lg:py-1.5 rounded-lg lg:rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                         active
                           ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -625,7 +716,7 @@ export function AppShell({
                 })}
               </div>
 
-              <div className="text-xs text-slate-500 dark:text-slate-400">
+              <div className="hidden lg:block text-xs text-slate-500 dark:text-slate-400">
                 {workspaceScope === 'third_party' && 'Customer / Third-Party manufacturing orders'}
                 {workspaceScope === 'own' && 'Own brands — Encyclo Group internal manufacturing'}
                 {workspaceScope === 'all' && 'Combined factory floor — Third Party + Encyclo Group'}
@@ -633,11 +724,11 @@ export function AppShell({
             </div>
 
             {workspaceScope === 'own' && (
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex overflow-x-auto no-scrollbar lg:flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => setOwnCompanyFilter('ALL')}
-                  className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-colors ${
+                  className={`px-2.5 py-1.5 lg:py-1 rounded-lg lg:rounded-md text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
                     ownCompanyFilter === 'ALL'
                       ? 'border-sky-700 bg-sky-50 dark:bg-sky-950/50 text-sky-800 dark:text-sky-300 font-semibold'
                       : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -653,7 +744,7 @@ export function AppShell({
                       key={compName}
                       type="button"
                       onClick={() => setOwnCompanyFilter(compName)}
-                      className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-colors tabular-nums ${
+                      className={`px-2.5 py-1.5 lg:py-1 rounded-lg lg:rounded-md text-xs font-medium border transition-colors tabular-nums whitespace-nowrap shrink-0 ${
                         selected
                           ? 'border-sky-700 bg-sky-50 dark:bg-sky-950/50 text-sky-800 dark:text-sky-300 font-semibold'
                           : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -671,42 +762,86 @@ export function AppShell({
         </main>
       </div>
 
-      {/* Mobile Bottom Navigation Bar */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-20 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 px-2 py-1.5 flex items-center gap-1.5">
-        <button
-          type="button"
-          onClick={() => handleSelectNav('dashboard')}
-          className={`flex-1 py-2 rounded-lg text-xs font-semibold transition-colors ${
-            activePage === 'dashboard'
-              ? 'bg-slate-100 dark:bg-slate-800 text-sky-700 dark:text-sky-400'
-              : 'text-slate-600 dark:text-slate-400'
-          }`}
-        >
-          Home
-        </button>
-        {can('order') && (
+      {/* Mobile Bottom App Navigation Bar (Myntra / Flipkart / Amazon Style) */}
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-1 pt-1.5 pb-safe">
+        <div className="grid grid-cols-5 items-center">
           <button
             type="button"
-            onClick={onOpenNewOrder}
-            className="flex-1 py-2 rounded-lg bg-sky-700 dark:bg-sky-600 text-white text-xs font-semibold"
+            onClick={() => handleSelectNav('dashboard')}
+            className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors ${
+              activePage === 'dashboard'
+                ? 'text-sky-700 dark:text-sky-400 font-bold'
+                : 'text-slate-500 dark:text-slate-400 font-medium'
+            }`}
           >
-            + New Order
+            <Home className="w-5 h-5" />
+            <span className="text-[10px] leading-tight">Home</span>
           </button>
-        )}
-        <button
-          type="button"
-          onClick={onOpenTodayQueue}
-          className="flex-1 py-2 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-400"
-        >
-          Today
-        </button>
-        <button
-          type="button"
-          onClick={() => setMobileNavOpen(true)}
-          className="flex-1 py-2 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-400"
-        >
-          Menu
-        </button>
+
+          <button
+            type="button"
+            onClick={() => handleSelectNav('pending')}
+            className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors ${
+              activePage === 'pending'
+                ? 'text-sky-700 dark:text-sky-400 font-bold'
+                : 'text-slate-500 dark:text-slate-400 font-medium'
+            }`}
+          >
+            <CalendarClock className="w-5 h-5" />
+            <span className="text-[10px] leading-tight">Orders</span>
+          </button>
+
+          {can('order') ? (
+            <button
+              type="button"
+              onClick={onOpenNewOrder}
+              className="flex flex-col items-center justify-center -mt-3"
+              aria-label="New Order"
+            >
+              <span className="w-11 h-11 rounded-2xl bg-sky-700 dark:bg-sky-600 text-white shadow-md shadow-sky-700/25 flex items-center justify-center active:scale-95 transition-transform">
+                <Plus className="w-6 h-6" />
+              </span>
+              <span className="text-[10px] font-semibold text-sky-700 dark:text-sky-400 mt-0.5 leading-tight">
+                Order
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenTodayQueue}
+              className="min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-slate-500 dark:text-slate-400 font-medium"
+            >
+              <ClipboardCheck className="w-5 h-5" />
+              <span className="text-[10px] leading-tight">Today</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => handleSelectNav(can('material') ? 'mat-all' : 'planning')}
+            className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors ${
+              activePage === 'mat-all' ||
+              activePage.startsWith('mat-') ||
+              (!can('material') && activePage === 'planning')
+                ? 'text-sky-700 dark:text-sky-400 font-bold'
+                : 'text-slate-500 dark:text-slate-400 font-medium'
+            }`}
+          >
+            {can('material') ? <Package className="w-5 h-5" /> : <Layers className="w-5 h-5" />}
+            <span className="text-[10px] leading-tight">
+              {can('material') ? 'Materials' : 'Plan'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen(true)}
+            className="min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-slate-500 dark:text-slate-400 font-medium"
+          >
+            <Menu className="w-5 h-5" />
+            <span className="text-[10px] leading-tight">Menu</span>
+          </button>
+        </div>
       </nav>
       <OfflineIndicator />
     </div>

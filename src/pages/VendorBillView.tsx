@@ -157,7 +157,72 @@ export function VendorBillView() {
           </div>
         ) : (
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-            <div className="overflow-x-auto">
+            {/* Mobile Vendor Bill Entry Cards */}
+            <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+              {vendorItems.map((ref) => {
+                const rowKey = `${ref.item.id}_${ref.key}_${ref.index}`;
+                const pnd = getMaterialPendingQty(ref.mat);
+                return (
+                  <div key={`mob_${rowKey}`} className="p-4 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold text-slate-900 dark:text-white">
+                          {ref.item.product}
+                        </div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400">
+                          {ref.item.party} · {getMaterialDisplayName(ref.item, ref.key)} · {formatShortDate(ref.mat.od)}
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0 tabular-nums">
+                        <div className="text-[11px] text-slate-500">Pending</div>
+                        <div className="text-sm font-bold text-slate-900 dark:text-white">
+                          {pnd.toLocaleString()}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        min="0"
+                        inputMode="numeric"
+                        value={qtys[rowKey] || ''}
+                        onChange={(e) =>
+                          setQtys((prev) => ({ ...prev, [rowKey]: e.target.value }))
+                        }
+                        placeholder="Qty on bill"
+                        className="flex-1 min-h-[42px] px-3 py-2 text-base font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 tabular-nums"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setQtys((prev) => ({ ...prev, [rowKey]: String(pnd) }))
+                        }
+                        className="min-h-[42px] px-3.5 rounded-xl bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-400 text-xs font-bold shrink-0"
+                      >
+                        Full
+                      </button>
+                    </div>
+                    <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(closeMap[rowKey])}
+                        onChange={(e) =>
+                          setCloseMap((prev) => ({
+                            ...prev,
+                            [rowKey]: e.target.checked,
+                          }))
+                        }
+                        className="w-4 h-4 rounded"
+                      />
+                      Close short (no more coming)
+                    </label>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Table (Untouched) */}
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-950/30">
