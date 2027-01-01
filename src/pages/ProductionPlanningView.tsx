@@ -174,20 +174,22 @@ export function ProductionPlanningView({
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+    <div className="space-y-4 sm:space-y-5">
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-white">Production Planning</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
+          <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white font-display">
+            Production Planning
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
             Compare Customer Order Qty with max manufacturable batch from received packing materials so excess labels/outers are never wasted.
           </p>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg">
+        <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-full overflow-x-auto no-scrollbar max-w-full">
           <button
             type="button"
             onClick={() => setFocusMode('all')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors tabular-nums ${
+            className={`px-3.5 py-1.5 text-xs font-bold rounded-full transition-colors tabular-nums whitespace-nowrap shrink-0 ${
               focusMode === 'all'
                 ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -198,37 +200,37 @@ export function ProductionPlanningView({
           <button
             type="button"
             onClick={() => setFocusMode('ready')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors tabular-nums ${
+            className={`px-3.5 py-1.5 text-xs font-bold rounded-full transition-colors tabular-nums whitespace-nowrap shrink-0 ${
               focusMode === 'ready'
                 ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            Ready for Production ({readyCount})
+            Ready ({readyCount})
           </button>
           <button
             type="button"
             onClick={() => setFocusMode('extra')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors tabular-nums ${
+            className={`px-3.5 py-1.5 text-xs font-bold rounded-full transition-colors tabular-nums whitespace-nowrap shrink-0 ${
               focusMode === 'extra'
-                ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-xs'
+                ? 'bg-white dark:bg-slate-900 text-[#2D8B19] dark:text-emerald-400 shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            Extra Batch Available ({extraBatchCount})
+            Extra Batch ({extraBatchCount})
           </button>
         </div>
       </div>
 
-      {/* Section Filter Tabs */}
-      <div className="flex flex-wrap gap-2">
+      {/* Section Filter Pills */}
+      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
         <button
           type="button"
           onClick={() => setSelectedSection('ALL')}
-          className={`px-3.5 py-2 rounded-lg text-xs font-semibold border transition-colors ${
+          className={`px-4 py-2 rounded-full text-xs font-bold border transition-colors whitespace-nowrap shrink-0 ${
             selectedSection === 'ALL'
-              ? 'bg-sky-700 text-white border-sky-700 dark:bg-sky-600 dark:border-sky-600'
-              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+              ? 'bg-[#2D8B19] text-white border-[#2D8B19] dark:bg-emerald-600 dark:border-emerald-600 shadow-xs'
+              : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
           }`}
         >
           All Sections ({activeOrders.length})
@@ -238,10 +240,10 @@ export function ProductionPlanningView({
             key={sec.name}
             type="button"
             onClick={() => setSelectedSection(sec.name)}
-            className={`px-3.5 py-2 rounded-lg text-xs font-semibold border transition-colors ${
+            className={`px-4 py-2 rounded-full text-xs font-bold border transition-colors whitespace-nowrap shrink-0 ${
               selectedSection === sec.name
-                ? 'bg-sky-700 text-white border-sky-700 dark:bg-sky-600 dark:border-sky-600'
-                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                ? 'bg-[#2D8B19] text-white border-[#2D8B19] dark:bg-emerald-600 dark:border-emerald-600 shadow-xs'
+                : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
             }`}
           >
             {sec.name} ({sec.count})
@@ -249,35 +251,35 @@ export function ProductionPlanningView({
         ))}
       </div>
 
-      {/* Summary Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Active Items</div>
-          <div className="text-2xl font-bold tabular-nums text-slate-900 dark:text-white mt-1">
+      {/* Unified Summary Strip */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_12px_rgba(15,23,42,0.03)] rounded-2xl grid grid-cols-3 divide-x divide-slate-100 dark:divide-slate-800 overflow-hidden">
+        <div className="p-3.5 sm:p-4">
+          <div className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400">Active Items</div>
+          <div className="text-xl sm:text-2xl font-extrabold font-display tabular-nums text-slate-900 dark:text-white mt-0.5">
             {filtered.length}
           </div>
         </div>
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Total Ordered Qty</div>
-          <div className="text-2xl font-bold tabular-nums text-slate-900 dark:text-white mt-1">
+        <div className="p-3.5 sm:p-4">
+          <div className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400">Ordered Qty</div>
+          <div className="text-xl sm:text-2xl font-extrabold font-display tabular-nums text-slate-900 dark:text-white mt-0.5">
             {totals.qty.toLocaleString()}
           </div>
         </div>
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Max Can Produce Now</div>
-          <div className="text-2xl font-bold tabular-nums text-emerald-700 dark:text-emerald-400 mt-1">
+        <div className="p-3.5 sm:p-4">
+          <div className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400">Max Produce</div>
+          <div className="text-xl sm:text-2xl font-extrabold font-display tabular-nums text-[#2D8B19] dark:text-emerald-400 mt-0.5">
             {totals.ready.toLocaleString()}
           </div>
           {totals.extra > 0 && (
-            <div className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400 mt-0.5 tabular-nums">
-              +{totals.extra.toLocaleString()} pcs extra from excess material
+            <div className="text-[10px] sm:text-[11px] font-bold text-[#2D8B19] dark:text-emerald-400 mt-0.5 tabular-nums truncate">
+              +{totals.extra.toLocaleString()} extra
             </div>
           )}
         </div>
       </div>
 
       {/* Table */}
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_12px_rgba(15,23,42,0.03)] rounded-2xl overflow-hidden">
         {filtered.length === 0 ? (
           <div className="py-12 text-center space-y-2">
             <Factory className="w-8 h-8 text-slate-300 dark:text-slate-700 mx-auto" />
@@ -287,7 +289,7 @@ export function ProductionPlanningView({
           </div>
         ) : (
           <>
-          {/* Mobile Production Cards */}
+          {/* Mobile Shipment-Style Production Rows */}
           <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
             {filtered.map((o) => {
               const suggestion = getBatchSuggestion(o);
@@ -297,104 +299,99 @@ export function ProductionPlanningView({
                 <div
                   key={o.id}
                   onClick={() => onSelectOrderItem(o)}
-                  className="p-3.5 active:bg-slate-50 dark:active:bg-slate-800/60 cursor-pointer space-y-2.5"
+                  className="p-3.5 active:bg-slate-50 dark:active:bg-slate-800/60 cursor-pointer flex items-start gap-3"
                 >
-                  <div className="flex items-start gap-3">
+                  <div className="w-14 h-14 rounded-2xl bg-[#F5F6F8] dark:bg-slate-800 flex items-center justify-center shrink-0 overflow-hidden p-1">
                     <ProductThumb item={o} size="md" enableZoom={false} />
-                    <div className="flex-1 min-w-0 space-y-0.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="text-[14px] font-bold text-slate-900 dark:text-white leading-snug">
-                          {o.product}
-                        </div>
-                        <span
-                          className={`text-[11px] font-bold shrink-0 tabular-nums ${
-                            d < 0 ? 'text-red-600 dark:text-red-400' : 'text-slate-500'
-                          }`}
-                        >
-                          {d < 0 ? `${-d}d late` : d === 0 ? 'Today' : `${d}d`}
-                        </span>
-                      </div>
-                      <div className="text-xs text-slate-500 truncate">
-                        {o.party} · {o.sec}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs tabular-nums pt-0.5">
-                        <span className="text-slate-700 dark:text-slate-200">
-                          Order: <strong>{o.qty.toLocaleString()}</strong>
-                        </span>
-                        <span
-                          className={`font-bold ${
-                            canMake >= o.qty
-                              ? 'text-emerald-700 dark:text-emerald-400'
-                              : canMake > 0
-                                ? 'text-amber-700 dark:text-amber-400'
-                                : 'text-slate-400'
-                          }`}
-                        >
-                          Max Batch: {canMake.toLocaleString()}
-                        </span>
-                      </div>
+                  </div>
+                  <div className="flex-1 min-w-0 space-y-1">
+                    <div className="text-[13.5px] font-bold text-slate-900 dark:text-white leading-snug line-clamp-2">
+                      {o.product}
+                    </div>
+                    <div className="text-[11.5px] text-slate-500 dark:text-slate-400 truncate">
+                      {o.party} · {o.sec}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11.5px] tabular-nums">
+                      <span className="text-slate-600 dark:text-slate-300">
+                        Order <strong className="text-slate-900 dark:text-white">{o.qty.toLocaleString()}</strong>
+                      </span>
+                      <span
+                        className={`font-bold ${
+                          canMake >= o.qty
+                            ? 'text-[#2D8B19] dark:text-emerald-400'
+                            : canMake > 0
+                              ? 'text-amber-700 dark:text-amber-400'
+                              : 'text-slate-400'
+                        }`}
+                      >
+                        Max {canMake.toLocaleString()}
+                      </span>
+                    </div>
+                    <div className="pt-0.5">
+                      <span className="inline-block text-[11.5px] font-medium text-slate-600 dark:text-slate-300 border-b border-dotted border-slate-400 dark:border-slate-500 pb-0.5">
+                        {STAGES[o.stage]}
+                      </span>
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-sky-700 dark:text-sky-400">
-                      {STAGES[o.stage]} · {formatShortDate(o.d)}
-                    </span>
-                    {canAdvanceProd && (
-                      <div onClick={(e) => e.stopPropagation()}>
-                        {o.stage === 2 && isMaterialsComplete(o) ? (
-                          <button
-                            type="button"
-                            disabled={advancingId === o.id}
-                            onClick={() => void handleQuickAdvance(o)}
-                            className="min-h-[36px] px-3 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold"
-                          >
-                            {advancingId === o.id ? 'Saving...' : 'Move to Ready'}
-                          </button>
-                        ) : o.stage === 3 ? (
-                          <button
-                            type="button"
-                            disabled={advancingId === o.id}
-                            onClick={() => void handleQuickAdvance(o, suggestion.plannedBatchQty)}
-                            className="min-h-[36px] px-3 rounded-lg bg-sky-700 dark:bg-sky-600 text-white text-xs font-semibold"
-                          >
-                            {advancingId === o.id ? 'Saving...' : 'Start Prod.'}
-                          </button>
-                        ) : o.stage === 4 ? (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setReadyModalItem(o);
-                              setReadyQtyInput(String(o.batchQty || o.qty));
-                            }}
-                            className="min-h-[36px] px-3 rounded-lg bg-sky-700 dark:bg-sky-600 text-white text-xs font-semibold"
-                          >
-                            Ready to Dispatch
-                          </button>
-                        ) : o.stage === 5 ? (
-                          <button
-                            type="button"
-                            disabled={advancingId === o.id}
-                            onClick={() => void handleQuickAdvance(o)}
-                            className="min-h-[36px] px-3 rounded-lg bg-emerald-700 dark:bg-emerald-600 text-white text-xs font-semibold"
-                          >
-                            {advancingId === o.id ? 'Saving...' : 'Mark Dispatched'}
-                          </button>
-                        ) : null}
-                      </div>
-                    )}
+                  <div className="shrink-0 flex flex-col items-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+                    {canAdvanceProd ? (
+                      o.stage === 2 && isMaterialsComplete(o) ? (
+                        <button
+                          type="button"
+                          disabled={advancingId === o.id}
+                          onClick={() => void handleQuickAdvance(o)}
+                          className="h-8 px-3 rounded-lg bg-[#2D8B19] hover:bg-[#257314] dark:bg-emerald-600 text-white text-[11.5px] font-bold whitespace-nowrap shadow-xs"
+                        >
+                          {advancingId === o.id ? '...' : 'Move Ready'}
+                        </button>
+                      ) : o.stage === 3 ? (
+                        <button
+                          type="button"
+                          disabled={advancingId === o.id}
+                          onClick={() => void handleQuickAdvance(o, suggestion.plannedBatchQty)}
+                          className="h-8 px-3 rounded-lg bg-[#2D8B19] hover:bg-[#257314] dark:bg-emerald-600 text-white text-[11.5px] font-bold whitespace-nowrap shadow-xs"
+                        >
+                          {advancingId === o.id ? '...' : 'Start Prod.'}
+                        </button>
+                      ) : o.stage === 4 ? (
+                        <button
+                          type="button"
+                          onClick={() => openReadyPrompt(o)}
+                          className="h-8 px-3 rounded-lg bg-[#2D8B19] hover:bg-[#257314] dark:bg-emerald-600 text-white text-[11.5px] font-bold whitespace-nowrap shadow-xs"
+                        >
+                          Ready
+                        </button>
+                      ) : o.stage === 5 ? (
+                        <button
+                          type="button"
+                          disabled={advancingId === o.id}
+                          onClick={() => void handleQuickAdvance(o)}
+                          className="h-8 px-3 rounded-lg bg-[#2D8B19] hover:bg-[#257314] dark:bg-emerald-600 text-white text-[11.5px] font-bold whitespace-nowrap shadow-xs"
+                        >
+                          {advancingId === o.id ? '...' : 'Dispatch'}
+                        </button>
+                      ) : null
+                    ) : null}
+                    <div
+                      className={`text-[11px] font-bold tabular-nums text-right ${
+                        d < 0 ? 'text-red-600 dark:text-red-400' : 'text-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      {d < 0 ? `${-d}d late` : d === 0 ? 'Today' : formatShortDate(o.d)}
+                    </div>
                   </div>
                 </div>
               );
             })}
           </div>
 
-          {/* Desktop Matrix Table (Untouched) */}
+          {/* Desktop Matrix Table */}
           <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
-                <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-950/30">
+                <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-semibold text-slate-500 dark:text-slate-400 bg-[#FAFBFD] dark:bg-slate-950/30">
                   <th className="py-3 px-4">Priority</th>
-                  <th className="py-3 px-4">Product & Party</th>
+                  <th className="py-3 px-4">Product &amp; Party</th>
                   <th className="py-3 px-4">Section</th>
                   <th className="py-3 px-4">Dispatch</th>
                   <th className="py-3 px-4 text-right">Order Qty</th>
@@ -419,16 +416,18 @@ export function ProductionPlanningView({
                     <tr
                       key={o.id}
                       onClick={() => onSelectOrderItem(o)}
-                      className="hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer transition-colors"
+                      className="hover:bg-[#FAFBFD] dark:hover:bg-slate-800/50 cursor-pointer transition-colors"
                     >
                       <td className="py-3 px-4 align-top">
                         <PriorityLabel priority={computePriority(o)} />
                       </td>
                       <td className="py-3 px-4 align-top">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <ProductThumb item={o} size="sm" />
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-11 h-11 rounded-xl bg-[#F5F6F8] dark:bg-slate-800 flex items-center justify-center shrink-0 overflow-hidden p-0.5">
+                            <ProductThumb item={o} size="sm" />
+                          </div>
                           <div className="min-w-0">
-                            <div className="font-semibold text-slate-900 dark:text-white">
+                            <div className="font-bold text-slate-900 dark:text-white">
                               {o.product}
                             </div>
                             <div className="text-xs text-slate-500 dark:text-slate-400">
@@ -523,7 +522,7 @@ export function ProductionPlanningView({
                               type="button"
                               disabled={advancingId === o.id}
                               onClick={() => void handleQuickAdvance(o)}
-                              className="px-2.5 py-1 rounded-md bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-slate-200 text-white dark:text-slate-900 text-xs font-semibold disabled:opacity-60"
+                              className="px-3 py-1.5 rounded-full bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-slate-200 text-white dark:text-slate-900 text-xs font-bold disabled:opacity-60"
                             >
                               {advancingId === o.id ? 'Saving...' : 'Move to Ready'}
                             </button>
@@ -541,7 +540,7 @@ export function ProductionPlanningView({
                                       : o.qty
                                 )
                               }
-                              className="px-2.5 py-1 rounded-md bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 dark:hover:bg-sky-500 text-white text-xs font-semibold disabled:opacity-60"
+                              className="px-3 py-1.5 rounded-full bg-[#2D8B19] hover:bg-[#257314] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs font-bold disabled:opacity-60"
                             >
                               {advancingId === o.id ? 'Saving...' : 'Start Production'}
                             </button>
@@ -549,7 +548,7 @@ export function ProductionPlanningView({
                             <button
                               type="button"
                               onClick={() => openReadyPrompt(o)}
-                              className="px-2.5 py-1 rounded-md bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 dark:hover:bg-sky-500 text-white text-xs font-semibold"
+                              className="px-3 py-1.5 rounded-full bg-[#2D8B19] hover:bg-[#257314] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs font-bold"
                             >
                               Ready to Dispatch
                             </button>
@@ -558,7 +557,7 @@ export function ProductionPlanningView({
                               type="button"
                               disabled={advancingId === o.id}
                               onClick={() => void handleQuickAdvance(o)}
-                              className="px-2.5 py-1 rounded-md bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs font-semibold disabled:opacity-60"
+                              className="px-3 py-1.5 rounded-full bg-[#2D8B19] hover:bg-[#257314] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs font-bold disabled:opacity-60"
                             >
                               {advancingId === o.id ? 'Saving...' : 'Mark Dispatched'}
                             </button>
@@ -689,7 +688,7 @@ export function ProductionPlanningView({
                 type="button"
                 disabled={savingReady}
                 onClick={() => setReadyModalItem(null)}
-                className="px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300"
+                className="px-4 py-2 rounded-full border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-300"
               >
                 Cancel
               </button>
@@ -697,7 +696,7 @@ export function ProductionPlanningView({
                 type="button"
                 disabled={!isValidReadyQty || savingReady}
                 onClick={() => void handleConfirmReadyModal()}
-                className="px-4 py-2 rounded-lg bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 text-white text-xs font-semibold disabled:opacity-60 tabular-nums"
+                className="px-4 py-2 rounded-full bg-[#2D8B19] hover:bg-[#257314] dark:bg-emerald-600 text-white text-xs font-bold disabled:opacity-60 tabular-nums"
               >
                 {savingReady
                   ? 'Saving...'

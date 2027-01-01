@@ -204,20 +204,22 @@ export function ReportsView({
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="space-y-4 sm:space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-white">Reports</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
+          <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white font-display">
+            Reports
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
             Generate shareable WhatsApp daily updates or review every pending design and material order.
           </p>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg">
+        <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-full">
           <button
             type="button"
             onClick={() => setTab('daily')}
-            className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+            className={`px-4 py-1.5 text-xs font-bold rounded-full transition-colors ${
               tab === 'daily'
                 ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
                 : 'text-slate-600 dark:text-slate-400'
@@ -228,7 +230,7 @@ export function ReportsView({
           <button
             type="button"
             onClick={() => setTab('pending')}
-            className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+            className={`px-4 py-1.5 text-xs font-bold rounded-full transition-colors ${
               tab === 'pending'
                 ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
                 : 'text-slate-600 dark:text-slate-400'
@@ -240,19 +242,19 @@ export function ReportsView({
       </div>
 
       {tab === 'daily' ? (
-        <div className="space-y-5">
+        <div className="space-y-4 sm:space-y-5">
           {/* WhatsApp Share Box */}
-          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
+          <section className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_12px_rgba(15,23,42,0.03)] rounded-2xl p-4 sm:p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+              <div className="flex items-center gap-2.5">
+                <label className="text-xs font-bold text-slate-600 dark:text-slate-300">
                   Report Date
                 </label>
                 <input
                   type="date"
                   value={reportDate}
                   onChange={(e) => setReportDate(e.target.value)}
-                  className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 tabular-nums"
+                  className="h-9 px-3.5 text-xs font-semibold rounded-full border border-slate-200 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 tabular-nums focus:border-[#2D8B19] focus:bg-white focus:outline-none"
                 />
               </div>
 
@@ -260,7 +262,7 @@ export function ReportsView({
                 <button
                   type="button"
                   onClick={handleExportCsv}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors"
+                  className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold transition-colors"
                 >
                   <Download className="w-3.5 h-3.5" />
                   Pending CSV
@@ -268,7 +270,7 @@ export function ReportsView({
                 <button
                   type="button"
                   onClick={handleExportDispatchRegisterCsv}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300 text-xs font-semibold transition-colors"
+                  className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-full border border-emerald-200 dark:border-emerald-800/70 bg-[#EEFBF0] dark:bg-emerald-950/40 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/50 text-[#2D8B19] dark:text-emerald-300 text-xs font-bold transition-colors"
                 >
                   <Download className="w-3.5 h-3.5" />
                   Dispatch Register (Tally)
@@ -276,7 +278,7 @@ export function ReportsView({
                 <button
                   type="button"
                   onClick={handleCopyWhatsapp}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 text-white text-xs font-semibold transition-colors"
+                  className="h-9 inline-flex items-center gap-1.5 px-4 rounded-full bg-[#2D8B19] hover:bg-[#257314] dark:bg-emerald-600 text-white text-xs font-bold transition-colors shadow-xs"
                 >
                   {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                   {copied ? 'Copied!' : 'Copy WhatsApp Report'}
@@ -288,28 +290,28 @@ export function ReportsView({
               readOnly
               value={whatsappText}
               rows={7}
-              className="w-full px-3.5 py-2.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200"
+              className="w-full px-4 py-3 text-xs font-mono rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-[#F5F6F8] dark:bg-slate-950 text-slate-800 dark:text-slate-200"
             />
           </section>
 
           {/* Pipeline & Bottleneck Chart */}
-          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5">
+          <section className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_12px_rgba(15,23,42,0.03)] rounded-2xl p-4 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
               <div>
-                <h2 className="font-bold text-sm text-slate-900 dark:text-white">
+                <h2 className="font-extrabold font-display text-sm text-slate-900 dark:text-white">
                   Active Orders &amp; Delays by Stage
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   Spot bottlenecks across production and material stages
                 </p>
               </div>
-              <div className="flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
+              <div className="flex items-center gap-3 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-xs bg-sky-600" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#2D8B19]" />
                   Active
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-xs bg-red-600" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-red-600" />
                   Overdue
                 </span>
               </div>
@@ -346,7 +348,7 @@ export function ReportsView({
                       fontSize: '12px',
                     }}
                   />
-                  <Bar dataKey="active" fill="#0284c7" radius={[6, 6, 0, 0]} maxBarSize={30} />
+                  <Bar dataKey="active" fill="#2D8B19" radius={[6, 6, 0, 0]} maxBarSize={30} />
                   <Bar dataKey="overdue" fill="#dc2626" radius={[6, 6, 0, 0]} maxBarSize={30} />
                 </BarChart>
               </ResponsiveContainer>
@@ -355,7 +357,7 @@ export function ReportsView({
 
           {/* Party-wise Breakdown */}
           {dailyByParty.length === 0 ? (
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl py-12 text-center text-sm text-slate-500">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_12px_rgba(15,23,42,0.03)] rounded-2xl py-12 text-center text-sm text-slate-500">
               No active items or dispatches recorded for {formatShortDate(reportDate)}.
             </div>
           ) : (
@@ -363,16 +365,16 @@ export function ReportsView({
               {dailyByParty.map((grp) => (
                 <section
                   key={grp.party}
-                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden"
+                  className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_12px_rgba(15,23,42,0.03)] rounded-2xl overflow-hidden"
                 >
-                  <div className="px-5 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/70 dark:bg-slate-950/30">
-                    <h2 className="font-bold text-sm text-slate-900 dark:text-white">
+                  <div className="px-4 sm:px-5 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-[#FAFBFD] dark:bg-slate-950/30">
+                    <h2 className="font-extrabold font-display text-sm text-slate-900 dark:text-white">
                       {grp.party}
                       {workspaceScope === 'all' && grp.items[0] && getOrderType(grp.items[0]) === 'own'
                         ? ' · Own Company'
                         : ''}
                     </h2>
-                    <span className="text-xs text-slate-500 dark:text-slate-400">
+                    <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                       {grp.items.length} item(s)
                     </span>
                   </div>
@@ -385,7 +387,9 @@ export function ReportsView({
                         onClick={() => onSelectOrderItem(o)}
                         className="w-full p-3.5 text-left active:bg-slate-50 dark:active:bg-slate-800/60 flex items-start gap-3"
                       >
-                        <ProductThumb item={o} size="sm" enableZoom={false} />
+                        <div className="w-11 h-11 rounded-xl bg-[#F5F6F8] dark:bg-slate-800 flex items-center justify-center shrink-0 overflow-hidden p-0.5">
+                          <ProductThumb item={o} size="sm" enableZoom={false} />
+                        </div>
                         <div className="flex-1 min-w-0 space-y-0.5">
                           <div className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
                             {o.product}
@@ -393,7 +397,7 @@ export function ReportsView({
                           <div className="text-xs text-slate-500 tabular-nums">
                             {o.sec} · {o.qty.toLocaleString()} pcs
                           </div>
-                          <div className="text-xs font-medium text-sky-700 dark:text-sky-400">
+                          <div className="text-xs font-semibold text-[#2D8B19] dark:text-emerald-400">
                             {o.stage === 6
                               ? 'Dispatched'
                               : o.stage <= 1
@@ -485,14 +489,14 @@ export function ReportsView({
           )}
         </div>
       ) : (
-        <div className="space-y-5">
+        <div className="space-y-4 sm:space-y-5">
           {/* Design Pending */}
-          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-              <h2 className="font-bold text-sm text-slate-900 dark:text-white">
+          <section className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_12px_rgba(15,23,42,0.03)] rounded-2xl overflow-hidden">
+            <div className="px-4 sm:px-5 py-3.5 bg-[#FAFBFD] dark:bg-slate-950/30 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+              <h2 className="font-extrabold font-display text-sm text-slate-900 dark:text-white">
                 New Designs Pending ({designPending.length})
               </h2>
-              <span className="text-xs text-slate-500">7-day SLA tracked</span>
+              <span className="text-xs font-semibold text-slate-500">7-day SLA tracked</span>
             </div>
             {designPending.length === 0 ? (
               <div className="py-8 text-center text-sm text-slate-500">All designs complete.</div>
@@ -585,9 +589,9 @@ export function ReportsView({
 
           {/* Repeat Items Waiting */}
           {repeatPending.length > 0 && (
-            <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800">
-                <h2 className="font-bold text-sm text-slate-900 dark:text-white">
+            <section className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_12px_rgba(15,23,42,0.03)] rounded-2xl overflow-hidden">
+              <div className="px-4 sm:px-5 py-3.5 bg-[#FAFBFD] dark:bg-slate-950/30 border-b border-slate-100 dark:border-slate-800">
+                <h2 className="font-extrabold font-display text-sm text-slate-900 dark:text-white">
                   Repeat Items Waiting Packing Order ({repeatPending.length})
                 </h2>
               </div>
@@ -624,10 +628,10 @@ export function ReportsView({
             {matPendingByKey.map((group) => (
               <section
                 key={group.key}
-                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden"
+                className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_12px_rgba(15,23,42,0.03)] rounded-2xl overflow-hidden"
               >
-                <div className="px-5 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                  <h3 className="font-bold text-sm text-slate-900 dark:text-white">
+                <div className="px-4 sm:px-5 py-3 bg-[#FAFBFD] dark:bg-slate-950/30 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                  <h3 className="font-extrabold font-display text-sm text-slate-900 dark:text-white">
                     {group.label} Pending ({group.entries.length})
                   </h3>
                 </div>

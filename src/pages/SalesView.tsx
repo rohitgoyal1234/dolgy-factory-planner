@@ -162,11 +162,13 @@ export function SalesView({
   }
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="space-y-4 sm:space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-white">Total Sales</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
+          <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white font-display">
+            Total Sales
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
             Revenue overview across dispatched, ready-to-dispatch, and in-process orders.
           </p>
         </div>
@@ -175,7 +177,7 @@ export function SalesView({
           <select
             value={monthFilter}
             onChange={(e) => setMonthFilter(e.target.value)}
-            className="px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+            className="h-9 px-4 text-xs font-semibold rounded-full border border-slate-200/80 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-[0_1px_4px_rgba(15,23,42,0.03)] focus:border-[#2D8B19] focus:outline-none"
           >
             <option value="ALL">All Months</option>
             {months.map((m) => (
@@ -188,7 +190,7 @@ export function SalesView({
           <select
             value={partyFilter}
             onChange={(e) => setPartyFilter(e.target.value)}
-            className="min-h-[40px] md:min-h-0 px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+            className="h-9 px-4 text-xs font-semibold rounded-full border border-slate-200/80 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-[0_1px_4px_rgba(15,23,42,0.03)] focus:border-[#2D8B19] focus:outline-none"
           >
             <option value="ALL">All Parties</option>
             {partyNames.map((p) => (
@@ -217,7 +219,7 @@ export function SalesView({
                 ])
               )
             }
-            className="min-h-[40px] md:min-h-0 inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap"
+            className="h-9 inline-flex items-center gap-1.5 px-4 text-xs font-bold rounded-full border border-slate-200/80 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 shadow-[0_1px_4px_rgba(15,23,42,0.03)] transition-colors whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5" />
             Export CSV
@@ -226,8 +228,8 @@ export function SalesView({
       </div>
 
       {hasMoreOrders && (
-        <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="text-xs text-amber-900 dark:text-amber-200">
+        <div className="bg-[#FFF8EB] dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-900 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs font-medium text-amber-900 dark:text-amber-200">
             Showing all active orders + latest 500 historical items ({orders.length.toLocaleString()} loaded). Older dispatched orders exist in the database.
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -235,7 +237,7 @@ export function SalesView({
               type="button"
               disabled={loadingMoreOrders}
               onClick={() => void loadMoreOrders()}
-              className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-xs font-semibold text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/40 disabled:opacity-60"
+              className="px-3.5 py-1.5 rounded-full bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-xs font-bold text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/40 disabled:opacity-60"
             >
               {loadingMoreOrders ? 'Loading...' : 'Load 500 Older'}
             </button>
@@ -243,7 +245,7 @@ export function SalesView({
               type="button"
               disabled={loadingMoreOrders}
               onClick={() => void loadAllOrders()}
-              className="px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold disabled:opacity-60"
+              className="px-3.5 py-1.5 rounded-full bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold disabled:opacity-60"
             >
               {loadingMoreOrders ? 'Loading...' : 'Load All History'}
             </button>
@@ -253,82 +255,82 @@ export function SalesView({
 
       {/* Split banner when viewing All Factory */}
       {workspaceScope === 'all' && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3 flex items-center justify-between gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_10px_rgba(15,23,42,0.02)] rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3">
             <div>
-              <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                 Third-Party Manufacturing
               </div>
-              <div className="text-lg font-bold tabular-nums text-slate-900 dark:text-white">
+              <div className="text-lg font-extrabold font-display tabular-nums text-slate-900 dark:text-white">
                 {formatINR(summary.thirdPartySales, true)}
               </div>
             </div>
-            <span className="text-xs text-slate-500 dark:text-slate-400">Customer orders</span>
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Customer orders</span>
           </div>
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3 flex items-center justify-between gap-3">
+          <div className="bg-[#EEFBF0] dark:bg-emerald-950/30 border border-emerald-200/60 dark:border-emerald-900/50 shadow-[0_2px_10px_rgba(15,23,42,0.02)] rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3">
             <div>
-              <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              <div className="text-xs font-semibold text-slate-600 dark:text-slate-400">
                 Encyclo Group (Own Brands)
               </div>
-              <div className="text-lg font-bold tabular-nums text-sky-700 dark:text-sky-400">
+              <div className="text-lg font-extrabold font-display tabular-nums text-[#2D8B19] dark:text-emerald-400">
                 {formatINR(summary.ownSales, true)}
               </div>
             </div>
-            <span className="text-xs text-slate-500 dark:text-slate-400">In-house valuation</span>
+            <span className="text-xs font-medium text-slate-600 dark:text-slate-400">In-house valuation</span>
           </div>
         </div>
       )}
 
       {/* 5 Summary KPIs */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Total Booked</div>
-          <div className="text-xl font-bold tabular-nums mt-1">{formatINR(summary.totalSales, true)}</div>
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_10px_rgba(15,23,42,0.02)] rounded-2xl p-3.5 sm:p-4">
+          <div className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400">Total Booked</div>
+          <div className="text-lg sm:text-xl font-extrabold font-display tabular-nums mt-0.5">{formatINR(summary.totalSales, true)}</div>
         </div>
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Dispatched</div>
-          <div className="text-xl font-bold tabular-nums text-emerald-700 dark:text-emerald-400 mt-1">
+        <div className="bg-[#EEFBF0] dark:bg-emerald-950/30 border border-emerald-200/60 dark:border-emerald-900/50 shadow-[0_2px_10px_rgba(15,23,42,0.02)] rounded-2xl p-3.5 sm:p-4">
+          <div className="text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-slate-400">Dispatched</div>
+          <div className="text-lg sm:text-xl font-extrabold font-display tabular-nums text-[#2D8B19] dark:text-emerald-400 mt-0.5">
             {formatINR(summary.dispatchedSales, true)}
           </div>
         </div>
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Ready to Dispatch</div>
-          <div className="text-xl font-bold tabular-nums text-sky-700 dark:text-sky-400 mt-1">
+        <div className="bg-[#F4F0FF] dark:bg-violet-950/30 border border-violet-200/60 dark:border-violet-900/50 shadow-[0_2px_10px_rgba(15,23,42,0.02)] rounded-2xl p-3.5 sm:p-4">
+          <div className="text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-slate-400">Ready to Dispatch</div>
+          <div className="text-lg sm:text-xl font-extrabold font-display tabular-nums text-violet-700 dark:text-violet-400 mt-0.5">
             {formatINR(summary.readySales, true)}
           </div>
         </div>
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
-          <div className="text-xs text-slate-500 dark:text-slate-400">In Process</div>
-          <div className="text-xl font-bold tabular-nums text-amber-700 dark:text-amber-400 mt-1">
+        <div className="bg-[#FFF8EB] dark:bg-amber-950/30 border border-amber-200/60 dark:border-amber-900/50 shadow-[0_2px_10px_rgba(15,23,42,0.02)] rounded-2xl p-3.5 sm:p-4">
+          <div className="text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-slate-400">In Process</div>
+          <div className="text-lg sm:text-xl font-extrabold font-display tabular-nums text-amber-700 dark:text-amber-400 mt-0.5">
             {formatINR(summary.inProcessSales, true)}
           </div>
         </div>
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Orders Count</div>
-          <div className="text-xl font-bold tabular-nums mt-1">{summary.totalOrders}</div>
+        <div className="col-span-2 lg:col-span-1 bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_10px_rgba(15,23,42,0.02)] rounded-2xl p-3.5 sm:p-4">
+          <div className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400">Orders Count</div>
+          <div className="text-lg sm:text-xl font-extrabold font-display tabular-nums mt-0.5">{summary.totalOrders}</div>
         </div>
       </div>
 
       {/* Interactive Analytics Charts */}
       {byMonth.length > 0 && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <section className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
+          <section className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_12px_rgba(15,23,42,0.03)] rounded-2xl p-4 sm:p-5">
             <div className="flex items-center justify-between gap-2 mb-4">
               <div>
-                <h2 className="font-bold text-sm text-slate-900 dark:text-white">
+                <h2 className="font-extrabold font-display text-sm text-slate-900 dark:text-white">
                   Monthly Revenue Trend
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   Booked vs dispatched value across recent months
                 </p>
               </div>
-              <div className="flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+              <div className="flex items-center gap-3 text-[11px] font-semibold text-slate-500 dark:text-slate-400 shrink-0">
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-xs bg-sky-600" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-slate-800 dark:bg-slate-300" />
                   Booked
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-xs bg-emerald-600" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#2D8B19]" />
                   Dispatched
                 </span>
               </div>
@@ -372,16 +374,16 @@ export function SalesView({
                       fontSize: '12px',
                     }}
                   />
-                  <Bar dataKey="total" name="total" fill="#0284c7" radius={[6, 6, 0, 0]} maxBarSize={32} />
-                  <Bar dataKey="dispatched" name="dispatched" fill="#059669" radius={[6, 6, 0, 0]} maxBarSize={32} />
+                  <Bar dataKey="total" name="total" fill="#334155" radius={[6, 6, 0, 0]} maxBarSize={32} />
+                  <Bar dataKey="dispatched" name="dispatched" fill="#2D8B19" radius={[6, 6, 0, 0]} maxBarSize={32} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
           </section>
 
-          <section className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5">
+          <section className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_12px_rgba(15,23,42,0.03)] rounded-2xl p-4 sm:p-5">
             <div className="mb-4">
-              <h2 className="font-bold text-sm text-slate-900 dark:text-white">
+              <h2 className="font-extrabold font-display text-sm text-slate-900 dark:text-white">
                 Top Parties by Value
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -434,7 +436,7 @@ export function SalesView({
                       fontSize: '12px',
                     }}
                   />
-                  <Bar dataKey="total" fill="#0369a1" radius={[0, 6, 6, 0]} maxBarSize={22} />
+                  <Bar dataKey="total" fill="#2D8B19" radius={[0, 6, 6, 0]} maxBarSize={22} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -443,10 +445,10 @@ export function SalesView({
       )}
 
       {/* Month & Party Tables */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800">
-            <h2 className="font-bold text-sm text-slate-900 dark:text-white">Month-wise Sales</h2>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
+        <section className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_12px_rgba(15,23,42,0.03)] rounded-2xl overflow-hidden">
+          <div className="px-4 sm:px-5 py-3.5 bg-[#FAFBFD] dark:bg-slate-950/30 border-b border-slate-100 dark:border-slate-800">
+            <h2 className="font-extrabold font-display text-sm text-slate-900 dark:text-white">Month-wise Sales</h2>
           </div>
           {/* Mobile Month Cards */}
           <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
@@ -493,9 +495,9 @@ export function SalesView({
           </div>
         </section>
 
-        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800">
-            <h2 className="font-bold text-sm text-slate-900 dark:text-white">Party-wise Sales</h2>
+        <section className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_12px_rgba(15,23,42,0.03)] rounded-2xl overflow-hidden">
+          <div className="px-4 sm:px-5 py-3.5 bg-[#FAFBFD] dark:bg-slate-950/30 border-b border-slate-100 dark:border-slate-800">
+            <h2 className="font-extrabold font-display text-sm text-slate-900 dark:text-white">Party-wise Sales</h2>
           </div>
           {/* Mobile Party Cards */}
           <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
@@ -568,9 +570,9 @@ export function SalesView({
       </div>
 
       {/* Order-wise Breakdown */}
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800">
-          <h2 className="font-bold text-sm text-slate-900 dark:text-white">Order-wise Value</h2>
+      <section className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_12px_rgba(15,23,42,0.03)] rounded-2xl overflow-hidden">
+        <div className="px-4 sm:px-5 py-3.5 bg-[#FAFBFD] dark:bg-slate-950/30 border-b border-slate-100 dark:border-slate-800">
+          <h2 className="font-extrabold font-display text-sm text-slate-900 dark:text-white">Order-wise Value</h2>
         </div>
         {/* Mobile Order Cards */}
         <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">

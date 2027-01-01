@@ -313,7 +313,7 @@ export function MastersView({
 
   if (!canEditParty) {
     return (
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl py-14 text-center text-sm text-slate-500">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_12px_rgba(15,23,42,0.03)] rounded-2xl py-14 text-center text-sm text-slate-500 dark:text-slate-400">
         You do not have permission to edit Masters.
       </div>
     );
@@ -323,8 +323,10 @@ export function MastersView({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-white">Factory Masters</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
+          <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white font-display">
+            Factory Masters
+          </h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
             Manage customer parties, product catalog, factory sections, and packing material vendors.
           </p>
         </div>
@@ -332,7 +334,7 @@ export function MastersView({
         <button
           type="button"
           onClick={openAdd}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 text-white text-sm font-semibold transition-colors"
+          className="inline-flex items-center gap-1.5 h-10 px-5 rounded-full bg-[#2D8B19] hover:bg-[#257314] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-sm font-bold transition-colors shadow-xs"
         >
           <Plus className="w-4 h-4" />
           Add {tab === 'party' ? 'Party' : tab === 'product' ? 'Product' : tab === 'section' ? 'Section' : 'Vendor'}
@@ -341,7 +343,7 @@ export function MastersView({
 
       {/* Tabs + Search */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg">
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 rounded-full shadow-[0_2px_10px_rgba(15,23,42,0.03)]">
           {availableTabs.map((t) => (
             <button
               key={t.id}
@@ -351,10 +353,10 @@ export function MastersView({
                 setFormOpen(false);
                 resetForm();
               }}
-              className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+              className={`h-8 px-4 text-xs font-bold rounded-full transition-colors ${
                 tab === t.id
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400'
+                  ? 'bg-[#2D8B19] dark:bg-emerald-600 text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               {t.label}
@@ -363,19 +365,19 @@ export function MastersView({
         </div>
 
         <div className="relative w-full sm:w-72">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
             placeholder={`Search ${tab}...`}
-            className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 focus:border-sky-600 focus:outline-none"
+            className="w-full h-10 pl-10 pr-4 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-white dark:bg-slate-900 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none shadow-[0_2px_8px_rgba(15,23,42,0.02)]"
           />
         </div>
       </div>
 
       {tab === 'party' && (
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
           {(
             [
               { id: 'all', label: `All (${partyCounts.total})` },
@@ -387,10 +389,10 @@ export function MastersView({
               key={f.id}
               type="button"
               onClick={() => setPartyTypeFilter(f.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+              className={`h-8 px-3.5 rounded-full text-xs font-bold border transition-colors ${
                 partyTypeFilter === f.id
-                  ? 'border-sky-700 bg-sky-50 dark:bg-sky-950/50 text-sky-800 dark:text-sky-300'
-                  : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  ? 'border-[#2D8B19] bg-[#EEFBF0] dark:bg-emerald-950/50 text-[#2D8B19] dark:text-emerald-300 dark:border-emerald-700'
+                  : 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               {f.label}
@@ -403,9 +405,9 @@ export function MastersView({
       {formOpen && (
         <form
           onSubmit={handleSubmit}
-          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4"
+          className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_12px_rgba(15,23,42,0.03)] rounded-2xl p-5 sm:p-6 space-y-4"
         >
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
             <h2 className="font-bold text-base text-slate-900 dark:text-white">
               {editId ? 'Edit' : 'Add New'}{' '}
               {tab === 'party' ? 'Party' : tab === 'product' ? 'Product' : tab === 'section' ? 'Section' : 'Vendor'}
@@ -423,7 +425,7 @@ export function MastersView({
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-950 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none"
                 />
               </div>
               <div>
@@ -433,7 +435,7 @@ export function MastersView({
                 <select
                   value={companyType}
                   onChange={(e) => setCompanyType(e.target.value as CompanyType)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-950 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none"
                 >
                   <option value="third_party">Third-Party Customer</option>
                   <option value="own">Own Company (Encyclo Group)</option>
@@ -447,7 +449,7 @@ export function MastersView({
                   type="text"
                   value={person}
                   onChange={(e) => setPerson(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-950 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none"
                 />
               </div>
               <div>
@@ -458,7 +460,7 @@ export function MastersView({
                   type="text"
                   value={mobile}
                   onChange={(e) => setMobile(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-950 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none"
                 />
               </div>
               <div>
@@ -469,7 +471,7 @@ export function MastersView({
                   type="text"
                   value={wa}
                   onChange={(e) => setWa(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-950 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none"
                 />
               </div>
               <div>
@@ -480,7 +482,7 @@ export function MastersView({
                   type="text"
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-950 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none"
                 />
               </div>
               <div>
@@ -491,7 +493,7 @@ export function MastersView({
                   type="text"
                   value={stateVal}
                   onChange={(e) => setStateVal(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-950 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none"
                 />
               </div>
               <div>
@@ -502,7 +504,7 @@ export function MastersView({
                   type="text"
                   value={gst}
                   onChange={(e) => setGst(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 uppercase"
+                  className="w-full px-3 py-2 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-950 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none uppercase"
                 />
               </div>
               <div>
@@ -513,7 +515,7 @@ export function MastersView({
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-950 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none"
                 />
               </div>
               <div>
@@ -524,7 +526,7 @@ export function MastersView({
                   type="text"
                   value={addr}
                   onChange={(e) => setAddr(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-950 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none"
                 />
               </div>
             </div>
@@ -541,7 +543,7 @@ export function MastersView({
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-950 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none"
                 />
               </div>
               <div>
@@ -551,7 +553,7 @@ export function MastersView({
                 <select
                   value={sec}
                   onChange={(e) => setSec(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-950 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none"
                 >
                   {[...new Set([...activeSectionNames, sec])].map((s) => (
                     <option key={s} value={s}>
@@ -568,7 +570,7 @@ export function MastersView({
                   type="text"
                   value={brand}
                   onChange={(e) => setBrand(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-950 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none"
                 />
               </div>
               <div>
@@ -580,7 +582,7 @@ export function MastersView({
                   value={pack}
                   onChange={(e) => setPack(e.target.value)}
                   placeholder="e.g. 200ml"
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-950 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none"
                 />
               </div>
               <div>
@@ -592,7 +594,7 @@ export function MastersView({
                   value={cont}
                   onChange={(e) => setCont(e.target.value)}
                   placeholder="e.g. Amber PET Bottle"
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-950 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none"
                 />
               </div>
               <div>
@@ -605,7 +607,7 @@ export function MastersView({
                   step="0.01"
                   value={rate}
                   onChange={(e) => setRate(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 tabular-nums"
+                  className="w-full px-3 py-2 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-950 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none tabular-nums"
                 />
               </div>
               <div>
@@ -618,7 +620,7 @@ export function MastersView({
                   step="0.01"
                   value={mrp}
                   onChange={(e) => setMrp(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 tabular-nums"
+                  className="w-full px-3 py-2 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-950 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none tabular-nums"
                 />
               </div>
               <div>
@@ -629,7 +631,7 @@ export function MastersView({
                   type="text"
                   value={lab}
                   onChange={(e) => setLab(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-950 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none"
                 />
               </div>
               <div>
@@ -640,7 +642,7 @@ export function MastersView({
                   type="text"
                   value={outSpec}
                   onChange={(e) => setOutSpec(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-950 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none"
                 />
               </div>
               <div className="sm:col-span-2">
@@ -652,7 +654,7 @@ export function MastersView({
                   value={pk}
                   onChange={(e) => setPk(e.target.value)}
                   placeholder="Label, Outer, Bottle, Cap"
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-950 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none"
                 />
               </div>
             </div>
@@ -669,7 +671,7 @@ export function MastersView({
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-950 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none"
                 />
               </div>
               <div>
@@ -682,7 +684,7 @@ export function MastersView({
                   onChange={(e) => setSecCode(e.target.value)}
                   placeholder="e.g. SYR"
                   maxLength={10}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 uppercase"
+                  className="w-full px-3 py-2 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-950 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none uppercase"
                 />
               </div>
               <div>
@@ -693,7 +695,7 @@ export function MastersView({
                   type="text"
                   value={secDesc}
                   onChange={(e) => setSecDesc(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-950 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none"
                 />
               </div>
             </div>
@@ -710,7 +712,7 @@ export function MastersView({
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-950 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none"
                 />
               </div>
               <div>
@@ -722,7 +724,7 @@ export function MastersView({
                   value={vendorMat}
                   onChange={(e) => setVendorMat(e.target.value)}
                   placeholder="Label, Outer, Sleeve, Tube, Bottle, Cap, Jar"
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-950 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none"
                 />
               </div>
               <div>
@@ -735,7 +737,7 @@ export function MastersView({
                   max="365"
                   value={vendorDays}
                   onChange={(e) => setVendorDays(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 tabular-nums"
+                  className="w-full px-3 py-2 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-950 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none tabular-nums"
                 />
               </div>
               <div>
@@ -746,7 +748,7 @@ export function MastersView({
                   type="text"
                   value={person}
                   onChange={(e) => setPerson(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-950 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none"
                 />
               </div>
               <div>
@@ -757,7 +759,7 @@ export function MastersView({
                   type="text"
                   value={mobile}
                   onChange={(e) => setMobile(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-950 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none"
                 />
               </div>
               <div>
@@ -768,17 +770,17 @@ export function MastersView({
                   type="text"
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-950 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none"
                 />
               </div>
             </div>
           )}
 
-          <div className="flex items-center gap-3 pt-2">
+          <div className="flex items-center gap-2.5 pt-2">
             <button
               type="submit"
               disabled={saving}
-              className="px-4 py-2 rounded-lg bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 text-white text-sm font-semibold disabled:opacity-60"
+              className="h-10 px-5 rounded-full bg-[#2D8B19] hover:bg-[#257314] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-sm font-bold disabled:opacity-60 transition-colors"
             >
               {saving ? 'Saving...' : editId ? 'Save Changes' : 'Save Record'}
             </button>
@@ -788,7 +790,7 @@ export function MastersView({
                 setFormOpen(false);
                 resetForm();
               }}
-              className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-sm font-medium"
+              className="h-10 px-5 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
             >
               Cancel
             </button>
@@ -797,7 +799,7 @@ export function MastersView({
       )}
 
       {/* Tables */}
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_12px_rgba(15,23,42,0.03)] rounded-2xl overflow-hidden">
         {tab === 'party' && (
           <>
             {/* Mobile Party Cards */}
@@ -824,11 +826,11 @@ export function MastersView({
                           </div>
                         )}
                       </div>
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
                           onClick={() => openEditParty(p)}
-                          className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                          className="h-9 w-9 flex items-center justify-center rounded-full bg-[#F5F6F8] dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-[#2D8B19]"
                           aria-label={`Edit ${p.name}`}
                         >
                           <Edit3 className="w-4 h-4" />
@@ -842,20 +844,20 @@ export function MastersView({
                               showToast(formatFirestoreErrorMessage(err, 'Failed to update status'), 'error');
                             }
                           }}
-                          className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                          className="h-9 w-9 flex items-center justify-center rounded-full bg-[#F5F6F8] dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700 text-slate-600 dark:text-slate-300"
                           aria-label={p.active ? `Deactivate ${p.name}` : `Activate ${p.name}`}
                         >
                           <Power className="w-4 h-4" />
                         </button>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 text-xs font-semibold pt-1">
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold pt-1">
                       <button
                         type="button"
                         onClick={() =>
                           onOpenDrilldown({ title: `${p.name} — All Orders`, items: partyOrders })
                         }
-                        className="px-2.5 py-1.5 rounded-lg bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-400 tabular-nums"
+                        className="px-3 py-1 rounded-full bg-[#F5F6F8] dark:bg-slate-800 text-slate-700 dark:text-slate-200 tabular-nums"
                       >
                         All ({partyOrders.length})
                       </button>
@@ -864,7 +866,7 @@ export function MastersView({
                         onClick={() =>
                           onOpenDrilldown({ title: `${p.name} — Pending`, items: pending })
                         }
-                        className="px-2.5 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 tabular-nums"
+                        className="px-3 py-1 rounded-full bg-[#FFF8EB] dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 tabular-nums"
                       >
                         Pending ({pending.length})
                       </button>
@@ -873,7 +875,7 @@ export function MastersView({
                         onClick={() =>
                           onOpenDrilldown({ title: `${p.name} — Dispatched`, items: dispatched })
                         }
-                        className="px-2.5 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 tabular-nums"
+                        className="px-3 py-1 rounded-full bg-[#EEFBF0] dark:bg-emerald-950/40 text-[#2D8B19] dark:text-emerald-300 tabular-nums"
                       >
                         Done ({dispatched.length})
                       </button>
@@ -886,8 +888,8 @@ export function MastersView({
             {/* Desktop Party Table */}
             <div className="hidden md:block overflow-x-auto max-h-[65vh]">
               <table className="w-full text-left text-sm">
-                <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-950">
-                  <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-500">
+                <thead className="sticky top-0 z-10 bg-[#FAFBFD] dark:bg-slate-950">
+                  <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-semibold text-slate-500 dark:text-slate-400">
                     <th className="py-3 px-4">Party Name</th>
                     <th className="py-3 px-4">Contact</th>
                     <th className="py-3 px-4">City / State</th>
@@ -902,14 +904,14 @@ export function MastersView({
                     const pending = partyOrders.filter(isActiveItem);
                     const dispatched = partyOrders.filter((o) => o.stage === 6);
                     return (
-                      <tr key={p.id} className={!p.active ? 'opacity-50' : ''}>
-                        <td className="py-3 px-4">
+                      <tr key={p.id} className={`hover:bg-[#FAFBFD] dark:hover:bg-slate-800/40 transition-colors ${!p.active ? 'opacity-50' : ''}`}>
+                        <td className="py-3.5 px-4">
                           <div className="font-semibold text-slate-900 dark:text-white">{p.name}</div>
                           <div className="text-xs text-slate-500">
                             <span
                               className={
                                 getPartyType(p) === 'own'
-                                  ? 'text-sky-700 dark:text-sky-400 font-medium'
+                                  ? 'text-[#2D8B19] dark:text-emerald-400 font-semibold'
                                   : ''
                               }
                             >
@@ -918,21 +920,21 @@ export function MastersView({
                             {p.gst ? ` · GST: ${p.gst}` : ''}
                           </div>
                         </td>
-                        <td className="py-3 px-4 text-xs text-slate-600 dark:text-slate-300">
+                        <td className="py-3.5 px-4 text-xs text-slate-600 dark:text-slate-300">
                           <div>{p.person || '—'}</div>
                           <div className="tabular-nums">{p.mobile || ''}</div>
                         </td>
-                        <td className="py-3 px-4 text-xs text-slate-600 dark:text-slate-300">
+                        <td className="py-3.5 px-4 text-xs text-slate-600 dark:text-slate-300">
                           {[p.city, p.state].filter(Boolean).join(', ') || '—'}
                         </td>
-                        <td className="py-3 px-4">
-                          <div className="flex flex-wrap gap-2 text-xs font-semibold">
+                        <td className="py-3.5 px-4">
+                          <div className="flex flex-wrap gap-1.5 text-xs font-bold">
                             <button
                               type="button"
                               onClick={() =>
                                 onOpenDrilldown({ title: `${p.name} — All Orders`, items: partyOrders })
                               }
-                              className="text-sky-700 dark:text-sky-400 hover:underline"
+                              className="px-2.5 py-0.5 rounded-full bg-[#F5F6F8] dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 tabular-nums"
                             >
                               All ({partyOrders.length})
                             </button>
@@ -941,7 +943,7 @@ export function MastersView({
                               onClick={() =>
                                 onOpenDrilldown({ title: `${p.name} — Pending`, items: pending })
                               }
-                              className="text-amber-700 dark:text-amber-400 hover:underline"
+                              className="px-2.5 py-0.5 rounded-full bg-[#FFF8EB] dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 hover:bg-amber-100/80 tabular-nums"
                             >
                               Pending ({pending.length})
                             </button>
@@ -950,22 +952,28 @@ export function MastersView({
                               onClick={() =>
                                 onOpenDrilldown({ title: `${p.name} — Dispatched`, items: dispatched })
                               }
-                              className="text-emerald-700 dark:text-emerald-400 hover:underline"
+                              className="px-2.5 py-0.5 rounded-full bg-[#EEFBF0] dark:bg-emerald-950/40 text-[#2D8B19] dark:text-emerald-300 hover:bg-emerald-100/80 tabular-nums"
                             >
                               Dispatched ({dispatched.length})
                             </button>
                           </div>
                         </td>
-                        <td className="py-3 px-4 text-xs font-semibold">
-                          <span className={p.active ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-400'}>
+                        <td className="py-3.5 px-4 text-xs font-bold">
+                          <span
+                            className={`inline-flex px-2.5 py-0.5 rounded-full ${
+                              p.active
+                                ? 'bg-[#EEFBF0] dark:bg-emerald-950/50 text-[#2D8B19] dark:text-emerald-300'
+                                : 'bg-[#F5F6F8] dark:bg-slate-800 text-slate-400'
+                            }`}
+                          >
                             {p.active ? 'Active' : 'Inactive'}
                           </span>
                         </td>
-                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <td className="py-3.5 px-4 text-right whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() => openEditParty(p)}
-                            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 mr-1"
+                            className="p-2 rounded-full text-slate-500 hover:bg-[#F5F6F8] dark:hover:bg-slate-800 hover:text-[#2D8B19] mr-1 transition-colors"
                             title="Edit"
                           >
                             <Edit3 className="w-4 h-4" />
@@ -979,7 +987,7 @@ export function MastersView({
                                 showToast(formatFirestoreErrorMessage(err, 'Failed to update status'), 'error');
                               }
                             }}
-                            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                            className="p-2 rounded-full text-slate-500 hover:bg-[#F5F6F8] dark:hover:bg-slate-800 transition-colors"
                             title={p.active ? 'Deactivate' : 'Activate'}
                           >
                             <Power className="w-4 h-4" />
@@ -1026,7 +1034,7 @@ export function MastersView({
                     <button
                       type="button"
                       onClick={() => openEditProduct(p)}
-                      className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                      className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-full bg-[#F5F6F8] dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700 text-slate-600 dark:text-slate-300"
                       aria-label={`Edit ${p.name}`}
                     >
                       <Edit3 className="w-4 h-4" />
@@ -1040,7 +1048,7 @@ export function MastersView({
                           showToast(formatFirestoreErrorMessage(err, 'Failed to update status'), 'error');
                         }
                       }}
-                      className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                      className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-full bg-[#F5F6F8] dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700 text-slate-600 dark:text-slate-300"
                       aria-label={p.active ? `Deactivate ${p.name}` : `Activate ${p.name}`}
                     >
                       <Power className="w-4 h-4" />
@@ -1053,8 +1061,8 @@ export function MastersView({
             {/* Desktop Product Table */}
             <div className="hidden md:block overflow-x-auto max-h-[65vh]">
               <table className="w-full text-left text-sm">
-                <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-950">
-                  <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-500">
+                <thead className="sticky top-0 z-10 bg-[#FAFBFD] dark:bg-slate-950">
+                  <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-semibold text-slate-500 dark:text-slate-400">
                     <th className="py-3 px-4">Product Name</th>
                     <th className="py-3 px-4">Section</th>
                     <th className="py-3 px-4">Pack & Container</th>
@@ -1096,7 +1104,7 @@ export function MastersView({
                         <button
                           type="button"
                           onClick={() => openEditProduct(p)}
-                          className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 mr-1"
+                          className="p-2 rounded-full text-slate-500 hover:bg-[#F5F6F8] dark:hover:bg-slate-800 transition-colors mr-1"
                           title="Edit"
                         >
                           <Edit3 className="w-4 h-4" />
@@ -1110,7 +1118,7 @@ export function MastersView({
                               showToast(formatFirestoreErrorMessage(err, 'Failed to update status'), 'error');
                             }
                           }}
-                          className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                          className="p-2 rounded-full text-slate-500 hover:bg-[#F5F6F8] dark:hover:bg-slate-800 transition-colors"
                           title={p.active ? 'Deactivate' : 'Activate'}
                         >
                           <Power className="w-4 h-4" />
@@ -1143,7 +1151,7 @@ export function MastersView({
                     <button
                       type="button"
                       onClick={() => openEditSection(s)}
-                      className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                      className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-full bg-[#F5F6F8] dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700 text-slate-600 dark:text-slate-300"
                       aria-label={`Edit ${s.name}`}
                     >
                       <Edit3 className="w-4 h-4" />
@@ -1157,7 +1165,7 @@ export function MastersView({
                           showToast(formatFirestoreErrorMessage(err, 'Failed to update status'), 'error');
                         }
                       }}
-                      className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                      className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-full bg-[#F5F6F8] dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700 text-slate-600 dark:text-slate-300"
                       aria-label={s.active ? `Deactivate ${s.name}` : `Activate ${s.name}`}
                     >
                       <Power className="w-4 h-4" />
@@ -1171,7 +1179,7 @@ export function MastersView({
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead>
-                  <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-500 bg-slate-50/70 dark:bg-slate-950/30">
+                  <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-semibold text-slate-500 dark:text-slate-400 bg-[#FAFBFD] dark:bg-slate-950">
                     <th className="py-3 px-4">Section</th>
                     <th className="py-3 px-4">Code</th>
                     <th className="py-3 px-4">Description</th>
@@ -1181,12 +1189,18 @@ export function MastersView({
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {filteredSections.map((s) => (
-                    <tr key={s.id} className={!s.active ? 'opacity-50' : ''}>
-                      <td className="py-3 px-4 font-semibold text-slate-900 dark:text-white">{s.name}</td>
-                      <td className="py-3 px-4 font-mono text-xs">{s.code}</td>
-                      <td className="py-3 px-4 text-xs text-slate-500">{s.desc || '—'}</td>
-                      <td className="py-3 px-4 text-xs font-semibold">
-                        <span className={s.active ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-400'}>
+                    <tr key={s.id} className={`hover:bg-[#FAFBFD] dark:hover:bg-slate-800/40 transition-colors ${!s.active ? 'opacity-50' : ''}`}>
+                      <td className="py-3.5 px-4 font-semibold text-slate-900 dark:text-white">{s.name}</td>
+                      <td className="py-3.5 px-4 font-mono text-xs">{s.code}</td>
+                      <td className="py-3.5 px-4 text-xs text-slate-500">{s.desc || '—'}</td>
+                      <td className="py-3.5 px-4 text-xs font-bold">
+                        <span
+                          className={`inline-flex px-2.5 py-0.5 rounded-full ${
+                            s.active
+                              ? 'bg-[#EEFBF0] dark:bg-emerald-950/50 text-[#2D8B19] dark:text-emerald-300'
+                              : 'bg-[#F5F6F8] dark:bg-slate-800 text-slate-400'
+                          }`}
+                        >
                           {s.active ? 'Active' : 'Inactive'}
                         </span>
                       </td>
@@ -1194,7 +1208,7 @@ export function MastersView({
                         <button
                           type="button"
                           onClick={() => openEditSection(s)}
-                          className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 mr-1"
+                          className="p-2 rounded-full text-slate-500 hover:bg-[#F5F6F8] dark:hover:bg-slate-800 transition-colors mr-1"
                           title="Edit"
                         >
                           <Edit3 className="w-4 h-4" />
@@ -1208,7 +1222,7 @@ export function MastersView({
                               showToast(formatFirestoreErrorMessage(err, 'Failed to update status'), 'error');
                             }
                           }}
-                          className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                          className="p-2 rounded-full text-slate-500 hover:bg-[#F5F6F8] dark:hover:bg-slate-800 transition-colors"
                           title={s.active ? 'Deactivate' : 'Activate'}
                         >
                           <Power className="w-4 h-4" />
@@ -1247,7 +1261,7 @@ export function MastersView({
                       <button
                         type="button"
                         onClick={() => openEditVendor(v)}
-                        className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                        className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-full bg-[#F5F6F8] dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700 text-slate-600 dark:text-slate-300"
                         aria-label={`Edit ${v.name}`}
                       >
                         <Edit3 className="w-4 h-4" />
@@ -1261,7 +1275,7 @@ export function MastersView({
                             showToast(formatFirestoreErrorMessage(err, 'Failed to update status'), 'error');
                           }
                         }}
-                        className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                        className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-full bg-[#F5F6F8] dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700 text-slate-600 dark:text-slate-300"
                         aria-label={v.active ? `Deactivate ${v.name}` : `Activate ${v.name}`}
                       >
                         <Power className="w-4 h-4" />
@@ -1272,7 +1286,7 @@ export function MastersView({
                     <button
                       type="button"
                       onClick={() => onNavigate('vendor-history')}
-                      className="text-xs font-semibold text-sky-700 dark:text-sky-400 hover:underline"
+                      className="text-xs font-bold text-[#2D8B19] dark:text-emerald-400 hover:underline"
                     >
                       View vendor history →
                     </button>
@@ -1284,8 +1298,8 @@ export function MastersView({
             {/* Desktop Vendor Table */}
             <div className="hidden md:block overflow-x-auto max-h-[65vh]">
               <table className="w-full text-left text-sm">
-                <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-950">
-                  <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-500">
+                <thead className="sticky top-0 z-10 bg-[#FAFBFD] dark:bg-slate-950">
+                  <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-semibold text-slate-500 dark:text-slate-400">
                     <th className="py-3 px-4">Vendor Name</th>
                     <th className="py-3 px-4">Materials</th>
                     <th className="py-3 px-4 text-right">Lead Time</th>
@@ -1311,7 +1325,7 @@ export function MastersView({
                           <button
                             type="button"
                             onClick={() => onNavigate('vendor-history')}
-                            className="text-xs font-semibold text-sky-700 dark:text-sky-400 hover:underline"
+                            className="text-xs font-bold text-[#2D8B19] dark:text-emerald-400 hover:underline"
                           >
                             Vendor history →
                           </button>
@@ -1321,7 +1335,7 @@ export function MastersView({
                         <button
                           type="button"
                           onClick={() => openEditVendor(v)}
-                          className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 mr-1"
+                          className="p-2 rounded-full text-slate-500 hover:bg-[#F5F6F8] dark:hover:bg-slate-800 transition-colors mr-1"
                           title="Edit"
                         >
                           <Edit3 className="w-4 h-4" />
@@ -1335,7 +1349,7 @@ export function MastersView({
                               showToast(formatFirestoreErrorMessage(err, 'Failed to update status'), 'error');
                             }
                           }}
-                          className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                          className="p-2 rounded-full text-slate-500 hover:bg-[#F5F6F8] dark:hover:bg-slate-800 transition-colors"
                           title={v.active ? 'Deactivate' : 'Activate'}
                         >
                           <Power className="w-4 h-4" />

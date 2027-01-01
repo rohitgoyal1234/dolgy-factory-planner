@@ -100,7 +100,7 @@ export function TeamAccessView() {
 
   if (!can('admin')) {
     return (
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl py-16 text-center space-y-2">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_12px_rgba(15,23,42,0.03)] rounded-2xl py-16 text-center space-y-2">
         <ShieldAlert className="w-8 h-8 text-slate-400 mx-auto" />
         <div className="text-sm font-semibold text-slate-700 dark:text-slate-300">
           Admin permission required
@@ -223,16 +223,16 @@ export function TeamAccessView() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-white">
+          <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white font-display">
             Team &amp; Access Control
           </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
             Create Mobile Number, Name, Password &amp; Role, and edit, pause, or remove login access anytime.
           </p>
         </div>
         <div className="flex items-center gap-2">
           <PWAInstallButton />
-          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 px-3 py-1.5 rounded-lg">
+          <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#2D8B19] dark:text-emerald-300 bg-[#EEFBF0] dark:bg-emerald-950/50 border border-emerald-200/80 dark:border-emerald-900 px-3.5 py-2 rounded-full">
             <ShieldCheck className="w-4 h-4" />
             Live &amp; Secure
           </div>
@@ -241,21 +241,21 @@ export function TeamAccessView() {
 
       {/* One-time Share Credentials Card (Memory-only, never saved in DB) */}
       {createdCredentials && (
-        <section className="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 rounded-xl p-5 space-y-3">
+        <section className="bg-[#EEFBF0] dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-2xl p-5 space-y-3 shadow-[0_2px_12px_rgba(15,23,42,0.03)]">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300 font-bold text-sm">
+            <div className="flex items-center gap-2 text-[#2D8B19] dark:text-emerald-300 font-bold text-sm">
               <CheckCircle2 className="w-4 h-4" />
               Login Created for {createdCredentials.name}
             </div>
             <button
               type="button"
               onClick={() => setCreatedCredentials(null)}
-              className="text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:underline"
+              className="text-xs font-bold text-[#2D8B19] dark:text-emerald-300 hover:underline"
             >
               Done / Hide Password
             </button>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm bg-white dark:bg-slate-900 rounded-lg p-3.5 border border-emerald-200 dark:border-emerald-900">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm bg-white dark:bg-slate-900 rounded-xl p-3.5 border border-emerald-200/80 dark:border-emerald-900">
             <div>
               <div className="text-[11px] text-slate-500">Mobile Number</div>
               <div className="font-bold tabular-nums text-slate-900 dark:text-white">
@@ -270,19 +270,19 @@ export function TeamAccessView() {
             </div>
             <div>
               <div className="text-[11px] text-slate-500">Role</div>
-              <div className="font-bold text-sky-700 dark:text-sky-400">
+              <div className="font-bold text-[#2D8B19] dark:text-emerald-400">
                 {createdCredentials.role}
               </div>
             </div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs text-emerald-800 dark:text-emerald-300">
+            <p className="text-xs text-emerald-900/80 dark:text-emerald-300">
               Share this Mobile Number and Password with the user. Passwords are encrypted and never saved in plain text.
             </p>
             <button
               type="button"
               onClick={handleCopyCredentials}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold"
+              className="inline-flex items-center gap-1.5 h-9 px-4 rounded-full bg-[#2D8B19] hover:bg-[#257314] dark:bg-emerald-600 text-white text-xs font-bold transition-colors"
             >
               {copiedCreds ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
               {copiedCreds ? 'Copied!' : 'Copy Login Details'}
@@ -293,7 +293,7 @@ export function TeamAccessView() {
 
       {/* Pending Approvals Alert Section */}
       {pendingApprovals.length > 0 && (
-        <section className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 rounded-xl p-5 space-y-3">
+        <section className="bg-[#FFF8EB] dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 rounded-2xl p-5 space-y-3 shadow-[0_2px_12px_rgba(15,23,42,0.03)]">
           <div className="text-sm font-bold text-amber-900 dark:text-amber-300">
             Waiting for Approval ({pendingApprovals.length})
           </div>
@@ -308,7 +308,7 @@ export function TeamAccessView() {
                   <button
                     type="button"
                     onClick={() => openEdit(u)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-sky-700 text-white text-xs font-semibold"
+                    className="inline-flex items-center gap-1.5 h-9 px-4 rounded-full bg-[#2D8B19] hover:bg-[#257314] dark:bg-emerald-600 text-white text-xs font-bold"
                   >
                     <Check className="w-3.5 h-3.5" />
                     Approve &amp; Set Role
@@ -316,7 +316,7 @@ export function TeamAccessView() {
                   <button
                     type="button"
                     onClick={() => setConfirmRemoveUser(u)}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-red-200 dark:border-red-900 text-red-600 hover:bg-red-100 dark:hover:bg-red-900/40 text-xs font-semibold"
+                    className="inline-flex items-center gap-1 h-9 px-3.5 rounded-full bg-[#FFF3F3] dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-red-600 dark:text-red-400 hover:bg-red-100/80 dark:hover:bg-red-900/40 text-xs font-bold"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     Remove
@@ -331,17 +331,19 @@ export function TeamAccessView() {
       {/* Create Login Form: Name + Mobile Number + Password + Role */}
       <form
         onSubmit={handleCreateEmployeeSubmit}
-        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4"
+        className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_12px_rgba(15,23,42,0.03)] rounded-2xl p-5 sm:p-6 space-y-4"
       >
-        <div>
+        <div className="pb-2 border-b border-slate-100 dark:border-slate-800">
           <h2 className="font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
-            <KeyRound className="w-4 h-4 text-sky-700 dark:text-sky-400" />
+            <span className="w-8 h-8 rounded-full bg-[#EEFBF0] dark:bg-emerald-950/50 text-[#2D8B19] dark:text-emerald-400 flex items-center justify-center">
+              <KeyRound className="w-4 h-4" />
+            </span>
             Create Mobile Login (Name, Mobile No, Password &amp; Role)
           </h2>
         </div>
 
         {createError && (
-          <div className="p-3.5 rounded-lg bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 text-xs text-red-800 dark:text-red-200 space-y-1.5">
+          <div className="p-3.5 rounded-xl bg-[#FFF3F3] dark:bg-red-950/50 border border-red-200 dark:border-red-900 text-xs text-red-800 dark:text-red-200 space-y-1.5">
             <div className="font-semibold">{createError}</div>
             {createError.toLowerCase().includes('firebase console') && (
               <div className="text-red-700 dark:text-red-300">
@@ -372,7 +374,7 @@ export function TeamAccessView() {
               value={empName}
               onChange={(e) => setEmpName(e.target.value)}
               placeholder="e.g. Ramesh Sharma"
-              className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+              className="w-full px-3 py-2 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-950 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none"
             />
           </div>
 
@@ -387,7 +389,7 @@ export function TeamAccessView() {
               value={empPhone}
               onChange={(e) => setEmpPhone(e.target.value)}
               placeholder="9876543210"
-              className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 tabular-nums"
+              className="w-full px-3 py-2 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-950 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none tabular-nums"
             />
           </div>
 
@@ -403,7 +405,7 @@ export function TeamAccessView() {
                   minLength={6}
                   value={empPassword}
                   onChange={(e) => setEmpPassword(e.target.value)}
-                  className="w-full pl-3 pr-8 py-2 text-sm font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  className="w-full pl-3 pr-8 py-2 text-sm font-mono rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-950 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none"
                 />
                 <button
                   type="button"
@@ -417,7 +419,7 @@ export function TeamAccessView() {
               <button
                 type="button"
                 onClick={() => setEmpPassword(generateStrongPassword())}
-                className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                className="h-10 w-10 flex items-center justify-center rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 shrink-0"
                 title="Generate new password"
               >
                 <RefreshCw className="w-4 h-4" />
@@ -432,7 +434,7 @@ export function TeamAccessView() {
             <select
               value={empRole}
               onChange={(e) => handleRolePresetChange(e.target.value, 'staff')}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+              className="w-full px-3 py-2 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-950 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none"
             >
               {Object.keys(ROLE_PRESETS).map((r) => (
                 <option key={r} value={r}>
@@ -447,13 +449,13 @@ export function TeamAccessView() {
           {permKeys.map((pk) => (
             <label
               key={pk}
-              className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-300 p-2 rounded-lg border border-slate-100 dark:border-slate-800"
+              className="flex items-start gap-2.5 text-xs text-slate-700 dark:text-slate-300 p-2.5 rounded-xl bg-[#FAFBFD] dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-800 cursor-pointer hover:border-[#2D8B19]/40 transition-colors"
             >
               <input
                 type="checkbox"
                 checked={Boolean(empPerms[pk])}
                 onChange={(e) => setEmpPerms((prev) => ({ ...prev, [pk]: e.target.checked }))}
-                className="mt-0.5"
+                className="mt-0.5 accent-[#2D8B19]"
               />
               <span>{PERMISSION_LABELS[pk]}</span>
             </label>
@@ -464,7 +466,7 @@ export function TeamAccessView() {
           <button
             type="submit"
             disabled={creatingEmp}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 text-white text-sm font-semibold disabled:opacity-60"
+            className="inline-flex items-center gap-2 h-10 px-5 rounded-full bg-[#2D8B19] hover:bg-[#257314] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-sm font-bold disabled:opacity-60 transition-colors"
           >
             <Smartphone className="w-4 h-4" />
             {creatingEmp ? 'Creating...' : 'Create Login & Role'}
@@ -476,8 +478,8 @@ export function TeamAccessView() {
       </form>
 
       {/* Active Members List (Mobile Cards + Desktop Table) */}
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_12px_rgba(15,23,42,0.03)] rounded-2xl overflow-hidden">
+        <div className="px-5 py-3.5 bg-[#FAFBFD] dark:bg-slate-950/60 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
           <h2 className="font-bold text-sm text-slate-900 dark:text-white">
             Active Team ({activeMembers.length})
           </h2>
@@ -501,7 +503,7 @@ export function TeamAccessView() {
                       {u.phone || u.email}
                     </div>
                   </div>
-                  <span className="text-xs font-semibold text-sky-700 dark:text-sky-400">
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#EEFBF0] dark:bg-emerald-950/50 text-xs font-bold text-[#2D8B19] dark:text-emerald-300">
                     {u.role}
                   </span>
                 </div>
@@ -516,7 +518,7 @@ export function TeamAccessView() {
                   <button
                     type="button"
                     onClick={() => openEdit(u)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                    className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full bg-[#F5F6F8] dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200"
                   >
                     <Edit3 className="w-3.5 h-3.5" />
                     Edit Access
@@ -532,7 +534,7 @@ export function TeamAccessView() {
                             showToast(formatFirestoreErrorMessage(err, 'Failed to update employee status'), 'error');
                           }
                         }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-200 dark:border-amber-900 text-xs font-semibold text-amber-700 dark:text-amber-400"
+                        className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full bg-[#FFF8EB] dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 text-xs font-bold text-amber-800 dark:text-amber-300"
                       >
                         <PauseCircle className="w-3.5 h-3.5" />
                         Pause
@@ -540,7 +542,7 @@ export function TeamAccessView() {
                       <button
                         type="button"
                         onClick={() => setConfirmRemoveUser(u)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-200 dark:border-red-900 text-xs font-semibold text-red-600 dark:text-red-400"
+                        className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full bg-[#FFF3F3] dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs font-bold text-red-600 dark:text-red-400"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         Remove
@@ -556,8 +558,8 @@ export function TeamAccessView() {
         {/* Desktop Table View */}
         <div className="hidden sm:block overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-500">
+            <thead className="bg-[#FAFBFD] dark:bg-slate-950/60">
+              <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-semibold text-slate-500 dark:text-slate-400">
                 <th className="py-3 px-4">Name</th>
                 <th className="py-3 px-4">Login (Mobile / Google)</th>
                 <th className="py-3 px-4">Role</th>
@@ -569,34 +571,38 @@ export function TeamAccessView() {
               {activeMembers.map((u) => {
                 const enabled = permKeys.filter((k) => u.perms?.[k]);
                 return (
-                  <tr key={u.uid}>
-                    <td className="py-3 px-4 font-semibold text-slate-900 dark:text-white">
+                  <tr key={u.uid} className="hover:bg-[#FAFBFD] dark:hover:bg-slate-800/40 transition-colors">
+                    <td className="py-3.5 px-4 font-semibold text-slate-900 dark:text-white">
                       {u.name} {u.uid === profile?.uid ? '(Main Admin)' : ''}
                     </td>
-                    <td className="py-3 px-4 text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+                    <td className="py-3.5 px-4 text-xs text-slate-600 dark:text-slate-300 tabular-nums">
                       {u.phone ? (
                         <span className="inline-flex items-center gap-1 font-semibold text-slate-800 dark:text-slate-100">
-                          <Smartphone className="w-3.5 h-3.5 text-sky-600" />
+                          <Smartphone className="w-3.5 h-3.5 text-[#2D8B19] dark:text-emerald-400" />
                           {u.phone}
                         </span>
                       ) : (
                         u.email
                       )}
                     </td>
-                    <td className="py-3 px-4 font-medium">{u.role}</td>
-                    <td className="py-3 px-4 text-xs text-slate-500 dark:text-slate-400">
+                    <td className="py-3.5 px-4">
+                      <span className="inline-flex px-2.5 py-0.5 rounded-full bg-[#EEFBF0] dark:bg-emerald-950/50 text-xs font-bold text-[#2D8B19] dark:text-emerald-300">
+                        {u.role}
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-4 text-xs text-slate-500 dark:text-slate-400">
                       {u.perms?.admin
                         ? 'Full Admin Access'
                         : enabled.length
                           ? enabled.join(', ')
                           : 'View Only'}
                     </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                    <td className="py-3.5 px-4 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => openEdit(u)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                          className="inline-flex items-center gap-1 h-8 px-3 rounded-full bg-[#F5F6F8] dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
                         >
                           <Edit3 className="w-3.5 h-3.5" />
                           Edit
@@ -612,7 +618,7 @@ export function TeamAccessView() {
                                   showToast(formatFirestoreErrorMessage(err, 'Failed to update employee status'), 'error');
                                 }
                               }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-amber-200 dark:border-amber-900 text-xs font-semibold text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30"
+                              className="inline-flex items-center gap-1 h-8 px-3 rounded-full bg-[#FFF8EB] dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 text-xs font-bold text-amber-800 dark:text-amber-300 hover:bg-amber-100/80 dark:hover:bg-amber-950/60"
                             >
                               <PauseCircle className="w-3.5 h-3.5" />
                               Pause
@@ -620,7 +626,7 @@ export function TeamAccessView() {
                             <button
                               type="button"
                               onClick={() => setConfirmRemoveUser(u)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-200 dark:border-red-900 text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30"
+                              className="inline-flex items-center gap-1 h-8 px-3 rounded-full bg-[#FFF3F3] dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-100/80 dark:hover:bg-red-950/60"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                               Remove
@@ -639,20 +645,23 @@ export function TeamAccessView() {
 
       {/* Paused Members */}
       {pausedMembers.length > 0 && (
-        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800">
+        <section className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_12px_rgba(15,23,42,0.03)] rounded-2xl overflow-hidden">
+          <div className="px-5 py-3.5 bg-[#FAFBFD] dark:bg-slate-950/60 border-b border-slate-100 dark:border-slate-800">
             <h2 className="font-bold text-sm text-slate-900 dark:text-white">
               Paused Logins ({pausedMembers.length})
             </h2>
           </div>
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {pausedMembers.map((u) => (
-              <div key={u.uid} className="px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div key={u.uid} className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <div className="text-sm font-semibold text-slate-900 dark:text-white">
-                    {u.name} · <span className="text-amber-700 dark:text-amber-400">Paused</span>
+                    {u.name}{' '}
+                    <span className="ml-1 inline-flex px-2 py-0.5 rounded-full bg-[#FFF8EB] dark:bg-amber-950/40 text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                      Paused
+                    </span>
                   </div>
-                  <div className="text-xs text-slate-500 tabular-nums">
+                  <div className="text-xs text-slate-500 tabular-nums mt-0.5">
                     {u.phone || u.email} · Role: {u.role}
                   </div>
                 </div>
@@ -666,7 +675,7 @@ export function TeamAccessView() {
                         showToast(formatFirestoreErrorMessage(err, 'Failed to reactivate employee'), 'error');
                       }
                     }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold"
+                    className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full bg-[#2D8B19] hover:bg-[#257314] dark:bg-emerald-600 text-white text-xs font-bold"
                   >
                     <PlayCircle className="w-3.5 h-3.5" />
                     Re-Activate
@@ -674,7 +683,7 @@ export function TeamAccessView() {
                   <button
                     type="button"
                     onClick={() => openEdit(u)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                    className="inline-flex items-center gap-1 h-8 px-3 rounded-full bg-[#F5F6F8] dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
                   >
                     <Edit3 className="w-3.5 h-3.5" />
                     Edit
@@ -683,7 +692,7 @@ export function TeamAccessView() {
                     <button
                       type="button"
                       onClick={() => setConfirmRemoveUser(u)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-200 dark:border-red-900 text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30"
+                      className="inline-flex items-center gap-1 h-8 px-3 rounded-full bg-[#FFF3F3] dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-100/80 dark:hover:bg-red-950/60"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       Remove
@@ -719,7 +728,7 @@ export function TeamAccessView() {
               <button
                 type="button"
                 onClick={() => setEditingUser(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="p-2 rounded-full text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-[#F5F6F8] dark:hover:bg-slate-800"
                 aria-label="Close"
               >
                 <X className="w-4 h-4" />
@@ -736,7 +745,7 @@ export function TeamAccessView() {
                   required
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  className="w-full px-3.5 py-2 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-950 focus:border-[#2D8B19] focus:outline-none"
                 />
               </div>
               <div>
@@ -746,7 +755,7 @@ export function TeamAccessView() {
                 <select
                   value={editRole}
                   onChange={(e) => handleRolePresetChange(e.target.value, 'edit')}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  className="w-full px-3.5 py-2 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-[#F5F6F8] dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-950 focus:border-[#2D8B19] focus:outline-none"
                 >
                   {Object.keys(ROLE_PRESETS).map((r) => (
                     <option key={r} value={r}>
@@ -763,6 +772,7 @@ export function TeamAccessView() {
                   type="checkbox"
                   checked={editActive}
                   onChange={(e) => setEditActive(e.target.checked)}
+                  className="accent-[#2D8B19]"
                 />
                 Account Active (uncheck to Pause access immediately)
               </label>
@@ -776,12 +786,13 @@ export function TeamAccessView() {
                 {permKeys.map((pk) => (
                   <label
                     key={pk}
-                    className="flex items-center gap-2.5 text-xs text-slate-700 dark:text-slate-300 p-2 rounded-lg border border-slate-100 dark:border-slate-800"
+                    className="flex items-center gap-2.5 text-xs text-slate-700 dark:text-slate-300 p-2.5 rounded-xl bg-[#FAFBFD] dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-800 cursor-pointer"
                   >
                     <input
                       type="checkbox"
                       checked={Boolean(editPerms[pk])}
                       onChange={(e) => setEditPerms((prev) => ({ ...prev, [pk]: e.target.checked }))}
+                      className="accent-[#2D8B19]"
                     />
                     <span>{PERMISSION_LABELS[pk]}</span>
                   </label>
@@ -789,19 +800,19 @@ export function TeamAccessView() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2">
                 <button
                   type="submit"
                   disabled={savingUser}
-                  className="px-4 py-2 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-sm font-semibold disabled:opacity-60"
+                  className="h-10 px-5 rounded-full bg-[#2D8B19] hover:bg-[#257314] dark:bg-emerald-600 text-white text-sm font-bold disabled:opacity-60 transition-colors"
                 >
                   {savingUser ? 'Saving...' : 'Save Changes'}
                 </button>
                 <button
                   type="button"
                   onClick={() => setEditingUser(null)}
-                  className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-sm"
+                  className="h-10 px-5 rounded-full border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200"
                 >
                   Cancel
                 </button>
@@ -810,7 +821,7 @@ export function TeamAccessView() {
                 <button
                   type="button"
                   onClick={() => setConfirmRemoveUser(editingUser)}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full text-xs font-bold text-red-600 dark:text-red-400 hover:bg-[#FFF3F3] dark:hover:bg-red-950/30"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   Remove Login Access
@@ -828,9 +839,11 @@ export function TeamAccessView() {
             className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs"
             onClick={() => !removingUser && setConfirmRemoveUser(null)}
           />
-          <div className="relative z-10 w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-4 shadow-2xl">
+          <div className="relative z-10 w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 rounded-2xl p-6 space-y-4 shadow-2xl">
             <div className="flex items-center gap-2.5 text-red-600 dark:text-red-400">
-              <Trash2 className="w-5 h-5 shrink-0" />
+              <span className="w-9 h-9 rounded-full bg-[#FFF3F3] dark:bg-red-950/50 flex items-center justify-center shrink-0">
+                <Trash2 className="w-4 h-4" />
+              </span>
               <h3 className="font-bold text-base text-slate-900 dark:text-white">
                 Remove Login Access?
               </h3>
@@ -846,7 +859,7 @@ export function TeamAccessView() {
                 type="button"
                 disabled={removingUser}
                 onClick={() => setConfirmRemoveUser(null)}
-                className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-sm font-medium"
+                className="h-10 px-5 rounded-full border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200"
               >
                 Cancel
               </button>
@@ -854,7 +867,7 @@ export function TeamAccessView() {
                 type="button"
                 disabled={removingUser}
                 onClick={handleConfirmRemove}
-                className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-sm font-semibold disabled:opacity-60"
+                className="h-10 px-5 rounded-full bg-red-600 hover:bg-red-700 text-white text-sm font-bold disabled:opacity-60"
               >
                 {removingUser ? 'Removing...' : 'Yes, Remove Access'}
               </button>

@@ -452,24 +452,24 @@ export function PackingStockView({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-5">
       {/* Header + Material Switch Tabs */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-3">
           <div>
-            <h1 className="text-xl font-bold text-slate-900 dark:text-white">
+            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white font-display">
               {matName} Stock &amp; Wastage
             </h1>
-            <p className="text-sm text-slate-500 dark:text-slate-400">
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
               Automatically adds on {matName.toLowerCase()} receipt, deducts on order dispatch, and logs wastage when physical stock is checked.
             </p>
           </div>
 
-          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700">
+          <div className="inline-flex items-center gap-1 p-1 rounded-full bg-slate-200/70 dark:bg-slate-800/80">
             <button
               type="button"
               onClick={() => onNavigate('stock-l')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors tabular-nums ${
+              className={`px-4 py-1.5 rounded-full text-xs font-bold transition-colors tabular-nums ${
                 isLabel
                   ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -480,7 +480,7 @@ export function PackingStockView({
             <button
               type="button"
               onClick={() => onNavigate('stock-o')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors tabular-nums ${
+              className={`px-4 py-1.5 rounded-full text-xs font-bold transition-colors tabular-nums ${
                 !isLabel
                   ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -502,7 +502,7 @@ export function PackingStockView({
               setNewNote('');
               setAddItemOpen(true);
             }}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 text-white text-sm font-semibold transition-colors"
+            className="h-10 inline-flex items-center gap-2 px-4 rounded-full bg-[#2D8B19] hover:bg-[#257314] dark:bg-emerald-600 text-white text-xs sm:text-sm font-bold transition-colors shadow-xs"
           >
             <Plus className="w-4 h-4" />
             Add / Check Item Stock
@@ -511,45 +511,45 @@ export function PackingStockView({
       </div>
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_10px_rgba(15,23,42,0.02)] rounded-2xl p-3.5 sm:p-4">
+          <div className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400">
             Items Tracked
           </div>
-          <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
+          <div className="text-xl sm:text-2xl font-extrabold font-display text-slate-900 dark:text-white tabular-nums mt-0.5">
             {kpis.tracked.toLocaleString()}
           </div>
         </div>
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+        <div className="bg-[#EEFBF0] dark:bg-emerald-950/30 border border-emerald-200/60 dark:border-emerald-900/50 shadow-[0_2px_10px_rgba(15,23,42,0.02)] rounded-2xl p-3.5 sm:p-4">
+          <div className="text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-slate-400">
             Current {matName} Stock
           </div>
-          <div className="text-2xl font-bold text-emerald-700 dark:text-emerald-400 tabular-nums mt-1">
+          <div className="text-xl sm:text-2xl font-extrabold font-display text-[#2D8B19] dark:text-emerald-400 tabular-nums mt-0.5">
             {kpis.totalCurrent.toLocaleString()}
           </div>
         </div>
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_10px_rgba(15,23,42,0.02)] rounded-2xl p-3.5 sm:p-4">
+          <div className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400">
             Total Received (+)
           </div>
-          <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
+          <div className="text-xl sm:text-2xl font-extrabold font-display text-slate-900 dark:text-white tabular-nums mt-0.5">
             +{kpis.totalReceived.toLocaleString()}
           </div>
         </div>
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_10px_rgba(15,23,42,0.02)] rounded-2xl p-3.5 sm:p-4">
+          <div className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400">
             Total Dispatched (-)
           </div>
-          <div className="text-2xl font-bold text-sky-700 dark:text-sky-400 tabular-nums mt-1">
+          <div className="text-xl sm:text-2xl font-extrabold font-display text-slate-800 dark:text-slate-200 tabular-nums mt-0.5">
             -{kpis.totalDispatched.toLocaleString()}
           </div>
         </div>
-        <div className="col-span-2 lg:col-span-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+        <div className={`col-span-2 lg:col-span-1 border shadow-[0_2px_10px_rgba(15,23,42,0.02)] rounded-2xl p-3.5 sm:p-4 ${kpis.totalWastage > 0 ? 'bg-[#FFF8EB] dark:bg-amber-950/30 border-amber-200/60 dark:border-amber-900/50' : 'bg-white dark:bg-slate-900 border-slate-200/70 dark:border-slate-800'}`}>
+          <div className="text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-slate-400">
             Wastage Logged
           </div>
           <div
-            className={`text-2xl font-bold tabular-nums mt-1 ${
+            className={`text-xl sm:text-2xl font-extrabold font-display tabular-nums mt-0.5 ${
               kpis.totalWastage > 0
                 ? 'text-amber-700 dark:text-amber-400'
                 : 'text-slate-900 dark:text-white'
@@ -557,7 +557,7 @@ export function PackingStockView({
           >
             {kpis.totalWastage.toLocaleString()}
             {kpis.totalWastage > 0 && (
-              <span className="ml-1.5 text-xs font-semibold text-amber-600 dark:text-amber-400">
+              <span className="ml-1.5 text-xs font-bold text-amber-600 dark:text-amber-400">
                 ({kpis.wastagePct}%)
               </span>
             )}
@@ -566,22 +566,22 @@ export function PackingStockView({
       </div>
 
       {/* Filter & Search Bar */}
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[220px] max-w-md">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+      <div className="flex flex-wrap items-center gap-2.5">
+        <div className="relative flex-1 min-w-[200px] max-w-md">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={`Search ${matName.toLowerCase()} by product name...`}
-            className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 focus:border-sky-600 focus:outline-none"
+            className="w-full h-10 pl-10 pr-4 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-[0_1px_4px_rgba(15,23,42,0.03)] focus:border-[#2D8B19] focus:outline-none"
           />
         </div>
 
         <select
           value={filter}
           onChange={(e) => setFilter(e.target.value as StockFilter)}
-          className="px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+          className="h-10 px-4 text-xs font-semibold rounded-full border border-slate-200/80 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-[0_1px_4px_rgba(15,23,42,0.03)] focus:border-[#2D8B19] focus:outline-none"
         >
           <option value="all">All Tracked Items</option>
           <option value="in_stock">In Stock (&gt; 0)</option>
@@ -593,9 +593,9 @@ export function PackingStockView({
 
       {/* Empty State vs Table */}
       {stockRows.length === 0 ? (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl py-14 px-6 text-center space-y-3">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_12px_rgba(15,23,42,0.03)] rounded-2xl py-14 px-6 text-center space-y-3">
           <Boxes className="w-10 h-10 text-slate-300 dark:text-slate-700 mx-auto" />
-          <div className="text-sm font-semibold text-slate-900 dark:text-white">
+          <div className="text-sm font-bold text-slate-900 dark:text-white">
             No {matName.toLowerCase()} stock records match yet
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
@@ -605,7 +605,7 @@ export function PackingStockView({
             <button
               type="button"
               onClick={() => setAddItemOpen(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-sky-700 text-white text-xs font-semibold"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#2D8B19] hover:bg-[#257314] text-white text-xs font-bold"
             >
               <Plus className="w-3.5 h-3.5" />
               Add {matName} Opening Stock
@@ -613,11 +613,11 @@ export function PackingStockView({
           )}
         </div>
       ) : (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_12px_rgba(15,23,42,0.03)] rounded-2xl overflow-hidden">
           {/* Desktop Table */}
           <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-sm">
-              <thead className="bg-slate-50 dark:bg-slate-800/50 text-xs text-slate-500 dark:text-slate-400 uppercase tracking-wider border-b border-slate-200 dark:border-slate-800">
+              <thead className="bg-[#FAFBFD] dark:bg-slate-800/50 text-xs text-slate-500 dark:text-slate-400 border-b border-slate-100 dark:border-slate-800">
                 <tr>
                   <th className="text-left px-4 py-3 font-semibold">Product</th>
                   <th className="text-right px-4 py-3 font-semibold">In Stock</th>
@@ -639,13 +639,17 @@ export function PackingStockView({
                     >
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-3 min-w-0">
-                          {r.thumbItem && <ProductThumb item={r.thumbItem} size="sm" />}
+                          {r.thumbItem && (
+                            <div className="w-10 h-10 rounded-xl bg-[#F5F6F8] dark:bg-slate-800 flex items-center justify-center shrink-0 overflow-hidden p-0.5">
+                              <ProductThumb item={r.thumbItem} size="sm" />
+                            </div>
+                          )}
                           <div className="min-w-0">
-                            <div className="font-semibold text-slate-900 dark:text-white truncate">
+                            <div className="font-bold text-slate-900 dark:text-white truncate">
                               {r.stock.product}
                             </div>
                             {r.activeCount > 0 && (
-                              <div className="text-[11px] text-sky-700 dark:text-sky-400 tabular-nums">
+                              <div className="text-[11px] font-semibold text-[#2D8B19] dark:text-emerald-400 tabular-nums">
                                 {r.activeCount} active order{r.activeCount > 1 ? 's' : ''} ({r.activeOrderedQty.toLocaleString()} pcs)
                               </div>
                             )}
@@ -654,9 +658,9 @@ export function PackingStockView({
                       </td>
                       <td className="px-4 py-3 text-right tabular-nums">
                         <span
-                          className={`text-base font-bold ${
+                          className={`text-base font-extrabold ${
                             r.current > 0
-                              ? 'text-emerald-700 dark:text-emerald-400'
+                              ? 'text-[#2D8B19] dark:text-emerald-400'
                               : 'text-slate-400 dark:text-slate-500'
                           }`}
                         >
@@ -699,7 +703,7 @@ export function PackingStockView({
                               <button
                                 type="button"
                                 onClick={() => openCheckModal(r.stock.product, 'check', r.current)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-sky-200 dark:border-sky-800 bg-sky-50/70 dark:bg-sky-950/40 text-sky-800 dark:text-sky-300 text-xs font-semibold hover:bg-sky-100 dark:hover:bg-sky-950/70"
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#2D8B19] hover:bg-[#257314] dark:bg-emerald-600 text-white text-xs font-bold shadow-xs"
                               >
                                 <ClipboardCheck className="w-3.5 h-3.5" />
                                 Physical Check
@@ -708,7 +712,7 @@ export function PackingStockView({
                                 type="button"
                                 onClick={() => openCheckModal(r.stock.product, 'add', r.current)}
                                 title={`Add ${matName.toLowerCase()} receipt`}
-                                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
                               >
                                 <Plus className="w-3.5 h-3.5" />
                               </button>
@@ -718,7 +722,7 @@ export function PackingStockView({
                             type="button"
                             onClick={() => setHistoryStock(r.stock)}
                             title="View stock ledger"
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
                           >
                             <History className="w-3.5 h-3.5" />
                           </button>
@@ -727,7 +731,7 @@ export function PackingStockView({
                               type="button"
                               onClick={() => openDeleteModal(r.stock, r.current)}
                               title={`Delete product from ${matName.toLowerCase()} stock (Admin only)`}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-200 dark:border-red-900/70 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border border-red-200 dark:border-red-900/70 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -744,12 +748,16 @@ export function PackingStockView({
           {/* Mobile Card List */}
           <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
             {stockRows.map((r) => (
-              <div key={r.stock.id} className="p-4 space-y-3">
+              <div key={r.stock.id} className="p-3.5 space-y-2.5">
                 <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    {r.thumbItem && <ProductThumb item={r.thumbItem} size="sm" />}
+                  <div className="flex items-center gap-3 min-w-0">
+                    {r.thumbItem && (
+                      <div className="w-12 h-12 rounded-2xl bg-[#F5F6F8] dark:bg-slate-800 flex items-center justify-center shrink-0 overflow-hidden p-1">
+                        <ProductThumb item={r.thumbItem} size="sm" />
+                      </div>
+                    )}
                     <div className="min-w-0">
-                      <div className="font-semibold text-slate-900 dark:text-white truncate">
+                      <div className="font-bold text-sm text-slate-900 dark:text-white truncate">
                         {r.stock.product}
                       </div>
                       {r.lastCheckAt && (
@@ -761,34 +769,34 @@ export function PackingStockView({
                   </div>
                   <div className="text-right shrink-0 tabular-nums">
                     <div
-                      className={`text-lg font-bold ${
+                      className={`text-lg font-extrabold font-display ${
                         r.current > 0
-                          ? 'text-emerald-700 dark:text-emerald-400'
+                          ? 'text-[#2D8B19] dark:text-emerald-400'
                           : 'text-slate-400'
                       }`}
                     >
-                      {r.current.toLocaleString()} pcs
+                      {r.current.toLocaleString()}
                     </div>
-                    <div className="text-[11px] text-slate-500">in stock</div>
+                    <div className="text-[10.5px] text-slate-500">in stock</div>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2 text-xs tabular-nums bg-slate-50 dark:bg-slate-800/50 rounded-lg p-2.5">
-                  <div>
-                    <span className="text-slate-500 block">Received</span>
-                    <span className="font-semibold">+{r.received.toLocaleString()}</span>
+                <div className="grid grid-cols-3 divide-x divide-slate-100 dark:divide-slate-800 py-2 border-y border-slate-100 dark:border-slate-800 text-xs tabular-nums">
+                  <div className="pr-2">
+                    <span className="text-slate-500 block text-[11px]">Received</span>
+                    <span className="font-bold text-slate-900 dark:text-white">+{r.received.toLocaleString()}</span>
                   </div>
-                  <div>
-                    <span className="text-slate-500 block">Dispatched</span>
-                    <span className="font-semibold text-sky-700 dark:text-sky-400">
+                  <div className="px-2">
+                    <span className="text-slate-500 block text-[11px]">Dispatched</span>
+                    <span className="font-bold text-slate-700 dark:text-slate-300">
                       -{r.dispatched.toLocaleString()}
                     </span>
                   </div>
-                  <div>
-                    <span className="text-slate-500 block">Wastage</span>
+                  <div className="pl-2">
+                    <span className="text-slate-500 block text-[11px]">Wastage</span>
                     <span
-                      className={`font-semibold ${
-                        r.wastage > 0 ? 'text-amber-700 dark:text-amber-400' : ''
+                      className={`font-bold ${
+                        r.wastage > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-slate-900 dark:text-white'
                       }`}
                     >
                       {r.wastage.toLocaleString()}
@@ -802,7 +810,7 @@ export function PackingStockView({
                       <button
                         type="button"
                         onClick={() => openCheckModal(r.stock.product, 'check', r.current)}
-                        className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-sky-700 text-white text-xs font-semibold"
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-full bg-[#2D8B19] hover:bg-[#257314] text-white text-xs font-bold shadow-xs"
                       >
                         <ClipboardCheck className="w-3.5 h-3.5" />
                         Physical Check
@@ -810,7 +818,7 @@ export function PackingStockView({
                       <button
                         type="button"
                         onClick={() => openCheckModal(r.stock.product, 'add', r.current)}
-                        className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold"
+                        className="h-9 px-3.5 rounded-full border border-slate-200 dark:border-slate-700 text-xs font-bold"
                       >
                         + Add
                       </button>
@@ -819,7 +827,7 @@ export function PackingStockView({
                   <button
                     type="button"
                     onClick={() => setHistoryStock(r.stock)}
-                    className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium"
+                    className="h-9 px-3.5 rounded-full border border-slate-200 dark:border-slate-700 text-xs font-semibold"
                   >
                     History
                   </button>
@@ -828,7 +836,7 @@ export function PackingStockView({
                       type="button"
                       onClick={() => openDeleteModal(r.stock, r.current)}
                       title={`Delete product from ${matName.toLowerCase()} stock`}
-                      className="px-2.5 py-2 rounded-lg border border-red-200 dark:border-red-900/70 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 text-xs font-medium"
+                      className="h-9 px-3 rounded-full border border-red-200 dark:border-red-900/70 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 text-xs font-medium"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
