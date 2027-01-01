@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ChevronRight, Copy, FileSpreadsheet, MessageCircle, Search } from 'lucide-react';
+import { ArrowLeft, Copy, FileSpreadsheet, MessageCircle, Search } from 'lucide-react';
 import { useFactory } from '../context/FactoryContext';
 import { OrderItem, STAGES } from '../types/factory';
 import {
@@ -144,14 +144,14 @@ export function PendingOrdersView({
                 setOrderFilter('ALL');
                 setStageFilter('ALL');
               }}
-              className="min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 p-2 flex items-center justify-center rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
+              className="w-10 h-10 flex items-center justify-center rounded-full border border-slate-200/80 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-[0_1px_4px_rgba(15,23,42,0.06)] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0 transition-colors"
               aria-label="Back to party summary"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
             <div className="min-w-0">
-              <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white truncate">{selectedParty}</h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <h1 className="text-lg sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white font-display truncate">{selectedParty}</h1>
+              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 tabular-nums">
                 {partyOrderIds.length} active order(s) · {partyItems.length} pending item(s)
               </p>
             </div>
@@ -175,7 +175,7 @@ export function PendingOrdersView({
                         ? `Send combined status to ${selectedParty} (${partyPhone})`
                         : `Send combined status for ${selectedParty}`
                     }
-                    className="min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl sm:rounded-lg bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 text-white text-xs font-semibold whitespace-nowrap"
+                    className="min-h-[40px] sm:min-h-0 h-9 inline-flex items-center gap-1.5 px-4 rounded-full bg-[#2D8B19] hover:bg-[#257314] dark:bg-emerald-600 text-white text-xs font-bold shadow-[0_1px_4px_rgba(45,139,25,0.22)] whitespace-nowrap transition-colors"
                   >
                     <MessageCircle className="w-3.5 h-3.5" />
                     Party WhatsApp
@@ -189,7 +189,7 @@ export function PendingOrdersView({
                         ok ? 'success' : 'error'
                       );
                     }}
-                    className="min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold whitespace-nowrap"
+                    className="min-h-[40px] sm:min-h-0 h-9 inline-flex items-center gap-1.5 px-4 rounded-full border border-slate-200/80 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.04)] hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold whitespace-nowrap transition-colors"
                   >
                     <Copy className="w-3.5 h-3.5" />
                     Copy
@@ -200,7 +200,7 @@ export function PendingOrdersView({
             <select
               value={orderFilter}
               onChange={(e) => setOrderFilter(e.target.value)}
-              className="flex-1 sm:flex-none min-h-[40px] sm:min-h-0 px-3 py-2 text-xs font-medium rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+              className="flex-1 sm:flex-none min-h-[40px] sm:min-h-0 h-9 px-3.5 text-xs font-semibold rounded-full border border-slate-200/80 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.04)]"
             >
               <option value="ALL">All Orders ({partyOrderIds.length})</option>
               {partyOrderIds.map((id) => (
@@ -212,7 +212,7 @@ export function PendingOrdersView({
             <select
               value={stageFilter}
               onChange={(e) => setStageFilter(e.target.value)}
-              className="flex-1 sm:flex-none min-h-[40px] sm:min-h-0 px-3 py-2 text-xs font-medium rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+              className="flex-1 sm:flex-none min-h-[40px] sm:min-h-0 h-9 px-3.5 text-xs font-semibold rounded-full border border-slate-200/80 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.04)]"
             >
               <option value="ALL">All Stages</option>
               <option value="0">New Order</option>
@@ -227,25 +227,25 @@ export function PendingOrdersView({
         </div>
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 sm:p-4">
-            <div className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">Pending Items</div>
-            <div className="text-xl sm:text-2xl font-bold tabular-nums mt-0.5 sm:mt-1">{partyItems.length}</div>
+          <div className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_10px_rgba(15,23,42,0.03)] rounded-2xl p-3.5 sm:p-5">
+            <div className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400">Pending Items</div>
+            <div className="text-xl sm:text-2xl font-extrabold font-display tabular-nums mt-0.5 sm:mt-1">{partyItems.length}</div>
           </div>
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 sm:p-4">
-            <div className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">Ready to Dispatch</div>
-            <div className="text-xl sm:text-2xl font-bold tabular-nums text-emerald-700 dark:text-emerald-400 mt-0.5 sm:mt-1">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_10px_rgba(15,23,42,0.03)] rounded-2xl p-3.5 sm:p-5">
+            <div className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400">Ready to Dispatch</div>
+            <div className="text-xl sm:text-2xl font-extrabold font-display tabular-nums text-[#2D8B19] dark:text-emerald-400 mt-0.5 sm:mt-1">
               {partyItems.filter((x) => x.stage === 5).length}
             </div>
           </div>
           {canViewValues && (
             <>
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 sm:p-4">
-                <div className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">Pending Value</div>
-                <div className="text-xl sm:text-2xl font-bold tabular-nums mt-0.5 sm:mt-1">{formatINR(totalVal, true)}</div>
+              <div className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_10px_rgba(15,23,42,0.03)] rounded-2xl p-3.5 sm:p-5">
+                <div className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400">Pending Value</div>
+                <div className="text-xl sm:text-2xl font-extrabold font-display tabular-nums mt-0.5 sm:mt-1">{formatINR(totalVal, true)}</div>
               </div>
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 sm:p-4">
-                <div className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">Ready Value</div>
-                <div className="text-xl sm:text-2xl font-bold tabular-nums text-emerald-700 dark:text-emerald-400 mt-0.5 sm:mt-1">
+              <div className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_10px_rgba(15,23,42,0.03)] rounded-2xl p-3.5 sm:p-5">
+                <div className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400">Ready Value</div>
+                <div className="text-xl sm:text-2xl font-extrabold font-display tabular-nums text-[#2D8B19] dark:text-emerald-400 mt-0.5 sm:mt-1">
                   {formatINR(readyVal, true)}
                 </div>
               </div>
@@ -257,17 +257,17 @@ export function PendingOrdersView({
           {groupedByOrder.map((grp) => (
             <section
               key={grp.ord}
-              className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-[0_2px_10px_rgba(15,23,42,0.03)] rounded-2xl sm:rounded-xl overflow-hidden"
+              className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_12px_rgba(15,23,42,0.03)] rounded-2xl overflow-hidden"
             >
-              <div className="px-3.5 sm:px-5 py-3 sm:py-3.5 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50/80 dark:bg-slate-950/30">
+              <div className="px-3.5 sm:px-6 py-3 sm:py-3.5 border-b border-amber-100/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-[#FFF8E6]/85 dark:bg-slate-800/70">
                 <div className="min-w-0">
-                  <span className="font-bold text-sm text-slate-900 dark:text-white">{grp.ord}</span>
-                  <span className="text-xs text-slate-500 dark:text-slate-400 ml-2">
+                  <span className="font-extrabold text-sm text-slate-900 dark:text-white font-display">{grp.ord}</span>
+                  <span className="text-xs text-slate-600 dark:text-slate-300 ml-2">
                     Ordered {grp.orderDate} · {grp.items.length} item(s)
                   </span>
                 </div>
                 {canViewValues && (
-                  <div className="text-xs font-bold tabular-nums text-slate-900 dark:text-white">
+                  <div className="text-xs font-extrabold tabular-nums text-slate-900 dark:text-white">
                     {formatINR(grp.totalVal, true)}
                   </div>
                 )}
@@ -326,18 +326,18 @@ export function PendingOrdersView({
                 })}
               </div>
 
-              {/* Desktop Table (Untouched) */}
+              {/* Desktop Table (Blinkit-clean style) */}
               <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left text-sm">
                   <thead>
-                    <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400">
-                      <th className="py-2.5 px-4">Priority</th>
+                    <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-semibold text-slate-500 dark:text-slate-400 bg-[#FAFBFD] dark:bg-slate-950/30">
+                      <th className="py-2.5 px-5">Priority</th>
                       <th className="py-2.5 px-4">Product</th>
                       <th className="py-2.5 px-4">Section</th>
                       <th className="py-2.5 px-4 text-right">Qty</th>
                       {canViewValues && <th className="py-2.5 px-4 text-right">Value</th>}
                       <th className="py-2.5 px-4">Dispatch</th>
-                      <th className="py-2.5 px-4">Status & Next Step</th>
+                      <th className="py-2.5 px-5">Status &amp; Next Step</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -348,16 +348,18 @@ export function PendingOrdersView({
                         <tr
                           key={o.id}
                           onClick={() => onSelectOrderItem(o)}
-                          className="hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer"
+                          className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40 cursor-pointer transition-colors"
                         >
-                          <td className="py-3 px-4 align-top">
+                          <td className="py-3.5 px-5 align-middle">
                             <PriorityLabel priority={computePriority(o)} />
                           </td>
-                          <td className="py-3 px-4 align-top">
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <ProductThumb item={o} size="md" />
+                          <td className="py-3.5 px-4 align-middle">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-12 h-12 rounded-2xl bg-[#F5F6F8] dark:bg-slate-800 flex items-center justify-center shrink-0 overflow-hidden p-1">
+                                <ProductThumb item={o} size="sm" />
+                              </div>
                               <div className="min-w-0">
-                                <div className="font-semibold text-slate-900 dark:text-white">
+                                <div className="font-bold text-slate-900 dark:text-white">
                                   {o.product}
                                 </div>
                                 <div className="text-xs text-slate-500 dark:text-slate-400">
@@ -371,9 +373,9 @@ export function PendingOrdersView({
                               </div>
                             </div>
                           </td>
-                          <td className="py-3 px-4 align-top">{o.sec}</td>
-                          <td className="py-3 px-4 align-top text-right tabular-nums">
-                            <div>{o.qty.toLocaleString()}</div>
+                          <td className="py-3.5 px-4 align-middle text-slate-700 dark:text-slate-300">{o.sec}</td>
+                          <td className="py-3.5 px-4 align-middle text-right tabular-nums">
+                            <div className="font-semibold text-slate-900 dark:text-white">{o.qty.toLocaleString()}</div>
                             {batchSug.hasCustomBatch ? (
                               <div className="text-[11px] font-semibold text-sky-700 dark:text-sky-400 whitespace-nowrap">
                                 Batch: {batchSug.plannedBatchQty.toLocaleString()}
@@ -381,14 +383,14 @@ export function PendingOrdersView({
                             ) : (
                               batchSug.hasExtraBatch &&
                               o.stage === 3 && (
-                                <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                                <div className="text-[11px] font-semibold text-[#2D8B19] dark:text-emerald-400 whitespace-nowrap">
                                   Max: {batchSug.maxBatchQty.toLocaleString()}
                                 </div>
                               )
                             )}
                             {o.stage >= 5 && o.finalQty && (
                               <div className="text-[11px] font-semibold whitespace-nowrap">
-                                <div className="text-emerald-700 dark:text-emerald-400">
+                                <div className="text-[#2D8B19] dark:text-emerald-400">
                                   Ready: {o.finalQty.toLocaleString()}
                                 </div>
                                 {getProductionWastage(o) > 0 && (
@@ -400,21 +402,21 @@ export function PendingOrdersView({
                             )}
                           </td>
                           {canViewValues && (
-                            <td className="py-3 px-4 align-top text-right tabular-nums">
+                            <td className="py-3.5 px-4 align-middle text-right tabular-nums font-bold text-slate-900 dark:text-white">
                               {formatINR(getItemValue(o), true)}
                             </td>
                           )}
-                          <td className="py-3 px-4 align-top tabular-nums">
-                            <div>{formatShortDate(o.d)}</div>
-                            <div className={`text-xs ${d < 0 ? 'text-red-600 dark:text-red-400 font-semibold' : 'text-slate-500'}`}>
-                              {d < 0 ? `${-d}d late` : `${d}d left`}
+                          <td className="py-3.5 px-4 align-middle tabular-nums whitespace-nowrap">
+                            <div className="font-semibold text-slate-900 dark:text-white">{formatShortDate(o.d)}</div>
+                            <div className={`text-xs font-semibold ${d < 0 ? 'text-red-600 dark:text-red-400' : 'text-[#2D8B19] dark:text-emerald-400'}`}>
+                              {d < 0 ? `${-d}d late` : d === 0 ? 'Today' : `${d}d left`}
                             </div>
                           </td>
-                          <td className="py-3 px-4 align-top">
-                            <div className="font-medium text-slate-900 dark:text-white">
+                          <td className="py-3.5 px-5 align-middle">
+                            <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 border-b border-dotted border-slate-400 dark:border-slate-500 pb-0.5 inline-block">
                               {getItemStatusText(o)}
-                            </div>
-                            <div className="text-xs text-slate-500 dark:text-slate-400">
+                            </span>
+                            <div className="text-[11.5px] text-slate-500 dark:text-slate-400 mt-1">
                               {getPendingActionText(o)}
                             </div>
                           </td>
@@ -497,37 +499,37 @@ export function PendingOrdersView({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-white">Pending Orders by Party</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
+          <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white font-display">Pending Orders by Party</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
             Select any customer party to drill down into their active orders and stages.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+        <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
           {onOpenBulkImport && can('order') && (
             <button
               type="button"
               onClick={onOpenBulkImport}
-              className="min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold whitespace-nowrap"
+              className="min-h-[40px] sm:min-h-0 h-10 inline-flex items-center gap-1.5 px-4 rounded-full border border-slate-200/80 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.04)] hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-bold whitespace-nowrap transition-colors"
             >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-sky-700 dark:text-sky-400" />
+              <FileSpreadsheet className="w-3.5 h-3.5 text-[#2D8B19] dark:text-emerald-400" />
               Import CSV
             </button>
           )}
           <div className="relative flex-1 sm:w-72">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
               placeholder="Filter party name..."
-              className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 focus:border-sky-600 focus:outline-none"
+              className="w-full h-10 pl-10 pr-4 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-[0_1px_4px_rgba(15,23,42,0.04)] focus:border-[#2D8B19] focus:outline-none transition-colors"
             />
           </div>
         </div>
       </div>
 
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_12px_rgba(15,23,42,0.03)] rounded-2xl overflow-hidden">
         {partySummaries.length === 0 ? (
           <div className="py-12 text-center text-sm text-slate-500 dark:text-slate-400">
             No pending orders found.
@@ -598,12 +600,12 @@ export function PendingOrdersView({
             })}
           </div>
 
-          {/* Desktop Table (Untouched) */}
+          {/* Desktop Table (Blinkit-clean style) */}
           <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
-                <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-950/30">
-                  <th className="py-3 px-4">Priority</th>
+                <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-semibold text-slate-500 dark:text-slate-400 bg-[#FAFBFD] dark:bg-slate-950/30">
+                  <th className="py-3 px-5">Priority</th>
                   <th className="py-3 px-4">Party Name</th>
                   <th className="py-3 px-4 text-right">Orders</th>
                   <th className="py-3 px-4 text-right">Pending Items</th>
@@ -615,58 +617,84 @@ export function PendingOrdersView({
                       <th className="py-3 px-4 text-right">In Process</th>
                     </>
                   )}
-                  <th className="py-3 px-4 w-8" />
+                  <th className="py-3 px-5 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {partySummaries.map((p) => (
-                  <tr
-                    key={p.party}
-                    onClick={() => setSelectedParty(p.party)}
-                    className="hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer transition-colors"
-                  >
-                    <td className="py-3.5 px-4">
-                      <PriorityLabel priority={p.topPriority} />
-                    </td>
-                    <td className="py-3.5 px-4 font-semibold text-slate-900 dark:text-white">
-                      {p.party}
-                      {workspaceScope === 'all' &&
-                        activeItems.some((o) => o.party === p.party && getOrderType(o) === 'own') && (
-                          <span className="ml-1.5 text-xs font-medium text-sky-700 dark:text-sky-400">
-                            · Own
-                          </span>
-                        )}
-                    </td>
-                    <td className="py-3.5 px-4 text-right tabular-nums">{p.orderCount}</td>
-                    <td className="py-3.5 px-4 text-right tabular-nums font-medium">{p.itemCount}</td>
-                    <td className="py-3.5 px-4 tabular-nums">
-                      <span>{formatShortDate(p.earliestDate)}</span>
-                      <span
-                        className={`ml-1.5 text-xs ${
-                          p.earliestDays < 0 ? 'text-red-600 dark:text-red-400 font-semibold' : 'text-slate-500'
-                        }`}
-                      >
-                        {p.earliestDays < 0 ? `(${-p.earliestDays}d late)` : `(${p.earliestDays}d)`}
-                      </span>
-                    </td>
-                    {canViewValues && (
-                      <>
-                        <td className="py-3.5 px-4 text-right tabular-nums font-semibold">
-                          {formatINR(p.totalValue, true)}
-                        </td>
-                        <td className="py-3.5 px-4 text-right tabular-nums text-emerald-700 dark:text-emerald-400">
-                          {formatINR(p.readyValue, true)}
-                        </td>
-                        <td className="py-3.5 px-4 text-right tabular-nums text-slate-600 dark:text-slate-400">
-                          {formatINR(p.processValue, true)}
-                        </td>
-                      </>
-                    )}
-                    <td className="py-3.5 px-4 text-right text-slate-400">
-                      <ChevronRight className="w-4 h-4 inline" />
-                    </td>
-                  </tr>
-                ))}
+                {partySummaries.map((p) => {
+                  const initials = p.party
+                    .split(/\s+/)
+                    .slice(0, 2)
+                    .map((w) => w[0]?.toUpperCase() || '')
+                    .join('');
+                  const isLate = p.earliestDays < 0;
+                  return (
+                    <tr
+                      key={p.party}
+                      onClick={() => setSelectedParty(p.party)}
+                      className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40 cursor-pointer transition-colors"
+                    >
+                      <td className="py-3.5 px-5 align-middle">
+                        <PriorityLabel priority={p.topPriority} />
+                      </td>
+                      <td className="py-3.5 px-4 align-middle">
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-xl bg-[#F4F6FA] dark:bg-slate-800 flex items-center justify-center text-xs font-extrabold text-slate-700 dark:text-slate-200 shrink-0">
+                            {initials || 'P'}
+                          </div>
+                          <div>
+                            <div className="font-bold text-slate-900 dark:text-white">
+                              {p.party}
+                              {workspaceScope === 'all' &&
+                                activeItems.some((o) => o.party === p.party && getOrderType(o) === 'own') && (
+                                  <span className="ml-1.5 text-xs font-semibold text-[#2D8B19] dark:text-emerald-400">
+                                    · Own
+                                  </span>
+                                )}
+                            </div>
+                            <span className="text-[11.5px] font-semibold text-slate-600 dark:text-slate-400 border-b border-dotted border-slate-400 dark:border-slate-500">
+                              View items
+                            </span>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4 align-middle text-right tabular-nums text-slate-700 dark:text-slate-300">{p.orderCount}</td>
+                      <td className="py-3.5 px-4 align-middle text-right tabular-nums font-bold text-slate-900 dark:text-white">{p.itemCount}</td>
+                      <td className="py-3.5 px-4 align-middle tabular-nums">
+                        <div className="font-semibold text-slate-900 dark:text-white">{formatShortDate(p.earliestDate)}</div>
+                        <div
+                          className={`text-xs font-semibold ${
+                            isLate ? 'text-red-600 dark:text-red-400' : 'text-[#2D8B19] dark:text-emerald-400'
+                          }`}
+                        >
+                          {isLate ? `${-p.earliestDays}d late` : `${p.earliestDays}d left`}
+                        </div>
+                      </td>
+                      {canViewValues && (
+                        <>
+                          <td className="py-3.5 px-4 align-middle text-right tabular-nums font-bold text-slate-900 dark:text-white">
+                            {formatINR(p.totalValue, true)}
+                          </td>
+                          <td className="py-3.5 px-4 align-middle text-right tabular-nums font-semibold text-[#2D8B19] dark:text-emerald-400">
+                            {formatINR(p.readyValue, true)}
+                          </td>
+                          <td className="py-3.5 px-4 align-middle text-right tabular-nums text-slate-600 dark:text-slate-400">
+                            {formatINR(p.processValue, true)}
+                          </td>
+                        </>
+                      )}
+                      <td className="py-3.5 px-5 align-middle text-right">
+                        <span
+                          className={`inline-flex items-center justify-center h-8 px-3.5 rounded-xl text-white text-xs font-bold tabular-nums ${
+                            isLate ? 'bg-red-600' : 'bg-[#2D8B19] dark:bg-emerald-600'
+                          }`}
+                        >
+                          {isLate ? 'Review' : 'Open'}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

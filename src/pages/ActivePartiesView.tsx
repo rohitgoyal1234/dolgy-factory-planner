@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Building2, ChevronRight, MessageCircle, Search } from 'lucide-react';
+import { Building2, MessageCircle, Search } from 'lucide-react';
 import { useFactory } from '../context/FactoryContext';
 import { DrilldownState, OrderItem } from '../types/factory';
 import { buildWhatsAppHref, formatPartyCombinedTrackingMessage } from '../lib/shareUtils';
@@ -78,26 +78,26 @@ export function ActivePartiesView({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-white">Active Parties</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
+          <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white font-display">Active Parties</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
             All customers with open orders in the factory, sorted by nearest dispatch deadline.
           </p>
         </div>
 
         <div className="relative w-full sm:w-72">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
             placeholder="Search party..."
-            className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 focus:border-sky-600 focus:outline-none"
+            className="w-full h-10 pl-10 pr-4 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-[0_1px_4px_rgba(15,23,42,0.04)] focus:border-[#2D8B19] focus:outline-none transition-colors"
           />
         </div>
       </div>
 
       {partyGroups.length === 0 ? (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl py-14 text-center space-y-2">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_10px_rgba(15,23,42,0.03)] rounded-2xl py-14 text-center space-y-2">
           <Building2 className="w-8 h-8 text-slate-300 dark:text-slate-700 mx-auto" />
           <div className="text-sm font-medium text-slate-500 dark:text-slate-400">
             No active parties match your search.
@@ -108,20 +108,20 @@ export function ActivePartiesView({
           {partyGroups.map((pg) => (
             <section
               key={pg.party}
-              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden"
+              className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_12px_rgba(15,23,42,0.03)] rounded-2xl overflow-hidden"
             >
-              <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-4 bg-slate-50/60 dark:bg-slate-950/30">
+              <div className="px-4 sm:px-6 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-4 bg-[#FAFBFD] dark:bg-slate-950/30">
                 <div>
-                  <h2 className="font-bold text-slate-900 dark:text-white">
+                  <h2 className="font-extrabold text-slate-900 dark:text-white font-display">
                     {pg.party}
                     {workspaceScope === 'all' &&
                       pg.orderCards.some((c) => c.pendingItems.some((it) => getOrderType(it) === 'own')) && (
-                        <span className="ml-1.5 text-xs font-medium text-sky-700 dark:text-sky-400">
+                        <span className="ml-1.5 text-xs font-semibold text-[#2D8B19] dark:text-emerald-400">
                           · Own Company
                         </span>
                       )}
                   </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                     {pg.orderCards.length} active order(s) · {pg.pendingCount} pending item(s)
                   </p>
                 </div>
@@ -145,7 +145,7 @@ export function ActivePartiesView({
                             ? `WhatsApp combined update to ${pg.party} (${phone})`
                             : `WhatsApp combined update for ${pg.party}`
                         }
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 text-white text-xs font-semibold whitespace-nowrap"
+                        className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full bg-[#2D8B19] hover:bg-[#257314] dark:bg-emerald-600 text-white text-xs font-bold whitespace-nowrap transition-colors"
                       >
                         <MessageCircle className="w-3.5 h-3.5" />
                         <span className="hidden sm:inline">WhatsApp</span>
@@ -160,7 +160,7 @@ export function ActivePartiesView({
                         items: pg.orderCards.flatMap((c) => c.pendingItems),
                       })
                     }
-                    className="text-xs font-semibold text-sky-700 dark:text-sky-400 hover:underline whitespace-nowrap"
+                    className="text-xs font-bold text-[#2D8B19] dark:text-emerald-400 hover:underline whitespace-nowrap"
                   >
                     Inspect all →
                   </button>
@@ -218,15 +218,23 @@ export function ActivePartiesView({
                       </div>
                     </div>
 
-                    {/* Desktop Row (Untouched) */}
-                    <div className="hidden sm:flex flex-wrap items-center justify-between gap-4">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-3">
-                          <span className="font-bold text-sm text-slate-900 dark:text-white">{oc.ord}</span>
-                          <PriorityLabel priority={oc.topPriority} />
+                    {/* Desktop Row (Blinkit-clean style) */}
+                    <div className="hidden sm:flex items-center justify-between gap-4">
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <div className="w-11 h-11 rounded-2xl bg-[#F5F6F8] dark:bg-slate-800 flex items-center justify-center shrink-0">
+                          <Building2 className="w-5 h-5 text-slate-600 dark:text-slate-300" />
                         </div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                          Ordered {oc.orderDate} · {oc.pendingItems.length} of {oc.totalInOrd} items pending
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2.5">
+                            <span className="font-bold text-sm text-slate-900 dark:text-white">{oc.ord}</span>
+                            <PriorityLabel priority={oc.topPriority} />
+                          </div>
+                          <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums flex items-center gap-2">
+                            <span>Ordered {oc.orderDate} · {oc.pendingItems.length} of {oc.totalInOrd} items pending</span>
+                            <span className="font-semibold text-slate-700 dark:text-slate-300 border-b border-dotted border-slate-400 dark:border-slate-500">
+                              Inspect items
+                            </span>
+                          </div>
                         </div>
                       </div>
 
@@ -234,28 +242,25 @@ export function ActivePartiesView({
                         {canViewValues && (
                           <div className="text-right tabular-nums">
                             <div className="text-xs text-slate-400">Pending value</div>
-                            <div className="text-sm font-semibold text-slate-900 dark:text-white">
+                            <div className="text-sm font-bold text-slate-900 dark:text-white">
                               {formatINR(oc.val, true)}
                             </div>
                           </div>
                         )}
-                        <div className="text-right tabular-nums">
-                          <div className="text-sm font-medium text-slate-900 dark:text-white">
+                        <div className="flex flex-col items-end gap-1 min-w-[92px]">
+                          <span
+                            className={`h-8 px-3.5 rounded-xl text-white text-xs font-bold inline-flex items-center justify-center tabular-nums whitespace-nowrap ${
+                              oc.minDays < 0 ? 'bg-red-600' : 'bg-[#2D8B19] dark:bg-emerald-600'
+                            }`}
+                          >
+                            {oc.minDays < 0 ? `${-oc.minDays}d late` : oc.minDays === 0 ? 'Today' : `${oc.minDays}d left`}
+                          </span>
+                          <span className="text-[11.5px] font-bold text-slate-700 dark:text-slate-300 tabular-nums whitespace-nowrap">
                             {oc.earliestDate === oc.latestDate
                               ? formatShortDate(oc.earliestDate)
                               : `${formatShortDate(oc.earliestDate)} – ${formatShortDate(oc.latestDate)}`}
-                          </div>
-                          <div
-                            className={`text-xs ${
-                              oc.minDays < 0
-                                ? 'text-red-600 dark:text-red-400 font-semibold'
-                                : 'text-slate-500 dark:text-slate-400'
-                            }`}
-                          >
-                            {oc.minDays < 0 ? `${-oc.minDays}d late` : `${oc.minDays}d left`}
-                          </div>
+                          </span>
                         </div>
-                        <ChevronRight className="w-4 h-4 text-slate-400" />
                       </div>
                     </div>
                   </button>

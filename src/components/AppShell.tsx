@@ -274,8 +274,10 @@ export function AppShell({
 
   const sidebarContent = (
     <div className="flex flex-col h-full">
-      <div className="px-5 h-16 flex items-center gap-2.5 border-b border-slate-200 dark:border-slate-800 shrink-0">
-        <Factory className="w-5 h-5 text-sky-700 dark:text-sky-400 shrink-0" />
+      <div className="px-5 h-16 flex items-center gap-2.5 border-b border-slate-100 dark:border-slate-800 shrink-0">
+        <span className="w-8 h-8 rounded-xl bg-[#EEFBF0] dark:bg-emerald-950/60 flex items-center justify-center shrink-0">
+          <Factory className="w-[18px] h-[18px] text-[#2D8B19] dark:text-emerald-400" />
+        </span>
         <span className="font-display font-bold text-base tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
           Dolgy Factory
         </span>
@@ -298,10 +300,10 @@ export function AppShell({
                     key={item.id}
                     type="button"
                     onClick={() => handleSelectNav(item.id)}
-                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 lg:py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
+                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 lg:py-2 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
                       active
-                        ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-800 dark:text-sky-300 font-semibold'
-                        : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-slate-100'
+                        ? 'bg-[#EEFBF0] dark:bg-emerald-950/50 text-[#257314] dark:text-emerald-300 font-semibold'
+                        : 'text-slate-600 dark:text-slate-400 hover:bg-[#F4F6FA] dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-slate-100'
                     }`}
                   >
                     <Icon className="w-4 h-4 shrink-0" />
@@ -347,9 +349,9 @@ export function AppShell({
   );
 
   return (
-    <div className="min-h-screen flex bg-[#F4F6FA] lg:bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+    <div className="min-h-screen flex bg-[#F4F6FA] dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 z-20">
+      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-white dark:bg-slate-900 border-r border-slate-200/70 dark:border-slate-800 z-20">
         {sidebarContent}
       </aside>
 
@@ -537,39 +539,31 @@ export function AppShell({
           )}
         </header>
 
-        {/* Desktop Top Bar (Untouched) */}
-        <header className="hidden lg:flex sticky top-0 z-10 h-16 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm border-b border-slate-200 dark:border-slate-800 px-8 items-center justify-between gap-8">
-          {/* Zone 1: Page Breadcrumb / Back & Mobile Menu Trigger */}
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink-0">
-            <button
-              type="button"
-              onClick={() => setMobileNavOpen(true)}
-              className="lg:hidden p-2 -ml-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-              aria-label="Open menu"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
+        {/* Desktop Top Bar (Clean floating pill style matching mobile) */}
+        <header className="hidden lg:flex sticky top-0 z-10 h-[72px] bg-[#F4F6FA]/95 dark:bg-slate-950/95 backdrop-blur-md border-b border-slate-200/60 dark:border-slate-800/80 px-8 items-center justify-between gap-8">
+          {/* Zone 1: Page Breadcrumb / Back */}
+          <div className="flex items-center gap-3 min-w-0 shrink-0">
             {canGoBack && onGoBack && (
               <button
                 type="button"
                 onClick={onGoBack}
                 title={previousPage ? `Back to ${PAGE_TITLES[previousPage]}` : 'Go back'}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors shrink-0"
+                className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 shadow-[0_1px_4px_rgba(15,23,42,0.06)] hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors shrink-0"
+                aria-label="Go back"
               >
-                <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
-                <span>Back</span>
+                <ArrowLeft className="w-4 h-4 shrink-0" />
               </button>
             )}
             <div className="flex items-center gap-2 text-sm whitespace-nowrap shrink-0 min-w-0">
               <button
                 type="button"
                 onClick={() => onNavigate('dashboard')}
-                className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors hidden sm:inline"
+                className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
               >
                 Factory
               </button>
-              <span className="text-slate-300 dark:text-slate-700 hidden sm:inline">/</span>
-              <span className="font-display font-semibold text-slate-900 dark:text-white truncate max-w-[140px] sm:max-w-none">
+              <span className="text-slate-300 dark:text-slate-700">/</span>
+              <span className="font-display font-bold text-slate-900 dark:text-white truncate">
                 {PAGE_TITLES[activePage]}
               </span>
             </div>
@@ -578,7 +572,7 @@ export function AppShell({
           {/* Zone 2: Global Search (opens Ctrl+K Command Palette) */}
           <div ref={searchBoxRef} className="relative flex-1 max-w-md hidden sm:block">
             <div className="relative flex items-center">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 pointer-events-none" />
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 pointer-events-none" />
               <input
                 ref={searchInputRef}
                 type="text"
@@ -589,13 +583,13 @@ export function AppShell({
                   setSearchOpen(true);
                 }}
                 placeholder="Search orders, parties, products..."
-                className="w-full pl-9 pr-16 py-2 text-sm rounded-lg bg-slate-100 dark:bg-slate-800 border border-transparent focus:border-sky-600 focus:bg-white dark:focus:bg-slate-900 focus:outline-none text-slate-900 dark:text-slate-100 placeholder:text-slate-400 transition-colors"
+                className="w-full h-10 pl-10 pr-16 text-sm rounded-full bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 shadow-[0_1px_4px_rgba(15,23,42,0.04)] focus:border-[#2D8B19] focus:outline-none text-slate-900 dark:text-slate-100 placeholder:text-slate-400 transition-colors"
               />
               {onOpenCommandPalette && (
                 <button
                   type="button"
                   onClick={onOpenCommandPalette}
-                  className="absolute right-2 px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-mono text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
+                  className="absolute right-2.5 px-2 py-0.5 rounded-full border border-slate-200 dark:border-slate-700 bg-[#F4F6FA] dark:bg-slate-800 text-[11px] font-mono text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
                   title="Open quick search (Ctrl+K)"
                 >
                   Ctrl+K
@@ -663,24 +657,23 @@ export function AppShell({
           </div>
 
           {/* Zone 3: Primary Action */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
             <PWAInstallButton compact />
             {can('order') && onOpenRepeatOrder && (
               <button
                 type="button"
                 onClick={onOpenRepeatOrder}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 h-10 px-4 rounded-full border border-slate-200/80 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-[0_1px_4px_rgba(15,23,42,0.05)] hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
               >
-                <RotateCcw className="w-3.5 h-3.5 text-sky-700 dark:text-sky-400 shrink-0" />
-                <span className="hidden sm:inline">Repeat Order</span>
-                <span className="sm:hidden">Repeat</span>
+                <RotateCcw className="w-3.5 h-3.5 text-[#2D8B19] dark:text-emerald-400 shrink-0" />
+                <span>Repeat Order</span>
               </button>
             )}
             {can('order') && (
               <button
                 type="button"
                 onClick={onOpenNewOrder}
-                className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-lg bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 dark:hover:bg-sky-500 text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 h-10 px-5 rounded-full bg-[#2D8B19] hover:bg-[#257314] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-sm font-bold shadow-[0_2px_8px_rgba(45,139,25,0.22)] transition-colors whitespace-nowrap shrink-0"
               >
                 <Plus className="w-4 h-4 shrink-0" />
                 New Order
@@ -691,11 +684,11 @@ export function AppShell({
 
         {/* Main Viewport */}
         <main className="flex-1 w-full max-w-[1360px] mx-auto px-3.5 sm:px-4 lg:px-8 py-3.5 lg:py-6">
-          {/* Clean Workspace Switcher: Single scrollable row on mobile, unchanged on desktop */}
-          <div className="mb-4 lg:mb-5 pb-3 lg:pb-3.5 border-b border-slate-200 dark:border-slate-800 space-y-2">
+          {/* Clean Workspace Switcher */}
+          <div className="mb-4 lg:mb-5 pb-3 lg:pb-3.5 border-b border-slate-200/70 dark:border-slate-800 space-y-2.5">
             <div className="flex items-center justify-between gap-3">
               <div
-                className="flex lg:inline-flex items-center gap-1 p-1 rounded-xl lg:rounded-lg bg-slate-200/75 dark:bg-slate-800/90 overflow-x-auto no-scrollbar w-full lg:w-auto"
+                className="flex lg:inline-flex items-center gap-1 p-1 rounded-xl lg:rounded-full bg-slate-200/75 dark:bg-slate-800/90 overflow-x-auto no-scrollbar w-full lg:w-auto"
                 role="tablist"
                 aria-label="Workspace View"
               >
@@ -714,16 +707,16 @@ export function AppShell({
                       role="tab"
                       aria-selected={active}
                       onClick={() => setWorkspaceScope(tab.id)}
-                      className={`flex-1 lg:flex-none inline-flex items-center justify-center gap-1.5 px-2.5 lg:px-3 py-2 lg:py-1.5 rounded-lg lg:rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                      className={`flex-1 lg:flex-none inline-flex items-center justify-center gap-1.5 px-2.5 lg:px-4 py-2 lg:py-1.5 rounded-lg lg:rounded-full text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                         active
-                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-[0_1px_3px_rgba(15,23,42,0.08)]'
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                       }`}
                     >
                       <span>{tab.label}</span>
                       <span
-                        className={`tabular-nums text-[11px] ${
-                          active ? 'text-sky-700 dark:text-sky-400' : 'text-slate-400 dark:text-slate-500'
+                        className={`tabular-nums text-[11px] font-bold ${
+                          active ? 'text-[#2D8B19] dark:text-emerald-400' : 'text-slate-400 dark:text-slate-500'
                         }`}
                       >
                         {tab.count}
@@ -745,9 +738,9 @@ export function AppShell({
                 <button
                   type="button"
                   onClick={() => setOwnCompanyFilter('ALL')}
-                  className={`px-2.5 py-1.5 lg:py-1 rounded-lg lg:rounded-md text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
+                  className={`px-3 py-1.5 lg:py-1 rounded-full text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
                     ownCompanyFilter === 'ALL'
-                      ? 'border-sky-700 bg-sky-50 dark:bg-sky-950/50 text-sky-800 dark:text-sky-300 font-semibold'
+                      ? 'border-[#2D8B19] bg-[#EEFBF0] dark:bg-emerald-950/50 text-[#257314] dark:text-emerald-300'
                       : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
@@ -761,9 +754,9 @@ export function AppShell({
                       key={compName}
                       type="button"
                       onClick={() => setOwnCompanyFilter(compName)}
-                      className={`px-2.5 py-1.5 lg:py-1 rounded-lg lg:rounded-md text-xs font-medium border transition-colors tabular-nums whitespace-nowrap shrink-0 ${
+                      className={`px-3 py-1.5 lg:py-1 rounded-full text-xs font-semibold border transition-colors tabular-nums whitespace-nowrap shrink-0 ${
                         selected
-                          ? 'border-sky-700 bg-sky-50 dark:bg-sky-950/50 text-sky-800 dark:text-sky-300 font-semibold'
+                          ? 'border-[#2D8B19] bg-[#EEFBF0] dark:bg-emerald-950/50 text-[#257314] dark:text-emerald-300'
                           : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                       }`}
                     >

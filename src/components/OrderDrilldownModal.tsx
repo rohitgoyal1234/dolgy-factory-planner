@@ -512,11 +512,10 @@ export function OrderDrilldownModal({
             <button
               type="button"
               onClick={onClose}
-              className="w-10 h-10 rounded-full bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 shadow-[0_2px_10px_rgba(15,23,42,0.06)] inline-flex items-center justify-center sm:w-auto sm:h-auto sm:min-h-[38px] sm:gap-1 sm:px-2.5 sm:py-1.5 sm:rounded-lg sm:shadow-none sm:bg-transparent sm:dark:bg-transparent text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+              className="w-10 h-10 rounded-full bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 shadow-[0_2px_10px_rgba(15,23,42,0.06)] inline-flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 shrink-0 transition-colors"
               aria-label="Back"
             >
-              <ArrowLeft className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-              <span className="hidden sm:inline">Back</span>
+              <ArrowLeft className="w-4 h-4" />
             </button>
             <div className="min-w-0">
               <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white truncate">{drilldown.title}</h2>
@@ -543,17 +542,17 @@ export function OrderDrilldownModal({
         </div>
 
         {/* Toolbar */}
-        <div className="px-3.5 sm:px-6 py-2.5 sm:py-3 bg-slate-50 dark:bg-slate-950/50 border-b border-slate-200 dark:border-slate-800 space-y-2 sm:space-y-2.5 shrink-0">
+        <div className="px-3.5 sm:px-6 py-2.5 sm:py-3.5 bg-[#FAFBFD] dark:bg-slate-950/50 border-b border-slate-200/80 dark:border-slate-800 space-y-2 sm:space-y-2.5 shrink-0">
           {/* Row 1: Search */}
           <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             <div className="relative flex-1 min-w-[200px]">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={filterText}
                 onChange={(e) => setFilterText(e.target.value)}
                 placeholder="Search product, party, vendor..."
-                className="w-full min-h-[40px] sm:min-h-0 pl-9 pr-3 py-2 sm:py-1.5 text-base sm:text-sm rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 focus:border-sky-600 focus:outline-none"
+                className="w-full min-h-[40px] sm:min-h-0 sm:h-10 pl-10 pr-4 py-2 sm:py-1.5 text-base sm:text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-[0_1px_4px_rgba(15,23,42,0.04)] focus:border-[#2D8B19] focus:outline-none transition-colors"
               />
             </div>
 
@@ -679,7 +678,7 @@ export function OrderDrilldownModal({
                       setGeneratingPdf(false);
                     }
                   }}
-                  className="shrink-0 min-h-[36px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl sm:rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-sky-600 dark:hover:bg-sky-500 text-white text-xs font-semibold disabled:opacity-60 whitespace-nowrap"
+                  className="shrink-0 min-h-[36px] sm:min-h-0 sm:h-9 inline-flex items-center gap-1.5 px-3.5 rounded-full bg-[#2D8B19] hover:bg-[#257314] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs font-bold disabled:opacity-60 whitespace-nowrap transition-colors"
                 >
                   <FileDown className="w-3.5 h-3.5" />
                   {generatingPdf
@@ -689,11 +688,11 @@ export function OrderDrilldownModal({
               )}
 
               {groups.length > 1 && (
-                <div className="hidden sm:flex items-center gap-2 text-xs font-semibold shrink-0">
+                <div className="hidden sm:flex items-center gap-2 text-xs font-bold shrink-0">
                   <button
                     type="button"
                     onClick={() => setAllExpanded(true)}
-                    className="text-sky-700 dark:text-sky-400 hover:underline"
+                    className="text-[#2D8B19] dark:text-emerald-400 hover:underline"
                   >
                     Open all
                   </button>
@@ -701,7 +700,7 @@ export function OrderDrilldownModal({
                   <button
                     type="button"
                     onClick={() => setAllExpanded(false)}
-                    className="text-sky-700 dark:text-sky-400 hover:underline"
+                    className="text-[#2D8B19] dark:text-emerald-400 hover:underline"
                   >
                     Collapse
                   </button>
@@ -718,10 +717,10 @@ export function OrderDrilldownModal({
               <button
                 type="button"
                 onClick={() => setMatFilter('all')}
-                className={`shrink-0 px-3 sm:px-2.5 py-1.5 sm:py-1 text-xs font-semibold rounded-lg sm:rounded-md border transition-colors tabular-nums whitespace-nowrap ${
+                className={`shrink-0 px-3 py-1.5 sm:py-1 text-xs font-semibold rounded-full border transition-colors tabular-nums whitespace-nowrap ${
                   matFilter === 'all'
-                    ? 'bg-sky-700 text-white border-sky-700 dark:bg-sky-600 dark:border-sky-600'
-                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    ? 'bg-[#2D8B19] text-white border-[#2D8B19] dark:bg-emerald-600 dark:border-emerald-600'
+                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
                 }`}
               >
                 All ({materialFilterCounts.all})
@@ -733,10 +732,10 @@ export function OrderDrilldownModal({
                   key={g.id}
                   type="button"
                   onClick={() => setMatFilter(g.id)}
-                  className={`shrink-0 px-3 sm:px-2.5 py-1.5 sm:py-1 text-xs font-semibold rounded-lg sm:rounded-md border transition-colors tabular-nums whitespace-nowrap ${
+                  className={`shrink-0 px-3 py-1.5 sm:py-1 text-xs font-semibold rounded-full border transition-colors tabular-nums whitespace-nowrap ${
                     matFilter === g.id
-                      ? 'bg-sky-700 text-white border-sky-700 dark:bg-sky-600 dark:border-sky-600'
-                      : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      ? 'bg-[#2D8B19] text-white border-[#2D8B19] dark:bg-emerald-600 dark:border-emerald-600'
+                      : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
                   }`}
                 >
                   {g.shortLabel} ({materialFilterCounts[g.id]})
@@ -753,7 +752,7 @@ export function OrderDrilldownModal({
         </div>
 
         {/* Grouped List */}
-        <div className="flex-1 overflow-y-auto bg-[#F4F6FA] sm:bg-transparent dark:bg-slate-950/60 sm:dark:bg-transparent p-3 sm:p-6 pb-20 sm:pb-6 space-y-3">
+        <div className="flex-1 overflow-y-auto bg-[#F4F6FA] dark:bg-slate-950/60 p-3 sm:p-6 pb-20 sm:pb-6 space-y-3">
           {groups.length === 0 ? (
             <div className="py-12 text-center text-sm text-slate-500 dark:text-slate-400">
               No products match this view.
@@ -765,7 +764,7 @@ export function OrderDrilldownModal({
               return (
                 <div
                   key={g.key}
-                  className="border border-slate-200/80 sm:border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-xl shadow-[0_2px_10px_rgba(15,23,42,0.03)] sm:shadow-none overflow-hidden bg-white dark:bg-slate-900"
+                  className="border border-slate-200/75 dark:border-slate-800 rounded-2xl shadow-[0_2px_10px_rgba(15,23,42,0.03)] overflow-hidden bg-white dark:bg-slate-900"
                 >
                   <button
                     type="button"
@@ -1076,11 +1075,13 @@ export function OrderDrilldownModal({
                                 <td className="py-2.5 px-4 align-top">
                                   <PriorityLabel priority={computePriority(o)} />
                                 </td>
-                                <td className="py-2.5 px-4 align-top">
-                                  <div className="flex items-start gap-2.5 min-w-0">
-                                    <ProductThumb item={o} size="md" />
+                                <td className="py-3 px-4 align-middle">
+                                  <div className="flex items-center gap-3 min-w-0">
+                                    <div className="w-12 h-12 rounded-2xl bg-[#F5F6F8] dark:bg-slate-800 flex items-center justify-center shrink-0 overflow-hidden p-1">
+                                      <ProductThumb item={o} size="sm" />
+                                    </div>
                                     <div className="min-w-0">
-                                      <div className="font-semibold text-slate-900 dark:text-white">
+                                      <div className="font-bold text-slate-900 dark:text-white">
                                         {o.product}
                                       </div>
                                       <div className="text-xs text-slate-500 dark:text-slate-400">
