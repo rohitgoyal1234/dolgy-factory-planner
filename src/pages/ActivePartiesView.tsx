@@ -180,31 +180,42 @@ export function ActivePartiesView({
                     }
                     className="w-full px-4 sm:px-5 py-3.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40 active:bg-slate-50 dark:active:bg-slate-800/60 transition-colors"
                   >
-                    {/* Mobile 2-row card */}
-                    <div className="sm:hidden flex items-center justify-between gap-3">
-                      <div className="min-w-0 flex-1 space-y-1">
+                    {/* Mobile Blinkit-clean order row */}
+                    <div className="sm:hidden flex items-center gap-3">
+                      <div className="w-12 h-12 rounded-2xl bg-[#F4F6FA] dark:bg-slate-800 flex items-center justify-center shrink-0">
+                        <Building2 className="w-5 h-5 text-slate-600 dark:text-slate-300" />
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-0.5">
                         <div className="flex items-center gap-2">
-                          <span className="font-bold text-sm text-slate-900 dark:text-white">{oc.ord}</span>
+                          <span className="font-bold text-[14.5px] text-slate-900 dark:text-white truncate">{oc.ord}</span>
                           <PriorityLabel priority={oc.topPriority} />
                         </div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                        <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums truncate">
                           {oc.pendingItems.length}/{oc.totalInOrd} pending · Ordered {oc.orderDate}
                         </div>
-                        <div className="flex items-center gap-3 text-xs tabular-nums">
-                          <span className={oc.minDays < 0 ? 'font-bold text-red-600 dark:text-red-400' : 'text-slate-700 dark:text-slate-200 font-medium'}>
-                            {oc.earliestDate === oc.latestDate
-                              ? formatShortDate(oc.earliestDate)
-                              : `${formatShortDate(oc.earliestDate)} – ${formatShortDate(oc.latestDate)}`}
-                            {oc.minDays < 0 ? ` (${-oc.minDays}d late)` : ` (${oc.minDays}d)`}
+                        <div className="pt-0.5 flex items-center gap-2.5">
+                          <span className="text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 border-b border-dotted border-slate-400 dark:border-slate-500 pb-0.5">
+                            Inspect items
                           </span>
                           {canViewValues && (
-                            <span className="font-bold text-slate-900 dark:text-white">
+                            <span className="text-xs font-bold text-slate-900 dark:text-white tabular-nums">
                               {formatINR(oc.val, true)}
                             </span>
                           )}
                         </div>
                       </div>
-                      <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" />
+                      <div className="flex flex-col items-end gap-1.5 shrink-0">
+                        <span
+                          className={`min-w-[66px] h-9 px-3 rounded-xl text-white text-xs font-bold flex items-center justify-center ${
+                            oc.minDays < 0 ? 'bg-red-600' : 'bg-[#2D8B19] dark:bg-emerald-600'
+                          }`}
+                        >
+                          {oc.minDays < 0 ? `${-oc.minDays}d late` : 'Open'}
+                        </span>
+                        <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300 tabular-nums">
+                          {formatShortDate(oc.earliestDate)}
+                        </span>
+                      </div>
                     </div>
 
                     {/* Desktop Row (Untouched) */}

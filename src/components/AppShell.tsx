@@ -347,7 +347,7 @@ export function AppShell({
   );
 
   return (
-    <div className="min-h-screen flex bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+    <div className="min-h-screen flex bg-[#F4F6FA] lg:bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 z-20">
         {sidebarContent}
@@ -376,15 +376,15 @@ export function AppShell({
 
       {/* Main Content Wrapper */}
       <div className="flex-1 lg:pl-64 flex flex-col min-w-0 pb-24 lg:pb-0">
-        {/* Mobile App Header (Flipkart / Myntra / Amazon style — Desktop untouched) */}
-        <header className="lg:hidden sticky top-0 z-20 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
-          <div className="h-14 px-3 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 min-w-0">
+        {/* Mobile App Header (Blinkit-clean floating pill style — Desktop untouched) */}
+        <header className="lg:hidden sticky top-0 z-20 bg-[#F4F6FA]/95 dark:bg-slate-950/95 backdrop-blur-md">
+          <div className="h-[60px] px-3.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
               {canGoBack && onGoBack ? (
                 <button
                   type="button"
                   onClick={onGoBack}
-                  className="min-h-[40px] min-w-[40px] -ml-1 flex items-center justify-center rounded-full text-slate-800 dark:text-slate-100 active:bg-slate-100 dark:active:bg-slate-800"
+                  className="w-10 h-10 flex items-center justify-center rounded-full bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-[0_1px_4px_rgba(15,23,42,0.06)] text-slate-800 dark:text-slate-100 active:scale-95 transition-transform shrink-0"
                   aria-label="Go back"
                 >
                   <ArrowLeft className="w-5 h-5" />
@@ -393,20 +393,20 @@ export function AppShell({
                 <button
                   type="button"
                   onClick={() => onNavigate('dashboard')}
-                  className="min-h-[40px] pl-1 pr-2 flex items-center gap-2 shrink-0"
+                  className="w-10 h-10 flex items-center justify-center rounded-full bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-[0_1px_4px_rgba(15,23,42,0.06)] shrink-0 active:scale-95 transition-transform"
                   aria-label="Dolgy Factory Home"
                 >
-                  <Factory className="w-5 h-5 text-sky-700 dark:text-sky-400 shrink-0" />
+                  <Factory className="w-5 h-5 text-[#2D8B19] dark:text-emerald-400 shrink-0" />
                 </button>
               )}
               <div className="min-w-0">
-                <h1 className="font-display font-bold text-[16px] leading-tight text-slate-900 dark:text-white truncate">
+                <h1 className="font-display font-bold text-[18px] leading-tight tracking-tight text-slate-900 dark:text-white truncate">
                   {activePage === 'dashboard' ? 'Dolgy Factory' : PAGE_TITLES[activePage]}
                 </h1>
               </div>
             </div>
 
-            <div className="flex items-center gap-1 shrink-0">
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => {
@@ -421,30 +421,31 @@ export function AppShell({
                     return next;
                   });
                 }}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full text-slate-700 dark:text-slate-200 active:bg-slate-100 dark:active:bg-slate-800"
+                className="w-10 h-10 flex items-center justify-center rounded-full bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-[0_1px_4px_rgba(15,23,42,0.06)] text-slate-800 dark:text-slate-100 active:scale-95 transition-transform"
                 aria-label="Search orders"
               >
-                {mobileSearchOpen ? <X className="w-5 h-5" /> : <Search className="w-5 h-5" />}
+                {mobileSearchOpen ? <X className="w-[18px] h-[18px]" /> : <Search className="w-[18px] h-[18px]" />}
               </button>
-              {can('order') && onOpenRepeatOrder && (
+              {can('order') && onOpenRepeatOrder ? (
                 <button
                   type="button"
                   onClick={onOpenRepeatOrder}
-                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full text-slate-700 dark:text-slate-200 active:bg-slate-100 dark:active:bg-slate-800"
+                  className="h-10 px-3.5 flex items-center gap-1.5 rounded-full bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-[0_1px_4px_rgba(15,23,42,0.06)] text-slate-900 dark:text-white text-xs font-bold active:scale-95 transition-transform whitespace-nowrap"
                   aria-label="Repeat order"
-                  title="Repeat Order"
                 >
-                  <RotateCcw className="w-4 h-4 text-sky-700 dark:text-sky-400" />
+                  <RotateCcw className="w-3.5 h-3.5 text-[#2D8B19] dark:text-emerald-400" />
+                  <span>Repeat</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={toggleDarkMode}
+                  className="w-10 h-10 flex items-center justify-center rounded-full bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-[0_1px_4px_rgba(15,23,42,0.06)] text-slate-700 dark:text-slate-200 active:scale-95 transition-transform"
+                  aria-label="Toggle theme"
+                >
+                  {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
                 </button>
               )}
-              <button
-                type="button"
-                onClick={toggleDarkMode}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full text-slate-600 dark:text-slate-300 active:bg-slate-100 dark:active:bg-slate-800"
-                aria-label="Toggle theme"
-              >
-                {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-              </button>
             </div>
           </div>
 
@@ -778,15 +779,15 @@ export function AppShell({
         </main>
       </div>
 
-      {/* Mobile Bottom App Navigation Bar (Myntra / Flipkart / Amazon Style) */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-1 pt-1.5 pb-safe">
+      {/* Mobile Bottom App Navigation Bar (Blinkit-clean Style) */}
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/98 dark:bg-slate-900/98 backdrop-blur-md border-t border-slate-200/80 dark:border-slate-800 shadow-[0_-4px_20px_rgba(15,23,42,0.06)] px-1.5 pt-1.5 pb-safe">
         <div className="grid grid-cols-5 items-center">
           <button
             type="button"
             onClick={() => handleSelectNav('dashboard')}
             className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors ${
               activePage === 'dashboard'
-                ? 'text-sky-700 dark:text-sky-400 font-bold'
+                ? 'text-[#2D8B19] dark:text-emerald-400 font-bold'
                 : 'text-slate-500 dark:text-slate-400 font-medium'
             }`}
           >
@@ -799,7 +800,7 @@ export function AppShell({
             onClick={() => handleSelectNav('pending')}
             className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors ${
               activePage === 'pending'
-                ? 'text-sky-700 dark:text-sky-400 font-bold'
+                ? 'text-[#2D8B19] dark:text-emerald-400 font-bold'
                 : 'text-slate-500 dark:text-slate-400 font-medium'
             }`}
           >
@@ -814,10 +815,10 @@ export function AppShell({
               className="flex flex-col items-center justify-center -mt-3"
               aria-label="New Order"
             >
-              <span className="w-11 h-11 rounded-2xl bg-sky-700 dark:bg-sky-600 text-white shadow-md shadow-sky-700/25 flex items-center justify-center active:scale-95 transition-transform">
+              <span className="w-11 h-11 rounded-2xl bg-[#2D8B19] dark:bg-emerald-600 text-white shadow-md shadow-emerald-900/20 flex items-center justify-center active:scale-95 transition-transform">
                 <Plus className="w-6 h-6" />
               </span>
-              <span className="text-[10px] font-semibold text-sky-700 dark:text-sky-400 mt-0.5 leading-tight">
+              <span className="text-[10px] font-bold text-[#2D8B19] dark:text-emerald-400 mt-0.5 leading-tight">
                 Order
               </span>
             </button>
@@ -839,7 +840,7 @@ export function AppShell({
               activePage === 'mat-all' ||
               activePage.startsWith('mat-') ||
               (!can('material') && activePage === 'planning')
-                ? 'text-sky-700 dark:text-sky-400 font-bold'
+                ? 'text-[#2D8B19] dark:text-emerald-400 font-bold'
                 : 'text-slate-500 dark:text-slate-400 font-medium'
             }`}
           >

@@ -67,6 +67,7 @@ import {
 } from '../lib/factoryLogic';
 import { MaterialStateLabel, PriorityLabel } from './PriorityLabel';
 import { ProductThumb } from './ProductThumb';
+import { ModifyOrderModal } from './ModifyOrderModal';
 import { formatFirestoreErrorMessage } from '../lib/firebase';
 import { generatePackingCheckPdf } from '../lib/packingCheckPdf';
 
@@ -88,7 +89,6 @@ export function OrderItemDrawer({
     parties,
     products,
     vendors,
-    activeSectionNames,
     can,
     canViewValues,
     getOrderType,
@@ -107,7 +107,6 @@ export function OrderItemDrawer({
     placePendingMaterialOrder,
     saveDesignDelayReason,
     replaceDesignPhoto,
-    updateOrderDetails,
     moveStageBack,
     setManualPriority,
     cancelOrReopenOrder,
@@ -136,19 +135,9 @@ export function OrderItemDrawer({
   const [savingDispatch, setSavingDispatch] = useState(false);
   const [editingDispatch, setEditingDispatch] = useState(false);
 
-  // Edit Order inline state
-  const [editing, setEditing] = useState(false);
-  const [savingEdit, setSavingEdit] = useState(false);
+  // Modify Order modal state
+  const [modifyModalOpen, setModifyModalOpen] = useState(false);
   const [savingStage, setSavingStage] = useState(false);
-  const [editProduct, setEditProduct] = useState('');
-  const [editSec, setEditSec] = useState('');
-  const [editQty, setEditQty] = useState('');
-  const [editMrp, setEditMrp] = useState('');
-  const [editRate, setEditRate] = useState('');
-  const [editPack, setEditPack] = useState('');
-  const [editDate, setEditDate] = useState('');
-  const [editReason, setEditReason] = useState('');
-  const [applyDateToOrder, setApplyDateToOrder] = useState(false);
 
   // Move stage back
   const [revertStage, setRevertStage] = useState(0);
@@ -201,8 +190,7 @@ export function OrderItemDrawer({
     setDelayReasonInput(cur.delayWhy || '');
     setReceiptInputs({});
     setPendingForms({});
-    setEditing(false);
-    setSavingEdit(false);
+    setModifyModalOpen(false);
     setSavingStage(false);
     setShowAddMat(false);
     setDrawerRackCheck({ openFieldKey: null, physicalQty: '', note: '', saving: false });
@@ -210,15 +198,6 @@ export function OrderItemDrawer({
     setCancelReason('');
     setRevertReason('');
     setRevertStage(Math.max(0, cur.stage - 1));
-    setEditProduct(cur.product);
-    setEditSec(cur.sec);
-    setEditQty(String(cur.qty));
-    setEditMrp(String(cur.mrp || ''));
-    setEditRate(String(cur.rate || ''));
-    setEditPack(cur.pack || '');
-    setEditDate(cur.d);
-    setEditReason('');
-    setApplyDateToOrder(false);
     setExtraQty(String(cur.qty));
     const sug = getBatchSuggestion(cur);
     setBatchQtyInput(
@@ -322,7 +301,8 @@ export function OrderItemDrawer({
   const statusText = getItemStatusText(liveItem);
   const delayDays = getDesignDelayDays(liveItem);
   const orderSiblings = orders.filter((x) => x.ord === liveItem.ord);
-  const activeSiblingsCount = orderSiblings.filter(isActiveItem).length;
+  const canModifyOrder =
+    !liveItem.cancel && (can('admin') || (can('order') && liveItem.stage < 6));
 
   const canAdvanceCurrent = can(liveItem.stage <= 1 ? 'design' : 'production');
   const canManageMats =
@@ -356,16 +336,7 @@ export function OrderItemDrawer({
   const liveProdWastage = getProductionWastage(liveItem);
 
   const startEditOrder = () => {
-    setEditProduct(liveItem.product);
-    setEditSec(liveItem.sec);
-    setEditQty(String(liveItem.qty));
-    setEditMrp(String(liveItem.mrp || ''));
-    setEditRate(String(liveItem.rate || ''));
-    setEditPack(liveItem.pack || '');
-    setEditDate(liveItem.d);
-    setEditReason('');
-    setApplyDateToOrder(false);
-    setEditing(true);
+    setModifyModalOpen(true);
   };
 
   const handlePrimaryAdvance = async () => {
@@ -555,30 +526,6 @@ export function OrderItemDrawer({
     }
   };
 
-  const handleSaveEdit = async () => {
-    setSavingEdit(true);
-    try {
-      await updateOrderDetails(
-        liveItem.id,
-        {
-          product: editProduct.trim(),
-          sec: editSec,
-          qty: Number(editQty) || 0,
-          mrp: Number(editMrp) || 0,
-          rate: Number(editRate) || 0,
-          pack: editPack.trim(),
-          d: editDate,
-        },
-        editReason,
-        applyDateToOrder
-      );
-      setEditing(false);
-    } catch (err) {
-      showToast(formatFirestoreErrorMessage(err, 'Could not save order edits'), 'error');
-    } finally {
-      setSavingEdit(false);
-    }
-  };
 
   const handleRevertStage = async () => {
     try {
@@ -765,6 +712,16 @@ export function OrderItemDrawer({
                         <ExternalLink className="w-3.5 h-3.5" />
                         Open
                       </a>
+                    )}
+                    {canModifyOrder && (
+                      <button
+                        type="button"
+                        onClick={startEditOrder}
+                        className="min-h-[38px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-300 dark:border-amber-700/80 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-950/70 text-amber-900 dark:text-amber-200 text-xs font-semibold transition-colors whitespace-nowrap"
+                      >
+                        <Edit3 className="w-3.5 h-3.5 shrink-0" />
+                        Modify Order
+                      </button>
                     )}
                     {onRepeatOrder && can('order') && (
                       <button
@@ -2255,117 +2212,16 @@ export function OrderItemDrawer({
 
               {showMoreOptions && (
                 <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-5 bg-slate-50/50 dark:bg-slate-950/30">
-                  {can('order') && (
-                    <div className="space-y-3">
-                      {!editing ? (
-                        <button
-                          type="button"
-                          onClick={startEditOrder}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                          Edit Order Details
-                        </button>
-                      ) : (
-                        <div className="space-y-3">
-                          <div className="text-xs font-bold text-slate-900 dark:text-white">
-                            Edit Order Item
-                          </div>
-                          <div className="grid grid-cols-2 gap-2.5">
-                            <input
-                              type="text"
-                              value={editProduct}
-                              onChange={(e) => setEditProduct(e.target.value)}
-                              placeholder="Product name"
-                              className="col-span-2 px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
-                            />
-                            <select
-                              value={editSec}
-                              onChange={(e) => setEditSec(e.target.value)}
-                              className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
-                            >
-                              {[...new Set([...activeSectionNames, liveItem.sec])].map((s) => (
-                                <option key={s} value={s}>
-                                  {s}
-                                </option>
-                              ))}
-                            </select>
-                            <input
-                              type="number"
-                              value={editQty}
-                              onChange={(e) => setEditQty(e.target.value)}
-                              placeholder="Quantity"
-                              className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 tabular-nums"
-                            />
-                            {canViewValues && (
-                              <>
-                                <input
-                                  type="number"
-                                  value={editMrp}
-                                  onChange={(e) => setEditMrp(e.target.value)}
-                                  placeholder="MRP"
-                                  className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 tabular-nums"
-                                />
-                                <input
-                                  type="number"
-                                  value={editRate}
-                                  onChange={(e) => setEditRate(e.target.value)}
-                                  placeholder="Rate"
-                                  className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 tabular-nums"
-                                />
-                              </>
-                            )}
-                            <input
-                              type="text"
-                              value={editPack}
-                              onChange={(e) => setEditPack(e.target.value)}
-                              placeholder="Packing details"
-                              className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
-                            />
-                            <input
-                              type="date"
-                              value={editDate}
-                              onChange={(e) => setEditDate(e.target.value)}
-                              className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 tabular-nums"
-                            />
-                            <input
-                              type="text"
-                              value={editReason}
-                              onChange={(e) => setEditReason(e.target.value)}
-                              placeholder="Reason for edit (optional)"
-                              className="col-span-2 px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
-                            />
-                          </div>
-                          {activeSiblingsCount > 1 && (
-                            <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
-                              <input
-                                type="checkbox"
-                                checked={applyDateToOrder}
-                                onChange={(e) => setApplyDateToOrder(e.target.checked)}
-                              />
-                              Apply dispatch date to all {activeSiblingsCount} active items of {liveItem.ord}
-                            </label>
-                          )}
-                          <div className="flex gap-2">
-                            <button
-                              type="button"
-                              disabled={savingEdit}
-                              onClick={() => void handleSaveEdit()}
-                              className="px-3 py-1.5 rounded-lg bg-sky-700 text-white text-xs font-semibold disabled:opacity-60"
-                            >
-                              {savingEdit ? 'Saving...' : 'Save changes'}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={savingEdit}
-                              onClick={() => setEditing(false)}
-                              className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs"
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        </div>
-                      )}
+                  {canModifyOrder && (
+                    <div className="space-y-2">
+                      <button
+                        type="button"
+                        onClick={startEditOrder}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs font-semibold"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        Modify Order (Name, Party, MRP, Qty, Date...)
+                      </button>
                     </div>
                   )}
 
@@ -2526,6 +2382,11 @@ export function OrderItemDrawer({
           />
         </div>
       )}
+      <ModifyOrderModal
+        item={liveItem}
+        open={modifyModalOpen}
+        onClose={() => setModifyModalOpen(false)}
+      />
     </div>
   );
 }

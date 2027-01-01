@@ -134,7 +134,7 @@ export function PendingOrdersView({
     const totalVal = partyItems.reduce((s, x) => s + getItemValue(x), 0);
 
     return (
-      <div className="space-y-5">
+      <div className="space-y-5 pb-36 md:pb-0">
         <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-3 sm:gap-4">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
@@ -257,7 +257,7 @@ export function PendingOrdersView({
           {groupedByOrder.map((grp) => (
             <section
               key={grp.ord}
-              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-xl overflow-hidden"
+              className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-[0_2px_10px_rgba(15,23,42,0.03)] rounded-2xl sm:rounded-xl overflow-hidden"
             >
               <div className="px-3.5 sm:px-5 py-3 sm:py-3.5 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50/80 dark:bg-slate-950/30">
                 <div className="min-w-0">
@@ -272,59 +272,56 @@ export function PendingOrdersView({
                   </div>
                 )}
               </div>
-              {/* Mobile Order Product Cards (Myntra / Amazon style) */}
-              <div className="md:hidden bg-slate-50/60 dark:bg-slate-950/30 p-2.5 space-y-2.5">
+              {/* Mobile Order Product Rows (Blinkit-clean Shipment style) */}
+              <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
                 {grp.items.map((o) => {
                   const d = daysUntilDispatch(o);
                   const batchSug = getBatchSuggestion(o);
+                  const isLate = d < 0;
                   return (
-                    <div
+                    <button
                       key={o.id}
+                      type="button"
                       onClick={() => onSelectOrderItem(o)}
-                      className="p-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 active:scale-[0.99] transition-transform cursor-pointer space-y-2.5"
+                      className="w-full px-3.5 py-3.5 flex items-center gap-3 text-left active:bg-slate-50 dark:active:bg-slate-800/60 transition-colors"
                     >
-                      <div className="flex items-start gap-3">
-                        <ProductThumb item={o} size="xl" enableZoom={false} />
-                        <div className="flex-1 min-w-0 space-y-1">
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="text-[15px] font-bold text-slate-900 dark:text-white leading-snug">
-                              {o.product}
-                            </div>
-                            <span
-                              className={`text-[11px] font-bold shrink-0 tabular-nums mt-0.5 ${
-                                d < 0 ? 'text-red-600 dark:text-red-400' : d <= 3 ? 'text-amber-700 dark:text-amber-400' : 'text-slate-500'
-                              }`}
-                            >
-                              {d < 0 ? `${-d}d late` : d === 0 ? 'Today' : `${d}d`}
-                            </span>
+                      <div className="w-[68px] h-[68px] rounded-2xl bg-[#F5F6F8] dark:bg-slate-800 flex items-center justify-center shrink-0 overflow-hidden p-1">
+                        <ProductThumb item={o} size="md" enableZoom={false} />
+                      </div>
+
+                      <div className="flex-1 min-w-0 space-y-0.5">
+                        <div className="text-[14.5px] font-bold text-slate-900 dark:text-white leading-snug line-clamp-2">
+                          {o.product}
+                        </div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400 truncate tabular-nums">
+                          {o.qty.toLocaleString()} pcs · {o.sec}
+                          {o.pack ? ` · ${o.pack}` : ''}
+                        </div>
+                        {batchSug.hasCustomBatch && (
+                          <div className="text-[11px] font-semibold text-sky-700 dark:text-sky-400 tabular-nums">
+                            Batch: {batchSug.plannedBatchQty.toLocaleString()} pcs
                           </div>
-                          <div className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
-                            <strong className="text-slate-900 dark:text-white text-[13px]">{o.qty.toLocaleString()} pcs</strong> · {o.sec}
-                            {o.pack ? ` · ${o.pack}` : ''}
-                            {canViewValues ? ` · ${formatINR(getItemValue(o), true)}` : ''}
-                          </div>
-                          {batchSug.hasCustomBatch && (
-                            <div className="text-[11px] font-semibold text-sky-700 dark:text-sky-400 tabular-nums">
-                              Batch: {batchSug.plannedBatchQty.toLocaleString()} pcs
-                            </div>
-                          )}
+                        )}
+                        <div className="pt-0.5">
+                          <span className="text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 border-b border-dotted border-slate-400 dark:border-slate-500 pb-0.5 truncate inline-block max-w-full">
+                            {getItemStatusText(o)}
+                          </span>
                         </div>
                       </div>
-                      <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="text-xs font-bold text-sky-700 dark:text-sky-400 truncate">
-                            {getItemStatusText(o)}
-                          </div>
-                          <div className="text-[11px] text-slate-400 tabular-nums">
-                            Dispatch {formatShortDate(o.d)}
-                          </div>
-                        </div>
-                        <span className="min-h-[34px] px-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs font-semibold inline-flex items-center gap-1 shrink-0">
-                          Open
-                          <ChevronRight className="w-3.5 h-3.5" />
+
+                      <div className="flex flex-col items-end gap-1.5 shrink-0">
+                        <span
+                          className={`min-w-[68px] h-9 px-3 rounded-xl text-white text-xs font-bold flex items-center justify-center ${
+                            isLate ? 'bg-red-600' : 'bg-[#2D8B19] dark:bg-emerald-600'
+                          }`}
+                        >
+                          {isLate ? `${-d}d late` : d === 0 ? 'Today' : 'Open'}
+                        </span>
+                        <span className="text-[11.5px] font-bold text-slate-900 dark:text-white tabular-nums">
+                          {canViewValues ? formatINR(getItemValue(o), true) : formatShortDate(o.d)}
                         </span>
                       </div>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -430,6 +427,68 @@ export function PendingOrdersView({
             </section>
           ))}
         </div>
+
+        {/* Mobile Pinned Blinkit-style Party Summary Bar */}
+        {(() => {
+          const matchedParty = parties.find(
+            (p) => p.name.trim().toLowerCase() === selectedParty.trim().toLowerCase()
+          );
+          const partyPhone = matchedParty?.wa || matchedParty?.mobile || '';
+          const combinedMsg = formatPartyCombinedTrackingMessage(selectedParty, partyItems);
+          return (
+            <div className="md:hidden fixed bottom-[64px] inset-x-0 z-20 px-3 pb-2 pointer-events-none">
+              <div className="pointer-events-auto rounded-2xl overflow-hidden border border-amber-200/80 dark:border-slate-700 shadow-[0_6px_24px_rgba(15,23,42,0.12)] bg-white dark:bg-slate-900">
+                <div className="px-3.5 py-2 bg-[#FFF8E6] dark:bg-slate-800/90 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                      {selectedParty}
+                    </div>
+                    <div className="text-[11px] text-slate-600 dark:text-slate-400 tabular-nums truncate">
+                      {partyItems.length} pending item{partyItems.length === 1 ? '' : 's'}
+                      {canViewValues ? ` · ${formatINR(totalVal, true)}` : ''}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedParty(null);
+                      setOrderFilter('ALL');
+                      setStageFilter('ALL');
+                    }}
+                    className="text-xs font-bold text-[#2D8B19] dark:text-emerald-400 shrink-0"
+                  >
+                    Change
+                  </button>
+                </div>
+                <div className="px-3.5 py-2.5 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const ok = await copyTextSafely(combinedMsg);
+                      showToast(
+                        ok ? `Combined update copied for ${selectedParty}` : 'Could not copy',
+                        ok ? 'success' : 'error'
+                      );
+                    }}
+                    className="h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5 shrink-0"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    Copy
+                  </button>
+                  <a
+                    href={buildWhatsAppHref(combinedMsg, partyPhone)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 h-10 rounded-xl bg-[#2D8B19] hover:bg-[#257314] dark:bg-emerald-600 text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    Send WhatsApp Update
+                  </a>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
       </div>
     );
   }
@@ -475,46 +534,68 @@ export function PendingOrdersView({
           </div>
         ) : (
           <>
-          {/* Mobile Party Card List */}
+          {/* Mobile Party Card List (Blinkit-clean style) */}
           <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
-            {partySummaries.map((p) => (
-              <button
-                key={p.party}
-                type="button"
-                onClick={() => setSelectedParty(p.party)}
-                className="w-full px-4 py-3.5 text-left active:bg-slate-50 dark:active:bg-slate-800/60 flex items-center justify-between gap-3"
-              >
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-[15px] font-bold text-slate-900 dark:text-white truncate">
-                      {p.party}
-                    </span>
-                    {workspaceScope === 'all' &&
-                      activeItems.some((o) => o.party === p.party && getOrderType(o) === 'own') && (
-                        <span className="text-[11px] font-semibold text-sky-700 dark:text-sky-400 shrink-0">
-                          Own
+            {partySummaries.map((p) => {
+              const initials = p.party
+                .split(/\s+/)
+                .slice(0, 2)
+                .map((w) => w[0]?.toUpperCase() || '')
+                .join('');
+              const isLate = p.earliestDays < 0;
+              return (
+                <button
+                  key={p.party}
+                  type="button"
+                  onClick={() => setSelectedParty(p.party)}
+                  className="w-full px-4 py-3.5 text-left active:bg-slate-50 dark:active:bg-slate-800/60 flex items-center gap-3 transition-colors"
+                >
+                  <div className="w-12 h-12 rounded-2xl bg-[#F4F6FA] dark:bg-slate-800 flex items-center justify-center text-sm font-extrabold text-slate-700 dark:text-slate-200 shrink-0">
+                    {initials || 'P'}
+                  </div>
+
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-[14.5px] font-bold text-slate-900 dark:text-white truncate">
+                        {p.party}
+                      </span>
+                      {workspaceScope === 'all' &&
+                        activeItems.some((o) => o.party === p.party && getOrderType(o) === 'own') && (
+                          <span className="text-[11px] font-semibold text-sky-700 dark:text-sky-400 shrink-0">
+                            · Own
+                          </span>
+                        )}
+                    </div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums truncate">
+                      {p.orderCount} order{p.orderCount > 1 ? 's' : ''} · {p.itemCount} items
+                    </div>
+                    <div className="pt-0.5 flex items-center gap-2.5">
+                      <span className="text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 border-b border-dotted border-slate-400 dark:border-slate-500 pb-0.5">
+                        View items
+                      </span>
+                      {canViewValues && (
+                        <span className="text-xs font-bold text-slate-900 dark:text-white tabular-nums">
+                          {formatINR(p.totalValue, true)}
                         </span>
                       )}
+                    </div>
                   </div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                    {p.orderCount} order{p.orderCount > 1 ? 's' : ''} · {p.itemCount} items ·{' '}
-                    <span className={p.earliestDays < 0 ? 'text-red-600 dark:text-red-400 font-semibold' : ''}>
+
+                  <div className="flex flex-col items-end gap-1.5 shrink-0">
+                    <span
+                      className={`min-w-[68px] h-9 px-3 rounded-xl text-white text-xs font-bold flex items-center justify-center tabular-nums ${
+                        isLate ? 'bg-red-600' : 'bg-[#2D8B19] dark:bg-emerald-600'
+                      }`}
+                    >
+                      {isLate ? `${-p.earliestDays}d late` : `${p.itemCount} pcs`}
+                    </span>
+                    <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300 tabular-nums">
                       {formatShortDate(p.earliestDate)}
-                      {p.earliestDays < 0 ? ` (${-p.earliestDays}d late)` : ''}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2.5">
-                    <PriorityLabel priority={p.topPriority} />
-                    {canViewValues && (
-                      <span className="text-xs font-bold text-slate-900 dark:text-white tabular-nums">
-                        {formatINR(p.totalValue, true)}
-                      </span>
-                    )}
-                  </div>
-                </div>
-                <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" />
-              </button>
-            ))}
+                </button>
+              );
+            })}
           </div>
 
           {/* Desktop Table (Untouched) */}

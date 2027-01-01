@@ -284,9 +284,28 @@ interface FactoryContextValue {
   replaceDesignPhoto: (itemId: string, photo: string) => Promise<void>;
   updateOrderDetails: (
     itemId: string,
-    updates: { product: string; sec: string; qty: number; mrp: number; rate: number; pack: string; d: string },
+    updates: {
+      party?: string;
+      brand?: string;
+      companyType?: CompanyType;
+      rep?: boolean;
+      product: string;
+      sec: string;
+      qty: number;
+      batchQty?: number | null;
+      finalQty?: number | null;
+      mrp: number;
+      rate: number;
+      pack: string;
+      d: string;
+      transportName?: string;
+      lrNo?: string;
+      invoiceNo?: string;
+      dispatchNote?: string;
+    },
     reason: string,
-    applyDateToAllOrderItems: boolean
+    applyDateToAllOrderItems: boolean,
+    applyPartyToAllOrderItems?: boolean
   ) => Promise<void>;
   moveStageBack: (itemId: string, targetStage: number, reason: string) => Promise<void>;
   setManualPriority: (itemId: string, pr: '' | 'Critical' | 'High' | 'Medium' | 'Low') => Promise<void>;
@@ -4319,17 +4338,47 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
   const updateOrderDetails = useCallback(
     async (
       itemId: string,
-      updates: { product: string; sec: string; qty: number; mrp: number; rate: number; pack: string; d: string },
+      updates: {
+        party?: string;
+        brand?: string;
+        companyType?: CompanyType;
+        rep?: boolean;
+        product: string;
+        sec: string;
+        qty: number;
+        batchQty?: number | null;
+        finalQty?: number | null;
+        mrp: number;
+        rate: number;
+        pack: string;
+        d: string;
+        transportName?: string;
+        lrNo?: string;
+        invoiceNo?: string;
+        dispatchNote?: string;
+      },
       reason: string,
-      applyDateToAllOrderItems: boolean
+      applyDateToAllOrderItems: boolean,
+      applyPartyToAllOrderItems = false
     ) => {
-      if (!can('order')) throw new Error('You do not have permission to edit orders.');
+      if (!can('order') && !can('admin')) {
+        throw new Error('You do not have permission to modify orders.');
+      }
       const o = orders.find((x) => x.id === itemId);
       if (!o) throw new Error('Order item not found.');
-      if (o.cancel) throw new Error('Cancelled orders cannot be edited. Reopen the order first.');
+      if (o.cancel) throw new Error('Cancelled orders cannot be modified. Reopen the order first.');
       if (o.stage >= 6 && !can('admin')) {
-        throw new Error('Only Admin can edit dispatched orders.');
+        throw new Error('Only Admin can modify dispatched orders.');
       }
+
+      const cleanParty = (updates.party !== undefined ? updates.party : o.party).trim().slice(0, 150);
+      if (!cleanParty) throw new Error('Party / customer name is required.');
+      const cleanBrand = (updates.brand !== undefined ? updates.brand : o.brand || '').trim().slice(0, 100);
+      const cleanCompanyType: CompanyType | undefined =
+        updates.companyType === 'own' || updates.companyType === 'third_party'
+          ? updates.companyType
+          : o.companyType;
+      const cleanRep: boolean = updates.rep !== undefined ? Boolean(updates.rep) : Boolean(o.rep);
 
       const cleanProduct = updates.product.trim().slice(0, 150);
       if (!cleanProduct) throw new Error('Product name is required.');
@@ -4338,6 +4387,51 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       if (!Number.isFinite(cleanQty) || cleanQty <= 0 || cleanQty > 100_000_000) {
         throw new Error('Enter a valid quantity greater than 0.');
       }
+
+      let nextBatchQty: number | undefined = o.batchQty;
+      let batchChanged = false;
+      let deleteBatch = false;
+      if (updates.batchQty !== undefined) {
+        if (updates.batchQty === null || updates.batchQty === 0) {
+          if (o.batchQty !== undefined) {
+            nextBatchQty = undefined;
+            batchChanged = true;
+            deleteBatch = true;
+          }
+        } else {
+          const bq = Math.round(Number(updates.batchQty));
+          if (!Number.isFinite(bq) || bq <= 0 || bq > 100_000_000) {
+            throw new Error('Enter a valid batch quantity greater than 0.');
+          }
+          if (bq !== (o.batchQty || 0)) {
+            nextBatchQty = bq;
+            batchChanged = true;
+          }
+        }
+      }
+
+      let nextFinalQty: number | undefined = o.finalQty;
+      let finalChanged = false;
+      let deleteFinal = false;
+      if (updates.finalQty !== undefined && o.stage >= 5 && can('admin')) {
+        if (updates.finalQty === null || updates.finalQty === 0) {
+          if (o.finalQty !== undefined) {
+            nextFinalQty = undefined;
+            finalChanged = true;
+            deleteFinal = true;
+          }
+        } else {
+          const fq = Math.round(Number(updates.finalQty));
+          if (!Number.isFinite(fq) || fq <= 0 || fq > 100_000_000) {
+            throw new Error('Enter a valid final quantity greater than 0.');
+          }
+          if (fq !== (o.finalQty || 0)) {
+            nextFinalQty = fq;
+            finalChanged = true;
+          }
+        }
+      }
+
       const cleanMrp = Math.max(0, Number(updates.mrp) || 0);
       const cleanRate = Math.max(0, Number(updates.rate) || 0);
       const cleanPack = updates.pack.trim().slice(0, 120);
@@ -4346,78 +4440,262 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         throw new Error('Select a valid dispatch date.');
       }
 
-      const changes: string[] = [];
-      if (o.product !== cleanProduct) changes.push(`Product: ${o.product} -> ${cleanProduct}`);
-      if (o.sec !== cleanSec) changes.push(`Section: ${o.sec} -> ${cleanSec}`);
-      if (o.qty !== cleanQty) changes.push(`Qty: ${o.qty} -> ${cleanQty}`);
-      if ((o.mrp || 0) !== cleanMrp) changes.push('MRP updated');
-      if ((o.rate || 0) !== cleanRate) changes.push('Rate updated');
-      if ((o.pack || '') !== cleanPack) changes.push(`Packing: ${o.pack || '-'} -> ${cleanPack}`);
-      if (o.d !== cleanDate) changes.push(`Dispatch: ${formatShortDate(o.d)} -> ${formatShortDate(cleanDate)}`);
+      const cleanTransport =
+        updates.transportName !== undefined
+          ? updates.transportName.trim().slice(0, 120)
+          : o.transportName || '';
+      const cleanLr =
+        updates.lrNo !== undefined ? updates.lrNo.trim().slice(0, 80) : o.lrNo || '';
+      const cleanInvoice =
+        updates.invoiceNo !== undefined
+          ? updates.invoiceNo.trim().slice(0, 80)
+          : o.invoiceNo || '';
+      const cleanDispatchNote =
+        updates.dispatchNote !== undefined
+          ? updates.dispatchNote.trim().slice(0, 300)
+          : o.dispatchNote || '';
 
-      if (!changes.length) {
+      const changes: string[] = [];
+      const payload: Record<string, unknown> = {
+        updatedAt: serverTimestamp(),
+      };
+
+      if (o.party !== cleanParty) {
+        changes.push(`Party: ${o.party} -> ${cleanParty}`);
+        payload.party = cleanParty;
+      }
+      if ((o.brand || '') !== cleanBrand) {
+        changes.push(`Brand: ${o.brand || '-'} -> ${cleanBrand || '-'}`);
+        payload.brand = cleanBrand;
+      }
+      if (cleanCompanyType && o.companyType !== cleanCompanyType) {
+        changes.push(
+          `Company: ${o.companyType === 'own' ? 'Own Company' : 'Third Party'} -> ${cleanCompanyType === 'own' ? 'Own Company' : 'Third Party'}`
+        );
+        payload.companyType = cleanCompanyType;
+      }
+      if (Boolean(o.rep) !== cleanRep) {
+        changes.push(`Type: ${o.rep ? 'Repeat' : 'New'} -> ${cleanRep ? 'Repeat' : 'New'}`);
+        payload.rep = cleanRep;
+      }
+      if (o.product !== cleanProduct) {
+        changes.push(`Product: ${o.product} -> ${cleanProduct}`);
+        payload.product = cleanProduct;
+      }
+      if (o.sec !== cleanSec) {
+        changes.push(`Section: ${o.sec} -> ${cleanSec}`);
+        payload.sec = cleanSec;
+      }
+      if (o.qty !== cleanQty) {
+        changes.push(`Qty: ${o.qty.toLocaleString()} -> ${cleanQty.toLocaleString()}`);
+        payload.qty = cleanQty;
+      }
+      if (batchChanged) {
+        if (deleteBatch) {
+          changes.push(`Batch Qty cleared (was ${o.batchQty?.toLocaleString()})`);
+          payload.batchQty = deleteField();
+        } else if (nextBatchQty !== undefined) {
+          changes.push(`Batch Qty: ${(o.batchQty || o.qty).toLocaleString()} -> ${nextBatchQty.toLocaleString()}`);
+          payload.batchQty = nextBatchQty;
+        }
+      }
+      if (finalChanged) {
+        if (deleteFinal) {
+          changes.push(`Final Qty cleared (was ${o.finalQty?.toLocaleString()})`);
+          payload.finalQty = deleteField();
+        } else if (nextFinalQty !== undefined) {
+          changes.push(`Final Qty: ${(o.finalQty || 0).toLocaleString()} -> ${nextFinalQty.toLocaleString()}`);
+          payload.finalQty = nextFinalQty;
+        }
+      }
+      if ((batchChanged || finalChanged) && o.stage >= 5 && can('admin')) {
+        const effBatch = nextBatchQty || cleanQty;
+        if (nextFinalQty && nextFinalQty > 0) {
+          payload.prodWastage = Math.max(0, effBatch - nextFinalQty);
+        } else if (deleteFinal) {
+          payload.prodWastage = deleteField();
+        }
+      }
+      if ((o.mrp || 0) !== cleanMrp) {
+        changes.push('MRP updated');
+        payload.mrp = cleanMrp;
+      }
+      if ((o.rate || 0) !== cleanRate) {
+        changes.push('Rate updated');
+        payload.rate = cleanRate;
+      }
+      if ((o.pack || '') !== cleanPack) {
+        changes.push(`Packing: ${o.pack || '-'} -> ${cleanPack || '-'}`);
+        payload.pack = cleanPack;
+      }
+      if (o.d !== cleanDate) {
+        changes.push(`Dispatch: ${formatShortDate(o.d)} -> ${formatShortDate(cleanDate)}`);
+        payload.d = cleanDate;
+      }
+      if (o.stage >= 5) {
+        if (updates.transportName !== undefined && (o.transportName || '') !== cleanTransport) {
+          changes.push(`Transport: ${o.transportName || '-'} -> ${cleanTransport || '-'}`);
+          payload.transportName = cleanTransport;
+        }
+        if (updates.lrNo !== undefined && (o.lrNo || '') !== cleanLr) {
+          changes.push(`LR/Bilti: ${o.lrNo || '-'} -> ${cleanLr || '-'}`);
+          payload.lrNo = cleanLr;
+        }
+        if (updates.invoiceNo !== undefined && (o.invoiceNo || '') !== cleanInvoice) {
+          changes.push(`Invoice: ${o.invoiceNo || '-'} -> ${cleanInvoice || '-'}`);
+          payload.invoiceNo = cleanInvoice;
+        }
+        if (updates.dispatchNote !== undefined && (o.dispatchNote || '') !== cleanDispatchNote) {
+          changes.push('Dispatch note updated');
+          payload.dispatchNote = cleanDispatchNote;
+        }
+      }
+
+      const siblingDateTargets = applyDateToAllOrderItems
+        ? orders.filter((x) => x.ord === o.ord && x.id !== o.id && isActiveItem(x) && x.d !== cleanDate)
+        : [];
+      const siblingPartyTargets = applyPartyToAllOrderItems
+        ? orders.filter((x) => x.ord === o.ord && x.id !== o.id && isActiveItem(x) && (x.party !== cleanParty || (cleanCompanyType && x.companyType !== cleanCompanyType)))
+        : [];
+
+      if (!changes.length && !siblingDateTargets.length && !siblingPartyTargets.length) {
         showToast('No changes to save.', 'info');
         return;
       }
 
       const batch = writeBatch(db);
       const now = Date.now();
-      const tl = [
-        ...o.tl,
-        {
-          t: now,
-          act: 'Order edited',
-          by: actorName,
-          from: STAGES[o.stage],
-          to: STAGES[o.stage],
-          note: `${changes.join(' · ')}${reason.trim() ? ` · Reason: ${reason.trim()}` : ''}`,
-        },
-      ].slice(-80);
+      let latestTl = o.tl;
 
-      batch.update(doc(db, 'orderItems', itemId), {
-        product: cleanProduct,
-        sec: cleanSec,
-        qty: cleanQty,
-        mrp: cleanMrp,
-        rate: cleanRate,
-        pack: cleanPack,
-        d: cleanDate,
-        tl,
-        updatedAt: serverTimestamp(),
-      });
+      if (changes.length > 0) {
+        latestTl = [
+          ...o.tl,
+          {
+            t: now,
+            act: 'Order modified',
+            by: actorName,
+            from: STAGES[o.stage],
+            to: STAGES[o.stage],
+            note: `${changes.join(' · ')}${reason.trim() ? ` · Reason: ${reason.trim()}` : ''}`,
+          },
+        ].slice(-80);
+        payload.tl = latestTl;
+        batch.update(doc(db, 'orderItems', itemId), payload);
 
-      if (applyDateToAllOrderItems) {
-        const siblings = orders.filter(
-          (x) => x.ord === o.ord && x.id !== o.id && isActiveItem(x) && x.d !== cleanDate
-        );
-        for (const sib of siblings) {
-          const sibTl = [
-            ...sib.tl,
-            {
-              t: now,
-              act: 'Order edited',
-              by: actorName,
-              from: STAGES[sib.stage],
-              to: STAGES[sib.stage],
-              note: `Dispatch: ${formatShortDate(sib.d)} -> ${formatShortDate(cleanDate)} (applied to whole order)${reason.trim() ? ` · Reason: ${reason.trim()}` : ''}`,
-            },
-          ].slice(-80);
-          batch.update(doc(db, 'orderItems', sib.id), {
+        // Keep existing public tracking snapshot synced automatically (strictly client-safe)
+        if (o.trackingId && /^[a-zA-Z0-9_-]{8,64}$/.test(o.trackingId)) {
+          const updatedLive: OrderItem = {
+            ...o,
+            party: cleanParty,
+            brand: cleanBrand || undefined,
+            companyType: cleanCompanyType,
+            rep: cleanRep,
+            product: cleanProduct,
+            sec: cleanSec,
+            qty: cleanQty,
+            batchQty: nextBatchQty,
+            finalQty: nextFinalQty,
+            pack: cleanPack,
             d: cleanDate,
-            tl: sibTl,
+            transportName: o.stage >= 5 ? cleanTransport || undefined : o.transportName,
+            lrNo: o.stage >= 5 ? cleanLr || undefined : o.lrNo,
+            invoiceNo: o.stage >= 5 ? cleanInvoice || undefined : o.invoiceNo,
+            dispatchNote: o.stage >= 5 ? cleanDispatchNote || undefined : o.dispatchNote,
+            tl: latestTl,
+          };
+          const matInfo = getClientSafeMaterialBreakdown(updatedLive);
+          const steps = getOrderTrackingSteps(updatedLive).map((s) =>
+            stripUndefined({
+              label: s.label.slice(0, 80),
+              state: s.state,
+              date: s.date ? s.date.slice(0, 40) : undefined,
+              detail: s.detail ? s.detail.slice(0, 180) : undefined,
+            })
+          );
+          const latestEv = latestTl[latestTl.length - 1];
+          const pubPayload: Record<string, unknown> = stripUndefined({
+            trackingId: o.trackingId,
+            itemId: updatedLive.id,
+            ord: updatedLive.ord.slice(0, 64),
+            party: updatedLive.party.slice(0, 150),
+            product: updatedLive.product.slice(0, 150),
+            pack: updatedLive.pack ? updatedLive.pack.slice(0, 120) : undefined,
+            brand: updatedLive.brand ? updatedLive.brand.slice(0, 100) : undefined,
+            qty: updatedLive.qty,
+            finalQty:
+              updatedLive.stage >= 5 && updatedLive.finalQty && updatedLive.finalQty > 0
+                ? updatedLive.finalQty
+                : undefined,
+            d: updatedLive.d,
+            stage: updatedLive.stage,
+            cancel: Boolean(updatedLive.cancel),
+            rep: updatedLive.rep ? true : undefined,
+            delayWhy: updatedLive.delayWhy ? updatedLive.delayWhy.slice(0, 300) : undefined,
+            transportName: updatedLive.transportName ? updatedLive.transportName.slice(0, 120) : undefined,
+            lrNo: updatedLive.lrNo ? updatedLive.lrNo.slice(0, 80) : undefined,
+            invoiceNo: updatedLive.invoiceNo ? updatedLive.invoiceNo.slice(0, 80) : undefined,
+            dispatchNote: updatedLive.dispatchNote ? updatedLive.dispatchNote.slice(0, 300) : undefined,
+            matSummary: matInfo.summary.slice(0, 200),
+            matReadyCount: matInfo.ready,
+            matTotalCount: matInfo.total,
+            steps,
+            latestUpdateText: latestEv
+              ? `${latestEv.act || latestEv.to}${latestEv.note ? ` — ${latestEv.note}` : ''}`.slice(0, 400)
+              : undefined,
+            latestUpdateAt: latestEv?.t || undefined,
+            updatedBy: actorUid,
             updatedAt: serverTimestamp(),
           });
+          batch.set(doc(db, 'publicTracking', o.trackingId), pubPayload);
         }
+      }
+
+      const siblingUpdates = new Map<string, { sib: OrderItem; patch: Record<string, unknown>; notes: string[] }>();
+      for (const sib of siblingDateTargets) {
+        siblingUpdates.set(sib.id, {
+          sib,
+          patch: { d: cleanDate },
+          notes: [`Dispatch: ${formatShortDate(sib.d)} -> ${formatShortDate(cleanDate)} (whole order)`],
+        });
+      }
+      for (const sib of siblingPartyTargets) {
+        const existingEntry = siblingUpdates.get(sib.id) || { sib, patch: {}, notes: [] };
+        if (sib.party !== cleanParty) {
+          existingEntry.patch.party = cleanParty;
+          existingEntry.notes.push(`Party: ${sib.party} -> ${cleanParty} (whole order)`);
+        }
+        if (cleanCompanyType && sib.companyType !== cleanCompanyType) {
+          existingEntry.patch.companyType = cleanCompanyType;
+        }
+        siblingUpdates.set(sib.id, existingEntry);
+      }
+      for (const entry of siblingUpdates.values()) {
+        const sibTl = [
+          ...entry.sib.tl,
+          {
+            t: now,
+            act: 'Order modified',
+            by: actorName,
+            from: STAGES[entry.sib.stage],
+            to: STAGES[entry.sib.stage],
+            note: `${entry.notes.join(' · ')}${reason.trim() ? ` · Reason: ${reason.trim()}` : ''}`,
+          },
+        ].slice(-80);
+        batch.update(doc(db, 'orderItems', entry.sib.id), {
+          ...entry.patch,
+          tl: sibTl,
+          updatedAt: serverTimestamp(),
+        });
       }
 
       try {
         await batch.commit();
-        showToast('Order details updated', 'success');
+        showToast('Order modified successfully', 'success');
       } catch (err) {
         reportFirestoreError(err, OperationType.WRITE, `orderItems/${itemId}`);
       }
     },
-    [actorName, can, orders, reportFirestoreError, showToast]
+    [actorName, actorUid, can, orders, reportFirestoreError, showToast]
   );
 
   const moveStageBack = useCallback(

@@ -448,7 +448,7 @@ service cloud.firestore {
         incoming().updatedAt == request.time && (
           isAdmin() ||
           // Action: Order Edit / Repeat Order Material Placement (active, not dispatched/cancelled)
-          (hasPerm('order') && !existing().cancel && existing().stage < 6 && incoming().diff(existing()).affectedKeys().hasOnly(['product', 'sec', 'qty', 'batchQty', 'mrp', 'rate', 'pack', 'd', 'stage', 'mat', 'l', 'o', 's', 't', 'b', 'c', 'j', 'hasRef', 'hasPhoto', 'tl', 'updatedAt'])) ||
+          (hasPerm('order') && !existing().cancel && existing().stage < 6 && incoming().diff(existing()).affectedKeys().hasOnly(['party', 'companyType', 'brand', 'rep', 'product', 'sec', 'qty', 'batchQty', 'mrp', 'rate', 'pack', 'd', 'stage', 'mat', 'l', 'o', 's', 't', 'b', 'c', 'j', 'hasRef', 'hasPhoto', 'transportName', 'lrNo', 'invoiceNo', 'dispatchNote', 'tl', 'updatedAt'])) ||
           // Action: Design Update / Move to Awaiting Materials / Follow-up Material Order in Stage 2
           (hasPerm('design') && !existing().cancel && existing().stage <= 2 && incoming().diff(existing()).affectedKeys().hasOnly(['stage', 'mat', 'l', 'o', 's', 't', 'b', 'c', 'j', 'hasRef', 'hasPhoto', 'delayWhy', 'dDelay', 'delayLogged', 'tl', 'updatedAt'])) ||
           // Action: Replace Design Photo or lock placed material order on active item

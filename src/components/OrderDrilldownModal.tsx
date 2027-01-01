@@ -512,7 +512,7 @@ export function OrderDrilldownModal({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[38px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+              className="w-10 h-10 rounded-full bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 shadow-[0_2px_10px_rgba(15,23,42,0.06)] inline-flex items-center justify-center sm:w-auto sm:h-auto sm:min-h-[38px] sm:gap-1 sm:px-2.5 sm:py-1.5 sm:rounded-lg sm:shadow-none sm:bg-transparent sm:dark:bg-transparent text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
               aria-label="Back"
             >
               <ArrowLeft className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
@@ -753,7 +753,7 @@ export function OrderDrilldownModal({
         </div>
 
         {/* Grouped List */}
-        <div className="flex-1 overflow-y-auto bg-slate-100/70 sm:bg-transparent dark:bg-slate-950/40 sm:dark:bg-transparent p-3 sm:p-6 pb-20 sm:pb-6 space-y-3">
+        <div className="flex-1 overflow-y-auto bg-[#F4F6FA] sm:bg-transparent dark:bg-slate-950/60 sm:dark:bg-transparent p-3 sm:p-6 pb-20 sm:pb-6 space-y-3">
           {groups.length === 0 ? (
             <div className="py-12 text-center text-sm text-slate-500 dark:text-slate-400">
               No products match this view.
@@ -765,14 +765,14 @@ export function OrderDrilldownModal({
               return (
                 <div
                   key={g.key}
-                  className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden bg-white dark:bg-slate-900"
+                  className="border border-slate-200/80 sm:border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-xl shadow-[0_2px_10px_rgba(15,23,42,0.03)] sm:shadow-none overflow-hidden bg-white dark:bg-slate-900"
                 >
                   <button
                     type="button"
                     onClick={() => setExpanded((prev) => ({ ...prev, [g.key]: !isOpen }))}
                     className={`w-full px-3.5 sm:px-4 py-3.5 sm:py-3 text-left transition-colors ${
                       isOpen
-                        ? 'bg-slate-50 dark:bg-slate-800/60'
+                        ? 'bg-slate-50/80 sm:bg-slate-50 dark:bg-slate-800/60'
                         : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
                     }`}
                   >
@@ -844,10 +844,11 @@ export function OrderDrilldownModal({
 
                   {isOpen && (
                     <>
-                    {/* Mobile Card View (Myntra / Amazon / Flipkart Product List) */}
-                    <div className="md:hidden border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-2.5 space-y-2.5">
+                    {/* Mobile Shipment Rows (Blinkit-clean style) */}
+                    <div className="md:hidden border-t border-slate-100 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900">
                       {g.items.map((o) => {
                         const d = daysUntilDispatch(o);
+                        const isLate = d < 0;
                         const batchSug = getBatchSuggestion(o);
                         const itemVendors = showVendorCol ? getItemMaterialVendors(o, rowKeysScope) : [];
                         const matSummary = hasMaterialCol
@@ -863,38 +864,26 @@ export function OrderDrilldownModal({
                           <div
                             key={o.id}
                             onClick={() => onSelectOrderItem(o)}
-                            className="p-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 active:scale-[0.99] transition-transform cursor-pointer space-y-2.5"
+                            className="px-3.5 py-3.5 active:bg-slate-50 dark:active:bg-slate-800/60 transition-colors cursor-pointer space-y-2"
                           >
-                            <div className="flex items-start gap-3">
-                              <ProductThumb item={o} size="xl" enableZoom={false} />
-                              <div className="flex-1 min-w-0 space-y-1">
-                                <div className="flex items-start justify-between gap-2">
-                                  <div className="text-[15px] font-bold text-slate-900 dark:text-white leading-snug">
-                                    {o.product}
-                                  </div>
-                                  <span
-                                    className={`text-[11px] font-bold shrink-0 tabular-nums mt-0.5 ${
-                                      d < 0
-                                        ? 'text-red-600 dark:text-red-400'
-                                        : d <= 3
-                                          ? 'text-amber-700 dark:text-amber-400'
-                                          : 'text-slate-500 dark:text-slate-400'
-                                    }`}
-                                  >
-                                    {d < 0 ? `${-d}d late` : d === 0 ? 'Today' : `${d}d`}
-                                  </span>
+                            <div className="flex items-center gap-3">
+                              <div className="w-[68px] h-[68px] rounded-2xl bg-[#F5F6F8] dark:bg-slate-800 flex items-center justify-center shrink-0 overflow-hidden p-1">
+                                <ProductThumb item={o} size="md" enableZoom={false} />
+                              </div>
+
+                              <div className="flex-1 min-w-0 space-y-0.5">
+                                <div className="text-[14.5px] font-bold text-slate-900 dark:text-white leading-snug line-clamp-2">
+                                  {o.product}
                                 </div>
 
-                                <div className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
-                                  <strong className="text-slate-900 dark:text-white text-[13px]">
-                                    {o.qty.toLocaleString()} pcs
-                                  </strong>
+                                <div className="text-xs text-slate-500 dark:text-slate-400 truncate tabular-nums">
+                                  {o.qty.toLocaleString()} pcs
                                   {o.pack ? ` · ${o.pack}` : ''}
                                   {o.sec ? ` · ${o.sec}` : ''}
                                 </div>
 
                                 {groupBy !== 'party' && (
-                                  <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                                  <div className="text-[11.5px] text-slate-500 dark:text-slate-400 truncate">
                                     {o.party}
                                   </div>
                                 )}
@@ -907,14 +896,87 @@ export function OrderDrilldownModal({
 
                                 {batchSug.hasCustomBatch && (
                                   <div className="text-[11px] font-semibold text-sky-700 dark:text-sky-400 tabular-nums">
-                                    Planned Batch: {batchSug.plannedBatchQty.toLocaleString()} pcs
+                                    Batch: {batchSug.plannedBatchQty.toLocaleString()} pcs
                                   </div>
+                                )}
+
+                                <div className="pt-0.5">
+                                  <span className="text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 border-b border-dotted border-slate-400 dark:border-slate-500 pb-0.5 truncate inline-block max-w-full">
+                                    {getItemStatusText(o)}
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div
+                                className="flex flex-col items-end gap-1.5 shrink-0"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                {!hasMaterialCol && canAdvanceProd && o.stage === 2 && isMaterialsComplete(o) ? (
+                                  <button
+                                    type="button"
+                                    disabled={advancingId === o.id}
+                                    onClick={() => void handleQuickAdvanceStage(o)}
+                                    className="min-w-[74px] h-9 px-3 rounded-xl bg-[#2D8B19] hover:bg-[#257314] dark:bg-emerald-600 text-white text-xs font-bold whitespace-nowrap"
+                                  >
+                                    {advancingId === o.id ? '...' : 'Move Ready'}
+                                  </button>
+                                ) : !hasMaterialCol && canAdvanceProd && o.stage === 3 ? (
+                                  <button
+                                    type="button"
+                                    disabled={advancingId === o.id}
+                                    onClick={() => void handleQuickAdvanceStage(o, getPlannedBatchQty(o))}
+                                    className="min-w-[74px] h-9 px-3 rounded-xl bg-[#2D8B19] hover:bg-[#257314] dark:bg-emerald-600 text-white text-xs font-bold whitespace-nowrap"
+                                  >
+                                    {advancingId === o.id ? '...' : 'Start Prod.'}
+                                  </button>
+                                ) : !hasMaterialCol && canAdvanceProd && o.stage === 4 ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => openReadyPrompt(o)}
+                                    className="min-w-[74px] h-9 px-3 rounded-xl bg-[#2D8B19] hover:bg-[#257314] dark:bg-emerald-600 text-white text-xs font-bold whitespace-nowrap"
+                                  >
+                                    Ready
+                                  </button>
+                                ) : !hasMaterialCol && canAdvanceProd && o.stage === 5 ? (
+                                  <button
+                                    type="button"
+                                    disabled={advancingId === o.id}
+                                    onClick={() => void handleQuickAdvanceStage(o)}
+                                    className="min-w-[74px] h-9 px-3 rounded-xl bg-[#2D8B19] hover:bg-[#257314] dark:bg-emerald-600 text-white text-xs font-bold whitespace-nowrap"
+                                  >
+                                    {advancingId === o.id ? '...' : 'Dispatch'}
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => onSelectOrderItem(o)}
+                                    className={`min-w-[68px] h-9 px-3 rounded-xl text-white text-xs font-bold whitespace-nowrap ${
+                                      isLate ? 'bg-red-600' : 'bg-[#2D8B19] hover:bg-[#257314] dark:bg-emerald-600'
+                                    }`}
+                                  >
+                                    {isLate ? `${-d}d late` : d === 0 ? 'Today' : 'Open'}
+                                  </button>
+                                )}
+
+                                <span
+                                  className={`text-[11.5px] font-bold tabular-nums whitespace-nowrap ${
+                                    isLate
+                                      ? 'text-red-600 dark:text-red-400'
+                                      : 'text-slate-900 dark:text-white'
+                                  }`}
+                                >
+                                  {showValues ? formatINR(getItemValue(o), true) : formatShortDate(o.d)}
+                                </span>
+                                {showValues && (
+                                  <span className="text-[10.5px] text-slate-400 tabular-nums -mt-1">
+                                    {formatShortDate(o.d)}
+                                  </span>
                                 )}
                               </div>
                             </div>
 
                             {matSummary.length > 0 && (
-                              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
+                              <div className="pl-[80px] flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
                                 {matSummary.map((ms, i) => (
                                   <span
                                     key={`${ms.name}_${i}`}
@@ -936,66 +998,6 @@ export function OrderDrilldownModal({
                                 ))}
                               </div>
                             )}
-
-                            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-                              <div className="min-w-0">
-                                <div className="text-xs font-bold text-sky-700 dark:text-sky-400 truncate">
-                                  {getItemStatusText(o)}
-                                </div>
-                                <div className="text-[11px] text-slate-400 tabular-nums">
-                                  Dispatch {formatShortDate(o.d)}
-                                  {showValues ? ` · ${formatINR(getItemValue(o), true)}` : ''}
-                                </div>
-                              </div>
-
-                              <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
-                                {!hasMaterialCol && canAdvanceProd && o.stage === 2 && isMaterialsComplete(o) ? (
-                                  <button
-                                    type="button"
-                                    disabled={advancingId === o.id}
-                                    onClick={() => void handleQuickAdvanceStage(o)}
-                                    className="min-h-[38px] px-3.5 rounded-xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold"
-                                  >
-                                    {advancingId === o.id ? 'Saving...' : 'Move to Ready'}
-                                  </button>
-                                ) : !hasMaterialCol && canAdvanceProd && o.stage === 3 ? (
-                                  <button
-                                    type="button"
-                                    disabled={advancingId === o.id}
-                                    onClick={() => void handleQuickAdvanceStage(o, getPlannedBatchQty(o))}
-                                    className="min-h-[38px] px-3.5 rounded-xl bg-sky-700 dark:bg-sky-600 text-white text-xs font-semibold"
-                                  >
-                                    {advancingId === o.id ? 'Saving...' : 'Start Prod.'}
-                                  </button>
-                                ) : !hasMaterialCol && canAdvanceProd && o.stage === 4 ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => openReadyPrompt(o)}
-                                    className="min-h-[38px] px-3.5 rounded-xl bg-sky-700 dark:bg-sky-600 text-white text-xs font-semibold"
-                                  >
-                                    Ready to Ship
-                                  </button>
-                                ) : !hasMaterialCol && canAdvanceProd && o.stage === 5 ? (
-                                  <button
-                                    type="button"
-                                    disabled={advancingId === o.id}
-                                    onClick={() => void handleQuickAdvanceStage(o)}
-                                    className="min-h-[38px] px-3.5 rounded-xl bg-emerald-700 dark:bg-emerald-600 text-white text-xs font-semibold"
-                                  >
-                                    {advancingId === o.id ? 'Saving...' : 'Dispatch'}
-                                  </button>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => onSelectOrderItem(o)}
-                                    className="min-h-[36px] px-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs font-semibold inline-flex items-center gap-1"
-                                  >
-                                    Open
-                                    <ChevronRight className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                              </div>
-                            </div>
                           </div>
                         );
                       })}
