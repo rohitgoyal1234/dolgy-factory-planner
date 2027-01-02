@@ -446,7 +446,7 @@ export function formatMaterialCheckMessage(item: OrderItem): string {
       if (m.pendingOrder) {
         rows.push({
           label,
-          status: `Check stock (Need ${m.req.toLocaleString('en-IN')} pcs)`,
+          status: `Check stock (Need ${(item.qty || m.req).toLocaleString('en-IN')} pcs)`,
         });
       } else {
         const pending = getMaterialPendingQty(m);

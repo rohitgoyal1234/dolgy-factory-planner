@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { buildWhatsAppHref, formatMaterialCheckMessage } from '../lib/shareUtils';
 import { useFactory } from '../context/FactoryContext';
-import { MATERIAL_TYPES, MaterialKey, OrderItem } from '../types/factory';
+import { MaterialKey, OrderItem } from '../types/factory';
 import {
   compressImageFile,
   daysUntilDispatch,
@@ -53,6 +53,8 @@ export function MaterialCheckPage({
   const {
     orders,
     vendors,
+    materialTypes,
+    saveMaterialType,
     can,
     getOrderType,
     getProductPackingStock,
@@ -79,6 +81,9 @@ export function MaterialCheckPage({
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [addingKey, setAddingKey] = useState<MaterialKey | null>(null);
   const [advancing, setAdvancing] = useState(false);
+  const [showNewMatInput, setShowNewMatInput] = useState(false);
+  const [newMatName, setNewMatName] = useState('');
+  const [savingNewMat, setSavingNewMat] = useState(false);
 
   const liveItem = item ? orders.find((o) => o.id === item.id) || item : null;
 
@@ -87,7 +92,7 @@ export function MaterialCheckPage({
     setReceiptInputs({});
     setConfirmDeleteKey(null);
     setBusyKey(null);
-  }, [liveItem?.id]);
+  }, [liveItem?.id, liveItem?.qty]);
 
   useEffect(() => {
     if (!liveItem) return;
@@ -128,8 +133,10 @@ export function MaterialCheckPage({
   const activeVendors = vendors.filter((v) => v.active);
 
   const matKeys = Object.keys(liveItem.mat || {}) as MaterialKey[];
-  const orderedMatKeys = MATERIAL_TYPES.map((m) => m.key).filter((k) => matKeys.includes(k));
-  const missingMatTypes = MATERIAL_TYPES.filter((m) => !matKeys.includes(m.key));
+  const knownOrderedKeys = materialTypes.map((m) => m.key).filter((k) => matKeys.includes(k));
+  const extraOrderKeys = matKeys.filter((k) => !knownOrderedKeys.includes(k));
+  const orderedMatKeys = [...knownOrderedKeys, ...extraOrderKeys];
+  const missingMatTypes = materialTypes.filter((m) => !matKeys.includes(m.key));
   const matSummary = getMaterialCheckSummary(liveItem);
   const needsCheck = hasPendingMaterialCheck(liveItem);
   const allReady = liveItem.stage === 2 && isMaterialsComplete(liveItem);
@@ -404,6 +411,7 @@ export function MaterialCheckPage({
                     {orderedMatKeys.map((k) =>
                       (liveItem.mat?.[k] || []).map((m, idx) => {
                         const matName = getMaterialDisplayName(liveItem, k);
+                        const reqQty = m.pendingOrder ? (liveItem.qty || m.req || 0) : (m.req || liveItem.qty || 0);
                         const fieldKey = `${k}_${idx}`;
                         const isTrackedStock = (k === 'l' || k === 'o') && idx === 0;
                         const prodStock = isTrackedStock ? getProductPackingStock(liveItem.product) : undefined;
@@ -430,15 +438,15 @@ export function MaterialCheckPage({
                           vendorId: autoVendorId,
                           orderQty:
                             defaultAvail !== ''
-                              ? String(Math.max(0, m.req - Math.round(Number(defaultAvail) || 0)))
-                              : String(m.req),
+                              ? String(Math.max(0, reqQty - Math.round(Number(defaultAvail) || 0)))
+                              : String(reqQty),
                         };
 
                         const trimmed = rowForm.availQty.trim();
                         const parsed = trimmed === '' ? NaN : Number(trimmed);
                         const hasAvail = trimmed !== '' && Number.isFinite(parsed) && parsed >= 0;
                         const availNum = hasAvail ? Math.round(parsed) : 0;
-                        const autoOrder = hasAvail ? Math.max(0, m.req - availNum) : m.req;
+                        const autoOrder = hasAvail ? Math.max(0, reqQty - availNum) : reqQty;
                         const isReady = hasAvail && autoOrder === 0;
 
                         const rcv = getMaterialReceivedQty(m);
@@ -475,13 +483,13 @@ export function MaterialCheckPage({
                                   )}
                                 </div>
                                 <span className="md:hidden text-xs font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
-                                  Need: {m.req.toLocaleString()} pcs
+                                  Need: {reqQty.toLocaleString()} pcs
                                 </span>
                               </div>
 
                               {/* Need */}
                               <div className="hidden md:block md:col-span-1 text-center text-xs font-bold text-slate-700 dark:text-slate-200 tabular-nums">
-                                {m.req.toLocaleString()}
+                                {reqQty.toLocaleString()}
                               </div>
 
                               {m.pendingOrder && active && canManageMats ? (
@@ -500,7 +508,7 @@ export function MaterialCheckPage({
                                         const raw = e.target.value;
                                         const n = raw.trim() === '' ? NaN : Number(raw);
                                         const valid = Number.isFinite(n) && n >= 0;
-                                        const short = valid ? Math.max(0, m.req - Math.round(n)) : m.req;
+                                        const short = valid ? Math.max(0, reqQty - Math.round(n)) : reqQty;
                                         setRowForms((prev) => ({
                                           ...prev,
                                           [fieldKey]: {
@@ -530,7 +538,7 @@ export function MaterialCheckPage({
                                           Order {autoOrder.toLocaleString()} pcs
                                         </div>
                                         <div className="text-[10px] text-slate-500 tabular-nums">
-                                          ({m.req.toLocaleString()} − {availNum.toLocaleString()})
+                                          ({reqQty.toLocaleString()} − {availNum.toLocaleString()})
                                         </div>
                                       </div>
                                     )}
@@ -552,7 +560,7 @@ export function MaterialCheckPage({
                                               key: k,
                                               label: matName,
                                               mode: 'inv',
-                                              qty: m.req,
+                                              qty: reqQty,
                                               invAvailable: availNum,
                                             });
                                           } catch (err) {
@@ -833,7 +841,7 @@ export function MaterialCheckPage({
               </div>
 
               {/* Quick Add Any Packing Material Bar */}
-              {active && canManageMats && missingMatTypes.length > 0 && (
+              {active && canManageMats && (
                 <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/30 p-3.5 flex flex-wrap items-center gap-2">
                   <span className="text-xs font-bold text-slate-600 dark:text-slate-300 mr-1">
                     Add Packing Material:
@@ -862,6 +870,75 @@ export function MaterialCheckPage({
                       {addingKey === mt.key ? 'Adding...' : mt.label}
                     </button>
                   ))}
+
+                  {!showNewMatInput ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowNewMatInput(true)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-dashed border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-100 dark:hover:bg-emerald-950/50 text-xs font-bold transition-colors"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      New Material Name
+                    </button>
+                  ) : (
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        autoFocus
+                        value={newMatName}
+                        onChange={(e) => setNewMatName(e.target.value)}
+                        onKeyDown={async (e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            if (!newMatName.trim() || savingNewMat) return;
+                            setSavingNewMat(true);
+                            try {
+                              const k = await saveMaterialType({ label: newMatName.trim() });
+                              await addPendingMaterialToItem(liveItem.id, k);
+                              setNewMatName('');
+                              setShowNewMatInput(false);
+                            } catch (err) {
+                              showToast(formatFirestoreErrorMessage(err, 'Could not add material'), 'error');
+                            } finally {
+                              setSavingNewMat(false);
+                            }
+                          }
+                        }}
+                        placeholder="e.g. Foil, Shrink, Leaflet"
+                        className="w-40 px-2.5 py-1.5 text-xs rounded-lg border border-emerald-500 bg-white dark:bg-slate-950 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={savingNewMat || !newMatName.trim()}
+                        onClick={async () => {
+                          setSavingNewMat(true);
+                          try {
+                            const k = await saveMaterialType({ label: newMatName.trim() });
+                            await addPendingMaterialToItem(liveItem.id, k);
+                            setNewMatName('');
+                            setShowNewMatInput(false);
+                          } catch (err) {
+                            showToast(formatFirestoreErrorMessage(err, 'Could not add material'), 'error');
+                          } finally {
+                            setSavingNewMat(false);
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-[#2D8B19] text-white text-xs font-bold disabled:opacity-50"
+                      >
+                        {savingNewMat ? 'Adding...' : 'Add & Save'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowNewMatInput(false);
+                          setNewMatName('');
+                        }}
+                        className="p-1.5 text-slate-400 hover:text-slate-600"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </section>

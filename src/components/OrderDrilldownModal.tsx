@@ -41,7 +41,7 @@ import {
   getPendingSheetRows,
 } from '../lib/packingCheckPdf';
 
-type MatFilterId = 'all' | 'l+s' | 'o' | 'b' | 'c' | 't' | 'j';
+type MatFilterId = 'all' | 'l+s' | 'o' | 'i' | 'b' | 'c' | 't' | 'j';
 
 function vendorLabelRankKey(v: string): string {
   if (!v || v === 'No Vendor Assigned') return '~~~~';
@@ -164,6 +164,7 @@ export function OrderDrilldownModal({
       all: liveItems.length,
       'l+s': 0,
       o: 0,
+      i: 0,
       b: 0,
       c: 0,
       t: 0,
@@ -1207,7 +1208,7 @@ export function OrderDrilldownModal({
                                           return (
                                             <div key={rowKey} className="text-xs space-y-0.5">
                                               <div className="font-semibold text-amber-700 dark:text-amber-400">
-                                                {matLabel}: Required {mat.req.toLocaleString()} · Order Pending
+                                                {matLabel}: Required {(o.qty || mat.req).toLocaleString()} · Order Pending
                                               </div>
                                               <div className="text-slate-500 dark:text-slate-400">
                                                 Click row to place vendor order

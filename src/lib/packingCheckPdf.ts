@@ -121,7 +121,9 @@ export function getPendingSheetRows(item: OrderItem): PendingSheetRow[] {
 
   return DEFAULT_SHEET_KEYS.map((key) => ({
     key,
-    label: MATERIAL_TYPES.find((m) => m.key === key)?.label || key.toUpperCase(),
+    label:
+      MATERIAL_TYPES.find((m) => m.key === key)?.label ||
+      key.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase()),
   }));
 }
 

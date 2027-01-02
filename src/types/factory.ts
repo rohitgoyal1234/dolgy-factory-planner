@@ -1,4 +1,24 @@
-export type MaterialKey = 'l' | 'o' | 's' | 't' | 'b' | 'c' | 'j';
+export type BuiltinMaterialKey = 'l' | 'o' | 'i' | 's' | 't' | 'b' | 'c' | 'j';
+export type MaterialKey = BuiltinMaterialKey | (string & {});
+
+export interface CustomMaterialType {
+  id: string;
+  key: string;
+  label: string;
+  active: boolean;
+  sortOrder?: number;
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface MaterialTypeOption {
+  key: MaterialKey;
+  label: string;
+  isCustom?: boolean;
+  id?: string;
+  active?: boolean;
+}
 
 export type CompanyType = 'third_party' | 'own';
 
@@ -167,6 +187,7 @@ export interface OrderItem {
   stage: number; // 0..6
   l: boolean;
   o: boolean;
+  i?: boolean;
   s?: boolean;
   t?: boolean;
   b?: boolean;
@@ -342,6 +363,7 @@ export type NavPage =
   | 'planning'
   | 'mat-l'
   | 'mat-o'
+  | 'mat-i'
   | 'mat-s'
   | 'mat-t'
   | 'mat-b'
@@ -388,9 +410,12 @@ export const STAGE_EVENTS = [
   'Dispatched to customer',
 ] as const;
 
-export const MATERIAL_TYPES: { key: MaterialKey; label: string }[] = [
+export const BUILTIN_MATERIAL_KEYS: BuiltinMaterialKey[] = ['l', 'o', 'i', 's', 't', 'b', 'c', 'j'];
+
+export const MATERIAL_TYPES: { key: BuiltinMaterialKey; label: string }[] = [
   { key: 'l', label: 'Label' },
   { key: 'o', label: 'Outer' },
+  { key: 'i', label: 'Inner' },
   { key: 's', label: 'Sleeve' },
   { key: 't', label: 'Tube' },
   { key: 'b', label: 'Bottle' },

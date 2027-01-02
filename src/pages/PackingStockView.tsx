@@ -129,22 +129,25 @@ export function PackingStockView({
   const knownProductNames = useMemo(() => {
     const seen = new Map<string, string>();
     for (const o of orders) {
-      if (o.product.trim()) {
-        const k = getPackingStockId(o.product);
-        if (!seen.has(k)) seen.set(k, o.product.trim());
+      const prod = (o.product || '').trim();
+      if (prod) {
+        const k = getPackingStockId(prod);
+        if (!seen.has(k)) seen.set(k, prod);
       }
     }
     if (workspaceScope !== 'own') {
       for (const p of products) {
-        if (p.active && p.name.trim()) {
-          const k = getPackingStockId(p.name);
-          if (!seen.has(k)) seen.set(k, p.name.trim());
+        const pName = (p.name || '').trim();
+        if (p.active && pName) {
+          const k = getPackingStockId(pName);
+          if (!seen.has(k)) seen.set(k, pName);
         }
       }
     }
     for (const s of scopedPackingStocks) {
-      if (s.product.trim()) {
-        seen.set(s.id, s.product.trim());
+      const sProd = (s.product || '').trim();
+      if (sProd) {
+        seen.set(s.id, sProd);
       }
     }
     return [...seen.values()].sort((a, b) => a.localeCompare(b));

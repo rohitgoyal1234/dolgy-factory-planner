@@ -65,7 +65,7 @@ export function MaterialStateLabel({ label }: { label: string }) {
       </span>
     );
   }
-  if (label === 'Closed Short') {
+  if (label === 'Closed Short' || label === 'Inventory Short') {
     return (
       <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-400 whitespace-nowrap">
         <AlertTriangle className="w-3.5 h-3.5 shrink-0" />

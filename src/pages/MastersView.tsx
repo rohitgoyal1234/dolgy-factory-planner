@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Edit3, Plus, Power, Search } from 'lucide-react';
+import { Check, Edit3, Plus, Power, Search, X } from 'lucide-react';
 import { MasterType, useFactory } from '../context/FactoryContext';
-import { CompanyType, DrilldownState, NavPage, Party, Product, Section, Vendor } from '../types/factory';
+import { CompanyType, DrilldownState, MATERIAL_TYPES, NavPage, Party, Product, Section, Vendor } from '../types/factory';
 import { formatINR, isActiveItem, toTitleCase } from '../lib/factoryLogic';
 import { formatFirestoreErrorMessage } from '../lib/firebase';
 
@@ -18,6 +18,8 @@ export function MastersView({
     sections,
     vendors,
     orders,
+    materialTypes,
+    customMaterialTypes,
     activeSectionNames,
     workspaceScope,
     getPartyType,
@@ -25,24 +27,35 @@ export function MastersView({
     canViewValues,
     saveMaster,
     toggleMasterActive,
+    saveMaterialType,
+    toggleMaterialTypeActive,
     showToast,
   } = useFactory();
 
   const canEditMasters = can('masters');
   const canEditParty = can('party') || canEditMasters;
+  const canManageMaterialNames = canEditMasters || can('material');
 
-  const availableTabs: { id: MasterType; label: string }[] = useMemo(() => {
-    const tabs: { id: MasterType; label: string }[] = [];
+  type MastersTab = MasterType | 'materialType';
+  const availableTabs: { id: MastersTab; label: string }[] = useMemo(() => {
+    const tabs: { id: MastersTab; label: string }[] = [];
     if (canEditParty) tabs.push({ id: 'party', label: `Parties (${parties.length})` });
     if (canEditMasters) {
       tabs.push({ id: 'product', label: `Products (${products.length})` });
       tabs.push({ id: 'section', label: `Sections (${sections.length})` });
       tabs.push({ id: 'vendor', label: `Vendors (${vendors.length})` });
     }
+    if (canManageMaterialNames) {
+      tabs.push({ id: 'materialType', label: `Materials (${materialTypes.length})` });
+    }
     return tabs;
-  }, [canEditMasters, canEditParty, parties.length, products.length, sections.length, vendors.length]);
+  }, [canEditMasters, canEditParty, canManageMaterialNames, materialTypes.length, parties.length, products.length, sections.length, vendors.length]);
 
-  const [tab, setTab] = useState<MasterType>('party');
+  const [tab, setTab] = useState<MastersTab>('party');
+  const [newMaterialName, setNewMaterialName] = useState('');
+  const [savingMaterialName, setSavingMaterialName] = useState(false);
+  const [editingMatId, setEditingMatId] = useState<string | null>(null);
+  const [editingMatLabel, setEditingMatLabel] = useState('');
   const [partyTypeFilter, setPartyTypeFilter] = useState<'all' | CompanyType>('all');
   const [searchText, setSearchText] = useState('');
   const [formOpen, setFormOpen] = useState(false);
@@ -252,6 +265,8 @@ export function MastersView({
       };
     }
 
+    if (tab === 'materialType') return;
+
     setSaving(true);
     try {
       await saveMaster(tab, payload, editId);
@@ -311,7 +326,41 @@ export function MastersView({
     [q, vendors]
   );
 
-  if (!canEditParty) {
+  const filteredBuiltinMaterials = useMemo(
+    () =>
+      MATERIAL_TYPES.filter(
+        (m) => !q || `${m.label} ${m.key}`.toLowerCase().includes(q)
+      ),
+    [q]
+  );
+
+  const filteredCustomMaterials = useMemo(
+    () =>
+      customMaterialTypes.filter(
+        (m) => !q || `${m.label} ${m.key}`.toLowerCase().includes(q)
+      ),
+    [customMaterialTypes, q]
+  );
+
+  const handleQuickAddMaterialType = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newMaterialName.trim();
+    if (!clean) {
+      showToast('Enter a packing material name.', 'error');
+      return;
+    }
+    setSavingMaterialName(true);
+    try {
+      await saveMaterialType({ label: clean });
+      setNewMaterialName('');
+    } catch (err) {
+      showToast(formatFirestoreErrorMessage(err, 'Could not add material name'), 'error');
+    } finally {
+      setSavingMaterialName(false);
+    }
+  };
+
+  if (!canEditParty && !canManageMaterialNames) {
     return (
       <div className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_12px_rgba(15,23,42,0.03)] rounded-2xl py-14 text-center text-sm text-slate-500 dark:text-slate-400">
         You do not have permission to edit Masters.
@@ -331,14 +380,16 @@ export function MastersView({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={openAdd}
-          className="inline-flex items-center gap-1.5 h-10 px-5 rounded-full bg-[#2D8B19] hover:bg-[#257314] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-sm font-bold transition-colors shadow-xs"
-        >
-          <Plus className="w-4 h-4" />
-          Add {tab === 'party' ? 'Party' : tab === 'product' ? 'Product' : tab === 'section' ? 'Section' : 'Vendor'}
-        </button>
+        {tab !== 'materialType' && (
+          <button
+            type="button"
+            onClick={openAdd}
+            className="inline-flex items-center gap-1.5 h-10 px-5 rounded-full bg-[#2D8B19] hover:bg-[#257314] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-sm font-bold transition-colors shadow-xs"
+          >
+            <Plus className="w-4 h-4" />
+            Add {tab === 'party' ? 'Party' : tab === 'product' ? 'Product' : tab === 'section' ? 'Section' : 'Vendor'}
+          </button>
+        )}
       </div>
 
       {/* Tabs + Search */}
@@ -370,7 +421,7 @@ export function MastersView({
             type="text"
             value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
-            placeholder={`Search ${tab}...`}
+            placeholder={tab === 'materialType' ? 'Search materials...' : `Search ${tab}...`}
             className="w-full h-10 pl-10 pr-4 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-white dark:bg-slate-900 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none shadow-[0_2px_8px_rgba(15,23,42,0.02)]"
           />
         </div>
@@ -402,7 +453,7 @@ export function MastersView({
       )}
 
       {/* Inline Add / Edit Card */}
-      {formOpen && (
+      {formOpen && tab !== 'materialType' && (
         <form
           onSubmit={handleSubmit}
           className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_2px_12px_rgba(15,23,42,0.03)] rounded-2xl p-5 sm:p-6 space-y-4"
@@ -1361,6 +1412,167 @@ export function MastersView({
               </table>
             </div>
           </>
+        )}
+
+        {tab === 'materialType' && (
+          <div className="p-4 sm:p-6 space-y-6">
+            <form
+              onSubmit={handleQuickAddMaterialType}
+              className="flex flex-col sm:flex-row sm:items-center gap-3 p-4 rounded-2xl bg-[#F5F8F4] dark:bg-emerald-950/20 border border-emerald-200/70 dark:border-emerald-900/50"
+            >
+              <div className="flex-1 min-w-0">
+                <label className="block text-xs font-bold text-slate-800 dark:text-slate-100 mb-1.5">
+                  Add New Packing Material Name
+                </label>
+                <input
+                  type="text"
+                  value={newMaterialName}
+                  onChange={(e) => setNewMaterialName(e.target.value)}
+                  placeholder="e.g. Foil, Mono Carton, Dropper, Leaflet, Shrink Wrap..."
+                  className="w-full h-10 px-4 text-sm rounded-full border border-slate-200/80 dark:border-slate-700 bg-white dark:bg-slate-900 focus:border-[#2D8B19] dark:focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={savingMaterialName || !newMaterialName.trim()}
+                className="sm:mt-5 inline-flex items-center justify-center gap-1.5 h-10 px-5 rounded-full bg-[#2D8B19] hover:bg-[#257314] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-sm font-bold disabled:opacity-50 shrink-0 transition-colors"
+              >
+                <Plus className="w-4 h-4" />
+                {savingMaterialName ? 'Adding...' : 'Add Material'}
+              </button>
+            </form>
+
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Built-in Packing Materials ({filteredBuiltinMaterials.length})
+                </h3>
+                <span className="text-[11px] font-medium text-slate-400">
+                  Includes Outer &amp; Inner
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {filteredBuiltinMaterials.map((m) => (
+                  <div
+                    key={m.key}
+                    className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border border-slate-200/70 dark:border-slate-800 bg-[#FAFBFD] dark:bg-slate-950/60"
+                  >
+                    <span className="text-sm font-bold text-slate-800 dark:text-slate-100 truncate">
+                      {m.label}
+                    </span>
+                    <span className="text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0">
+                      Built-in
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Custom Packing Materials ({filteredCustomMaterials.length})
+              </h3>
+              {filteredCustomMaterials.length === 0 ? (
+                <div className="py-8 px-4 text-center rounded-xl border border-dashed border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
+                  No custom packing material names added yet. Use the form above to add one — it will appear in Material Check, Material Order, Order Drawer, and Reports.
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200/70 dark:border-slate-800 rounded-xl overflow-hidden">
+                  {filteredCustomMaterials.map((m) => {
+                    const isEditing = editingMatId === m.id;
+                    return (
+                      <div
+                        key={m.id}
+                        className={`flex items-center justify-between gap-3 px-4 py-3 bg-white dark:bg-slate-900 ${
+                          !m.active ? 'opacity-55' : ''
+                        }`}
+                      >
+                        {isEditing ? (
+                          <div className="flex items-center gap-2 flex-1 min-w-0">
+                            <input
+                              type="text"
+                              value={editingMatLabel}
+                              onChange={(e) => setEditingMatLabel(e.target.value)}
+                              className="flex-1 min-w-0 h-9 px-3 text-sm rounded-full border border-emerald-400 dark:border-emerald-600 bg-white dark:bg-slate-950 focus:outline-none"
+                              autoFocus
+                            />
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (!editingMatLabel.trim()) return;
+                                try {
+                                  await saveMaterialType({
+                                    id: m.id,
+                                    label: editingMatLabel.trim(),
+                                    active: m.active,
+                                  });
+                                  setEditingMatId(null);
+                                } catch (err) {
+                                  showToast(formatFirestoreErrorMessage(err, 'Rename failed'), 'error');
+                                }
+                              }}
+                              className="h-9 w-9 flex items-center justify-center rounded-full bg-[#2D8B19] text-white shrink-0"
+                              aria-label="Save name"
+                            >
+                              <Check className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingMatId(null)}
+                              className="h-9 w-9 flex items-center justify-center rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0"
+                              aria-label="Cancel rename"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="min-w-0">
+                              <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                                {m.label}
+                              </div>
+                              <div className="text-[11px] text-slate-500">
+                                Key: <span className="font-mono">{m.key}</span> · {m.active ? 'Active' : 'Hidden'}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingMatId(m.id);
+                                  setEditingMatLabel(m.label);
+                                }}
+                                className="h-9 w-9 flex items-center justify-center rounded-full bg-[#F5F6F8] dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-[#2D8B19]"
+                                aria-label={`Rename ${m.label}`}
+                                title="Rename"
+                              >
+                                <Edit3 className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    await toggleMaterialTypeActive(m.id);
+                                  } catch (err) {
+                                    showToast(formatFirestoreErrorMessage(err, 'Failed to update status'), 'error');
+                                  }
+                                }}
+                                className="h-9 w-9 flex items-center justify-center rounded-full bg-[#F5F6F8] dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                                aria-label={m.active ? `Hide ${m.label}` : `Activate ${m.label}`}
+                                title={m.active ? 'Hide' : 'Activate'}
+                              >
+                                <Power className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
         )}
       </section>
     </div>

@@ -233,6 +233,8 @@ function FactoryWorkspace() {
         return <MaterialTrackingView materialFilter="l" onSelectOrderItem={setSelectedOrderItem} />;
       case 'mat-o':
         return <MaterialTrackingView materialFilter="o" onSelectOrderItem={setSelectedOrderItem} />;
+      case 'mat-i':
+        return <MaterialTrackingView materialFilter="i" onSelectOrderItem={setSelectedOrderItem} />;
       case 'mat-t':
         return <MaterialTrackingView materialFilter="t" onSelectOrderItem={setSelectedOrderItem} />;
       case 'mat-b':

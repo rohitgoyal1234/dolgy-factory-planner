@@ -28,7 +28,6 @@ import {
 } from '../lib/shareUtils';
 import { MaterialChoiceInput, useFactory } from '../context/FactoryContext';
 import {
-  MATERIAL_TYPES,
   MaterialKey,
   OrderItem,
   OrderMedia,
@@ -89,6 +88,8 @@ export function OrderItemDrawer({
     parties,
     products,
     vendors,
+    materialTypes,
+    saveMaterialType,
     can,
     canViewValues,
     getOrderType,
@@ -153,6 +154,9 @@ export function OrderItemDrawer({
   const [extraVendorId, setExtraVendorId] = useState('');
   const [extraQty, setExtraQty] = useState('');
   const [extraInvQty, setExtraInvQty] = useState('');
+  const [showNewMatName, setShowNewMatName] = useState(false);
+  const [newMatName, setNewMatName] = useState('');
+  const [savingNewMat, setSavingNewMat] = useState(false);
 
   // Direct inline Available Qty -> Auto Order state for pendingOrder items
   const [pendingForms, setPendingForms] = useState<
@@ -220,11 +224,12 @@ export function OrderItemDrawer({
     setPublishingLink(false);
   }, [liveItem?.id]);
 
-  // Keep batch/revert defaults synced when stage or batch changes, without wiping open edit forms
+  // Keep batch/revert defaults & pending material check inputs synced when qty, stage, or batch changes
   useEffect(() => {
     const cur = liveItemRef.current;
     if (!cur) return;
     setRevertStage(Math.max(0, cur.stage - 1));
+    setPendingForms({});
     const sug = getBatchSuggestion(cur);
     setBatchQtyInput(
       cur.batchQty && cur.batchQty > 0
@@ -466,7 +471,7 @@ export function OrderItemDrawer({
           .map((s) => s.trim())
           .filter(Boolean);
         const baseKeys: MaterialKey[] = ['l', 'o', 'b', 'c'];
-        for (const m of MATERIAL_TYPES) {
+        for (const m of materialTypes) {
           if (savedLabels.includes(m.label.toLowerCase()) && !baseKeys.includes(m.key)) {
             baseKeys.push(m.key);
           }
@@ -546,7 +551,7 @@ export function OrderItemDrawer({
   };
 
   const handleSaveExtraMaterial = async () => {
-    const label = MATERIAL_TYPES.find((m) => m.key === extraMatKey)?.label || 'Material';
+    const label = materialTypes.find((m) => m.key === extraMatKey)?.label || 'Material';
     const choice: MaterialChoiceInput = {
       key: extraMatKey,
       label,
@@ -564,7 +569,7 @@ export function OrderItemDrawer({
   };
 
   const activeVendors = vendors.filter((v) => v.active);
-  const extraLabel = MATERIAL_TYPES.find((m) => m.key === extraMatKey)?.label || 'Material';
+  const extraLabel = materialTypes.find((m) => m.key === extraMatKey)?.label || 'Material';
   const filteredExtraVendors = activeVendors.filter((v) => vendorSupplies(v.mat, extraLabel));
   const extraVendorChoices = filteredExtraVendors.length ? filteredExtraVendors : activeVendors;
 
@@ -1524,9 +1529,14 @@ export function OrderItemDrawer({
                 {matKeys.map((k) =>
                   (liveItem.mat?.[k] || []).map((m, idx) => {
                     const matName = getMaterialDisplayName(liveItem, k);
+                    const reqQty =
+                      m.pendingOrder || m.inv
+                        ? liveItem.qty || m.req || 0
+                        : m.req || liveItem.qty || 0;
                     const statusLbl = getMaterialStatusLabel(m);
                     const rcv = getMaterialReceivedQty(m);
                     const pnd = getMaterialPendingQty(m);
+                    const effInvShort = m.inv ? Math.max(pnd, reqQty - rcv) : pnd;
                     const late = isMaterialOverdue(m);
                     const fieldKey = `${k}_${idx}`;
                     const pct = Math.min(100, m.qty > 0 ? Math.round((rcv / m.qty) * 100) : 0);
@@ -1553,12 +1563,12 @@ export function OrderItemDrawer({
                     const pForm = pendingForms[fieldKey] || {
                       availQty: defaultAvailStr,
                       mode:
-                        defaultAvailStr !== '' && Number(defaultAvailStr) >= m.req ? 'inv' : 'order',
+                        defaultAvailStr !== '' && Number(defaultAvailStr) >= reqQty ? 'inv' : 'order',
                       vendorId: autoVendorId,
                       qty:
                         defaultAvailStr !== ''
-                          ? String(Math.max(0, m.req - Math.round(Number(defaultAvailStr) || 0)))
-                          : String(m.req),
+                          ? String(Math.max(0, reqQty - Math.round(Number(defaultAvailStr) || 0)))
+                          : String(reqQty),
                       invQty: defaultAvailStr,
                     };
 
@@ -1566,7 +1576,7 @@ export function OrderItemDrawer({
                     const parsedAvail = availTrimmed === '' ? NaN : Number(availTrimmed);
                     const hasAvailInput = availTrimmed !== '' && Number.isFinite(parsedAvail) && parsedAvail >= 0;
                     const availNum = hasAvailInput ? Math.round(parsedAvail) : 0;
-                    const autoOrderQty = hasAvailInput ? Math.max(0, m.req - availNum) : m.req;
+                    const autoOrderQty = hasAvailInput ? Math.max(0, reqQty - availNum) : reqQty;
                     const isAvailReady = hasAvailInput && autoOrderQty === 0;
 
                     const isRackCheckOpen = drawerRackCheck.openFieldKey === fieldKey;
@@ -1576,7 +1586,7 @@ export function OrderItemDrawer({
                       Number.isFinite(parsedDrawerPhys) &&
                       parsedDrawerPhys >= 0;
                     const roundedDrawerPhys = validDrawerPhys ? Math.round(parsedDrawerPhys) : 0;
-                    const previewShortfall = validDrawerPhys ? Math.max(0, m.req - roundedDrawerPhys) : 0;
+                    const previewShortfall = validDrawerPhys ? Math.max(0, reqQty - roundedDrawerPhys) : 0;
 
                     return (
                       <div
@@ -1605,7 +1615,7 @@ export function OrderItemDrawer({
                               {!m.pendingOrder && hasRackCount && (
                                 <span
                                   className={`text-[11px] font-semibold tabular-nums ${
-                                    savedRackCount >= m.req
+                                    savedRackCount >= reqQty
                                       ? 'text-emerald-700 dark:text-emerald-400'
                                       : 'text-slate-500 dark:text-slate-400'
                                   }`}
@@ -1616,9 +1626,11 @@ export function OrderItemDrawer({
                             </div>
                             <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
                               {m.pendingOrder
-                                ? `Required: ${m.req.toLocaleString()} pcs${isTrackedStock && prodStock ? ` · Last stock record: ${bookStockQty.toLocaleString()} pcs` : ''}`
+                                ? `Required: ${reqQty.toLocaleString()} pcs${isTrackedStock && prodStock ? ` · Last stock record: ${bookStockQty.toLocaleString()} pcs` : ''}`
                                 : m.inv
-                                  ? `Own stock ready: ${rcv.toLocaleString()} pcs (needed ${m.req.toLocaleString()})`
+                                  ? effInvShort > 0
+                                    ? `Own stock: ${rcv.toLocaleString()} pcs · Short ${effInvShort.toLocaleString()} pcs (needed ${reqQty.toLocaleString()})`
+                                    : `Own stock ready: ${rcv.toLocaleString()} pcs (needed ${reqQty.toLocaleString()})`
                                   : `Ordered ${m.qty.toLocaleString()} · Received ${rcv.toLocaleString()}${getReceiptNote(m)} · Pending ${pnd.toLocaleString()}`}
                             </div>
                           </div>
@@ -1682,14 +1694,14 @@ export function OrderItemDrawer({
                                     const num = raw.trim() === '' ? NaN : Number(raw);
                                     const valid = Number.isFinite(num) && num >= 0;
                                     const count = valid ? Math.round(num) : 0;
-                                    const short = valid ? Math.max(0, m.req - count) : m.req;
+                                    const short = valid ? Math.max(0, reqQty - count) : reqQty;
                                     setPendingForms((prev) => ({
                                       ...prev,
                                       [fieldKey]: {
                                         ...pForm,
                                         availQty: raw,
                                         mode: valid && short === 0 ? 'inv' : 'order',
-                                        qty: valid && short > 0 ? String(short) : String(m.req),
+                                        qty: valid && short > 0 ? String(short) : String(reqQty),
                                         invQty: valid ? String(count) : '',
                                       },
                                     }));
@@ -1709,7 +1721,7 @@ export function OrderItemDrawer({
                                 }`}
                               >
                                 {!hasAvailInput ? (
-                                  <span>Need {m.req.toLocaleString()} pcs — enter available qty</span>
+                                  <span>Need {reqQty.toLocaleString()} pcs — enter available qty</span>
                                 ) : isAvailReady ? (
                                   <span className="inline-flex items-center gap-1.5">
                                     <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -1719,7 +1731,7 @@ export function OrderItemDrawer({
                                   <span>
                                     Ab {autoOrderQty.toLocaleString()} pcs order karni hai
                                     <span className="font-normal text-[11px] block opacity-85">
-                                      (Need {m.req.toLocaleString()} − Available {availNum.toLocaleString()})
+                                      (Need {reqQty.toLocaleString()} − Available {availNum.toLocaleString()})
                                     </span>
                                   </span>
                                 )}
@@ -1745,7 +1757,7 @@ export function OrderItemDrawer({
                                         key: k,
                                         label: matName,
                                         mode: 'inv',
-                                        qty: m.req,
+                                        qty: reqQty,
                                         invAvailable: availNum,
                                       });
                                     } catch (err) {
@@ -1902,7 +1914,7 @@ export function OrderItemDrawer({
                                 Available {matName} Qty (Physical Re-check)
                               </span>
                               <span className="text-slate-500 dark:text-slate-400 tabular-nums">
-                                Order Need: <strong>{m.req.toLocaleString()} pcs</strong>
+                                Order Need: <strong>{reqQty.toLocaleString()} pcs</strong>
                               </span>
                             </div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -1936,7 +1948,7 @@ export function OrderItemDrawer({
                                   </span>
                                 ) : (
                                   <span className="text-red-600 dark:text-red-400 font-semibold">
-                                    Short by {previewShortfall.toLocaleString()} pcs (Need {m.req.toLocaleString()} − Available {roundedDrawerPhys.toLocaleString()}).
+                                    Short by {previewShortfall.toLocaleString()} pcs (Need {reqQty.toLocaleString()} − Available {roundedDrawerPhys.toLocaleString()}).
                                   </span>
                                 )}
                               </div>
@@ -2084,7 +2096,7 @@ export function OrderItemDrawer({
                     const missingFour = defaultFour.filter((dk) => !matKeys.includes(dk));
                     if (!missingFour.length) return null;
                     const names = missingFour
-                      .map((dk) => MATERIAL_TYPES.find((m) => m.key === dk)?.label || dk.toUpperCase())
+                      .map((dk) => materialTypes.find((m) => m.key === dk)?.label || dk.toUpperCase())
                       .join(', ');
                     return (
                       <button
@@ -2127,7 +2139,7 @@ export function OrderItemDrawer({
                           onChange={(e) => setExtraMatKey(e.target.value as MaterialKey)}
                           className="px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
                         >
-                          {MATERIAL_TYPES.map((m) => (
+                          {materialTypes.map((m) => (
                             <option key={m.key} value={m.key}>
                               {m.label}
                             </option>
@@ -2142,6 +2154,57 @@ export function OrderItemDrawer({
                           <option value="inv">Own Inventory</option>
                         </select>
                       </div>
+
+                      {!showNewMatName ? (
+                        <button
+                          type="button"
+                          onClick={() => setShowNewMatName(true)}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
+                        >
+                          <Plus className="w-3 h-3" />
+                          New packing material name
+                        </button>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            value={newMatName}
+                            onChange={(e) => setNewMatName(e.target.value)}
+                            placeholder="e.g. Inner Box, Foil, Dropper..."
+                            className="flex-1 min-w-0 px-3 py-1.5 text-xs rounded-lg border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-900 focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            disabled={savingNewMat || !newMatName.trim()}
+                            onClick={async () => {
+                              setSavingNewMat(true);
+                              try {
+                                const key = await saveMaterialType({ label: newMatName.trim() });
+                                setExtraMatKey(key);
+                                setNewMatName('');
+                                setShowNewMatName(false);
+                              } catch (err) {
+                                showToast(formatFirestoreErrorMessage(err, 'Could not add material name'), 'error');
+                              } finally {
+                                setSavingNewMat(false);
+                              }
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-[#2D8B19] text-white text-xs font-semibold disabled:opacity-50"
+                          >
+                            {savingNewMat ? 'Adding...' : 'Add'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowNewMatName(false);
+                              setNewMatName('');
+                            }}
+                            className="px-2 py-1.5 text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      )}
 
                       {extraMatMode === 'order' ? (
                         <div className="grid grid-cols-2 gap-3">

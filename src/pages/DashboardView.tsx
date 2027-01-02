@@ -76,6 +76,9 @@ export function DashboardView({
     const outerPending = activeOrders.filter(
       (o) => o.stage === 2 && isMaterialKeyPending(o, 'o')
     );
+    const innerPending = activeOrders.filter(
+      (o) => o.stage === 2 && isMaterialKeyPending(o, 'i')
+    );
     const bottlePending = activeOrders.filter(
       (o) => o.stage === 2 && isMaterialKeyPending(o, 'b')
     );
@@ -118,6 +121,7 @@ export function DashboardView({
       designing,
       labelPending,
       outerPending,
+      innerPending,
       bottlePending,
       capPending,
       tubePending,
@@ -152,19 +156,19 @@ export function DashboardView({
     const ownProductNames = new Set(
       allOrders
         .filter((o) => getOrderType(o) === 'own')
-        .map((o) => o.product.trim().toLowerCase())
+        .map((o) => (o.product || '').trim().toLowerCase())
     );
     const tpProductNames = new Set(
       allOrders
         .filter((o) => getOrderType(o) === 'third_party')
-        .map((o) => o.product.trim().toLowerCase())
+        .map((o) => (o.product || '').trim().toLowerCase())
     );
     const scopedProductNames = new Set(
-      orders.map((o) => o.product.trim().toLowerCase())
+      orders.map((o) => (o.product || '').trim().toLowerCase())
     );
 
     const filteredStocks = packingStocks.filter((s) => {
-      const k = s.product.trim().toLowerCase();
+      const k = (s.product || '').trim().toLowerCase();
       if (workspaceScope === 'all') return true;
       if (workspaceScope === 'own') return scopedProductNames.has(k);
       // Third-party scope: hide products that belong exclusively to own-company orders
@@ -304,6 +308,7 @@ export function DashboardView({
   }[] = [
     { key: 'l', label: 'Label', page: 'mat-l', items: buckets.labelPending },
     { key: 'o', label: 'Outer', page: 'mat-o', items: buckets.outerPending },
+    { key: 'i', label: 'Inner', page: 'mat-i', items: buckets.innerPending },
     { key: 't', label: 'Tube', page: 'mat-t', items: buckets.tubePending },
     { key: 'b', label: 'Bottle', page: 'mat-b', items: buckets.bottlePending },
     { key: 'c', label: 'Cap', page: 'mat-c', items: buckets.capPending },

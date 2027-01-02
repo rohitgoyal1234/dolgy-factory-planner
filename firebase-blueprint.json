@@ -169,6 +169,7 @@
         "stage": { "type": "number" },
         "l": { "type": "boolean" },
         "o": { "type": "boolean" },
+        "i": { "type": "boolean" },
         "s": { "type": "boolean" },
         "t": { "type": "boolean" },
         "b": { "type": "boolean" },
@@ -347,6 +348,22 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["trackingId", "itemId", "ord", "party", "product", "qty", "d", "stage", "cancel", "steps", "updatedBy", "updatedAt"]
+    },
+    "MaterialType": {
+      "title": "MaterialType",
+      "description": "Custom packing material type names added by factory users (e.g., Foil, Mono Carton, Dropper, Shrink Wrap).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "key": { "type": "string", "minLength": 1, "maxLength": 32, "pattern": "^[a-z0-9_]+$" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "key", "label", "active", "createdBy", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -401,6 +418,10 @@
     "/publicTracking/{trackingId}": {
       "schema": { "$ref": "#/entities/PublicTracking" },
       "description": "Unguessable client-safe read-only order tracking snapshots (get only, no list)."
+    },
+    "/materialTypes/{typeId}": {
+      "schema": { "$ref": "#/entities/MaterialType" },
+      "description": "Custom packing material name master collection."
     }
   }
 }

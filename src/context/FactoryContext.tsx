@@ -38,12 +38,14 @@ import {
   ContainerCategory,
   ContainerStock,
   ContainerStockLog,
+  CustomMaterialType,
   DispatchInfo,
   EMPTY_PERMS,
   ENCYCLO_COMPANIES,
   MATERIAL_TYPES,
   MaterialKey,
   MaterialOrder,
+  MaterialTypeOption,
   OrderItem,
   OrderMedia,
   PackingStock,
@@ -86,8 +88,10 @@ import {
   isContainerCategory,
   isoDate,
   isActiveItem,
+  isBuiltinMaterialKey,
   isMaterialsComplete,
   maxProducibleQty,
+  slugifyMaterialKey,
   todayMidnightMs,
   DAY_MS,
   computePriority,
@@ -172,6 +176,11 @@ interface FactoryContextValue {
   products: Product[];
   sections: Section[];
   vendors: Vendor[];
+  customMaterialTypes: CustomMaterialType[];
+  materialTypes: MaterialTypeOption[];
+  getMaterialTypeLabel: (key: MaterialKey | string) => string;
+  saveMaterialType: (input: { id?: string; label: string; active?: boolean }) => Promise<MaterialKey>;
+  toggleMaterialTypeActive: (id: string) => Promise<void>;
   packingStocks: PackingStock[];
   getProductPackingStock: (productName: string) => PackingStock | undefined;
   containerStocks: ContainerStock[];
@@ -302,6 +311,7 @@ interface FactoryContextValue {
       lrNo?: string;
       invoiceNo?: string;
       dispatchNote?: string;
+      syncMaterialQty?: boolean;
     },
     reason: string,
     applyDateToAllOrderItems: boolean,
@@ -423,6 +433,43 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
   const [products, setProducts] = useState<Product[]>([]);
   const [sections, setSections] = useState<Section[]>([]);
   const [vendors, setVendors] = useState<Vendor[]>([]);
+  const [customMaterialTypes, setCustomMaterialTypes] = useState<CustomMaterialType[]>([]);
+  const materialTypes: MaterialTypeOption[] = useMemo(() => {
+    const builtins: MaterialTypeOption[] = MATERIAL_TYPES.map((m) => ({
+      key: m.key,
+      label: m.label,
+      isCustom: false,
+      active: true,
+    }));
+    const seenKeys = new Set(builtins.map((b) => b.key));
+    const seenLabels = new Set(builtins.map((b) => b.label.toLowerCase()));
+    const extras: MaterialTypeOption[] = [];
+    for (const cm of customMaterialTypes) {
+      if (cm.active === false) continue;
+      if (seenKeys.has(cm.key) || seenLabels.has(cm.label.trim().toLowerCase())) continue;
+      seenKeys.add(cm.key);
+      seenLabels.add(cm.label.trim().toLowerCase());
+      extras.push({
+        key: cm.key,
+        label: cm.label,
+        isCustom: true,
+        id: cm.id,
+        active: true,
+      });
+    }
+    return [...builtins, ...extras];
+  }, [customMaterialTypes]);
+
+  const getMaterialTypeLabel = useCallback(
+    (key: MaterialKey | string): string => {
+      const found =
+        materialTypes.find((m) => m.key === key) ||
+        customMaterialTypes.find((m) => m.key === key);
+      if (found) return found.label;
+      return key.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase());
+    },
+    [customMaterialTypes, materialTypes]
+  );
   const [packingStocks, setPackingStocks] = useState<PackingStock[]>([]);
   const [containerStocks, setContainerStocks] = useState<ContainerStock[]>([]);
   const [teamUsers, setTeamUsers] = useState<UserProfile[]>([]);
@@ -832,6 +879,18 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       (err) => reportFirestoreError(err, OperationType.LIST, 'syncDevices')
     );
 
+    const unsubMaterialTypes = onSnapshot(
+      query(collection(db, 'materialTypes'), limit(200)),
+      (snap) => {
+        setCustomMaterialTypes(
+          snap.docs
+            .map((d) => d.data() as CustomMaterialType)
+            .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999) || a.label.localeCompare(b.label))
+        );
+      },
+      (err) => reportFirestoreError(err, OperationType.LIST, 'materialTypes')
+    );
+
     return () => {
       cancelled = true;
       unsubActiveOrders();
@@ -843,6 +902,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       unsubPackingStock();
       unsubContainerStock();
       unsubSyncDevices();
+      unsubMaterialTypes();
     };
   }, [authReady, firebaseUser, isActiveMember, reportFirestoreError]);
 
@@ -1034,12 +1094,12 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       const prodLower = cleanName.toLowerCase();
       const partyLower = (partyName || '').trim().toLowerCase();
       const candidates = ordersRef.current
-        .filter((o) => o.hasPhoto && o.product.trim().toLowerCase() === prodLower)
+        .filter((o) => o.hasPhoto && (o.product || '').trim().toLowerCase() === prodLower)
         .sort((a, b) => {
           if (a.cancel !== b.cancel) return a.cancel ? 1 : -1;
           if (partyLower) {
-            const aSame = a.party.trim().toLowerCase() === partyLower ? 0 : 1;
-            const bSame = b.party.trim().toLowerCase() === partyLower ? 0 : 1;
+            const aSame = (a.party || '').trim().toLowerCase() === partyLower ? 0 : 1;
+            const bSame = (b.party || '').trim().toLowerCase() === partyLower ? 0 : 1;
             if (aSame !== bSame) return aSame - bSame;
           }
           return (b.tl?.[0]?.t || 0) - (a.tl?.[0]?.t || 0);
@@ -1092,10 +1152,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
   const getProductPackingStock = useCallback(
     (productName: string) => {
       const targetId = getPackingStockId(productName);
-      const norm = productName.trim().toLowerCase().replace(/\s+/g, ' ');
+      const norm = (productName || '').trim().toLowerCase().replace(/\s+/g, ' ');
       return (
         packingStocks.find((s) => s.id === targetId) ||
-        packingStocks.find((s) => s.product.trim().toLowerCase().replace(/\s+/g, ' ') === norm)
+        packingStocks.find((s) => (s.product || '').trim().toLowerCase().replace(/\s+/g, ' ') === norm)
       );
     },
     [packingStocks]
@@ -1211,8 +1271,8 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
 
   const getLinkedContainerForProduct = useCallback(
     (productName: string, category: ContainerCategory) => {
-      const norm = productName.trim().toLowerCase();
-      const prod = products.find((p) => p.name.trim().toLowerCase() === norm);
+      const norm = (productName || '').trim().toLowerCase();
+      const prod = products.find((p) => (p.name || '').trim().toLowerCase() === norm);
       const cid = getProductLinkedContainerId(prod, category);
       if (!cid) return undefined;
       return containerStocks.find((c) => c.id === cid && c.active !== false);
@@ -1224,8 +1284,8 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     (o: OrderItem, category: ContainerCategory): string => {
       const explicit = o.mat?.[category]?.find((m) => m.containerId)?.containerId;
       if (explicit) return explicit;
-      const norm = o.product.trim().toLowerCase();
-      const prod = products.find((p) => p.name.trim().toLowerCase() === norm);
+      const norm = (o.product || '').trim().toLowerCase();
+      const prod = products.find((p) => (p.name || '').trim().toLowerCase() === norm);
       return getProductLinkedContainerId(prod, category);
     },
     [products]
@@ -1485,21 +1545,29 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       const labelToKey: Record<string, MaterialKey> = {
         label: 'l',
         outer: 'o',
+        inner: 'i',
         sleeve: 's',
         tube: 't',
         bottle: 'b',
         cap: 'c',
         jar: 'j',
       };
-      const keyToLabel: Record<MaterialKey, string> = {
+      const keyToLabel: Record<string, string> = {
         l: 'Label',
         o: 'Outer',
+        i: 'Inner',
         s: 'Sleeve',
         t: 'Tube',
         b: 'Bottle',
         c: 'Cap',
         j: 'Jar',
       };
+      for (const cm of customMaterialTypes) {
+        if (cm.active !== false) {
+          labelToKey[cm.label.trim().toLowerCase()] = cm.key;
+          keyToLabel[cm.key] = cm.label;
+        }
+      }
 
       for (let i = 0; i < items.length; i++) {
         const it = items[i];
@@ -2422,6 +2490,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
 
       const lReady = !matMap.l || matMap.l.every((m) => getMaterialPendingQty(m) === 0);
       const oReady = !matMap.o || matMap.o.every((m) => getMaterialPendingQty(m) === 0);
+      const iReady = !matMap.i || matMap.i.every((m) => getMaterialPendingQty(m) === 0);
       const sReady = !matMap.s || matMap.s.every((m) => getMaterialPendingQty(m) === 0);
       const tReady = !matMap.t || matMap.t.every((m) => getMaterialPendingQty(m) === 0);
       const bReady = !matMap.b || matMap.b.every((m) => getMaterialPendingQty(m) === 0);
@@ -2464,6 +2533,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         mat: matMap,
         l: lReady,
         o: oReady,
+        i: iReady,
         s: sReady,
         t: tReady,
         b: bReady,
@@ -2572,7 +2642,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       if (!productName.trim()) return {};
       const out: Partial<Record<MaterialKey, string>> = {};
       await Promise.all(
-        MATERIAL_TYPES.map(async ({ key }) => {
+        materialTypes.map(async ({ key }) => {
           const docId = getMaterialPhotoId(productName, key);
           const cached = mediaCacheRef.current[docId];
           if (cached?.designPhoto) {
@@ -2587,7 +2657,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       );
       return out;
     },
-    [fetchOrderMedia]
+    [fetchOrderMedia, materialTypes]
   );
 
   const saveProductMaterialPhoto = useCallback(
@@ -2606,10 +2676,13 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       };
       await setDoc(doc(db, 'orderMedia', docId), stripUndefined(payload));
       cacheOrderMedia(docId, payload);
-      const label = MATERIAL_TYPES.find((m) => m.key === key)?.label || 'Material';
+      const label =
+        materialTypes.find((m) => m.key === key)?.label ||
+        customMaterialTypes.find((m) => m.key === key)?.label ||
+        'Material';
       showToast(`${label} photo saved permanently`, 'success');
     },
-    [actorUid, cacheOrderMedia, can, showToast]
+    [actorUid, cacheOrderMedia, can, customMaterialTypes, materialTypes, showToast]
   );
 
   const sendOrderToPackingCheck = useCallback(
@@ -2639,7 +2712,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       const selectedLabels: string[] = [];
 
       for (const key of materialKeys) {
-        const label = MATERIAL_TYPES.find((m) => m.key === key)?.label || key.toUpperCase();
+        const label =
+          materialTypes.find((m) => m.key === key)?.label ||
+          customMaterialTypes.find((m) => m.key === key)?.label ||
+          key.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase());
         selectedLabels.push(label);
         const existing = o.mat?.[key]?.[0];
         if (existing && !existing.pendingOrder) {
@@ -2715,6 +2791,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         mat: matMap,
         l: !matMap.l || matMap.l.every((m) => getMaterialPendingQty(m) === 0),
         o: !matMap.o || matMap.o.every((m) => getMaterialPendingQty(m) === 0),
+        i: !matMap.i || matMap.i.every((m) => getMaterialPendingQty(m) === 0),
         s: !matMap.s || matMap.s.every((m) => getMaterialPendingQty(m) === 0),
         t: !matMap.t || matMap.t.every((m) => getMaterialPendingQty(m) === 0),
         b: !matMap.b || matMap.b.every((m) => getMaterialPendingQty(m) === 0),
@@ -2819,7 +2896,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         throw new Error('Material item not found.');
       }
       const counted = Math.min(100_000_000, Math.max(0, Math.round(Number(physicalQty) || 0)));
-      const need = o.mat[key]![index].req || o.qty || 0;
+      const matEntry = o.mat[key]![index];
+      const need = matEntry.pendingOrder
+        ? o.qty || matEntry.req || 0
+        : matEntry.req || o.qty || 0;
       const shortfall = Math.max(0, need - counted);
       const matName = getMaterialDisplayName(o, key);
       const now = Date.now();
@@ -2884,7 +2964,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         }
         draft.data.logs.push({
           t: now,
-          type: key,
+          type: key === 'l' ? 'l' : 'o',
           kind: isOpening ? 'opening' : 'check',
           delta: diff,
           bookQty,
@@ -2986,7 +3066,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       try {
         await updateDoc(doc(db, 'orderItems', itemId), {
           mat: nextMat,
-          [ch.key]: flagReady,
+          ...(isBuiltinMaterialKey(ch.key) ? { [ch.key]: flagReady } : {}),
           tl: nextTl,
           updatedAt: serverTimestamp(),
         });
@@ -3010,7 +3090,10 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       ) {
         throw new Error('You do not have permission to add packing materials.');
       }
-      const label = MATERIAL_TYPES.find((m) => m.key === key)?.label || key.toUpperCase();
+      const label =
+        materialTypes.find((m) => m.key === key)?.label ||
+        customMaterialTypes.find((m) => m.key === key)?.label ||
+        key.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase());
       const todayIso = isoDate(todayMidnightMs());
       const now = Date.now();
       const nextMat: Partial<Record<MaterialKey, MaterialOrder[]>> = { ...(o.mat || {}) };
@@ -3041,7 +3124,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       try {
         await updateDoc(doc(db, 'orderItems', itemId), {
           mat: stripUndefined(nextMat),
-          [key]: false,
+          ...(isBuiltinMaterialKey(key) ? { [key]: false } : {}),
           tl: nextTl,
           updatedAt: serverTimestamp(),
         });
@@ -3050,7 +3133,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         reportFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
       }
     },
-    [actorName, can, orders, parties, reportFirestoreError, showToast]
+    [actorName, can, customMaterialTypes, materialTypes, orders, parties, reportFirestoreError, showToast]
   );
 
   const removeMaterialFromItem = useCallback(
@@ -3066,7 +3149,11 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         throw new Error('You do not have permission to remove packing materials.');
       }
       const target = o.mat[key]![index];
-      const label = target.type || MATERIAL_TYPES.find((m) => m.key === key)?.label || key.toUpperCase();
+      const label =
+        target.type ||
+        materialTypes.find((m) => m.key === key)?.label ||
+        customMaterialTypes.find((m) => m.key === key)?.label ||
+        key.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase());
       const now = Date.now();
       const nextMat: Partial<Record<MaterialKey, MaterialOrder[]>> = { ...(o.mat || {}) };
       const updatedArr = (nextMat[key] || []).filter((_, i) => i !== index);
@@ -3091,7 +3178,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       try {
         await updateDoc(doc(db, 'orderItems', itemId), {
           mat: stripUndefined(nextMat),
-          [key]: flagReady,
+          ...(isBuiltinMaterialKey(key) ? { [key]: flagReady } : {}),
           tl: nextTl,
           updatedAt: serverTimestamp(),
         });
@@ -3100,7 +3187,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         reportFirestoreError(err, OperationType.UPDATE, `orderItems/${itemId}`);
       }
     },
-    [actorName, can, orders, parties, reportFirestoreError, showToast]
+    [actorName, can, customMaterialTypes, materialTypes, orders, parties, reportFirestoreError, showToast]
   );
 
   const placePendingMaterialOrder = useCallback(
@@ -3194,7 +3281,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       try {
         await updateDoc(doc(db, 'orderItems', itemId), {
           mat: matCopy,
-          [key]: keyDone,
+          ...(isBuiltinMaterialKey(key) ? { [key]: keyDone } : {}),
           stage: nextStage,
           tl: tl.slice(-80),
           updatedAt: serverTimestamp(),
@@ -3266,7 +3353,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         const batch = writeBatch(db);
         batch.update(doc(db, 'orderItems', itemId), {
           mat: matCopy,
-          [key]: keyDone,
+          ...(isBuiltinMaterialKey(key) ? { [key]: keyDone } : {}),
           stage: nextStage,
           tl: tl.slice(-80),
           updatedAt: serverTimestamp(),
@@ -3401,7 +3488,9 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           const matName = getMaterialDisplayName(o, key);
           const pendingAfter = getMaterialPendingQty(m);
           const totalRcv = getMaterialReceivedQty(m);
-          flagUpdates[key] = matCopy[key]!.every((x) => getMaterialPendingQty(x) === 0);
+          if (isBuiltinMaterialKey(key)) {
+            flagUpdates[key] = matCopy[key]!.every((x) => getMaterialPendingQty(x) === 0);
+          }
 
           tl.push({
             t: now + i,
@@ -3568,7 +3657,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       try {
         await updateDoc(doc(db, 'orderItems', itemId), {
           mat: matCopy,
-          [key]: keyDone,
+          ...(isBuiltinMaterialKey(key) ? { [key]: keyDone } : {}),
           stage: nextStage,
           tl: tl.slice(-80),
           updatedAt: serverTimestamp(),
@@ -4356,6 +4445,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         lrNo?: string;
         invoiceNo?: string;
         dispatchNote?: string;
+        syncMaterialQty?: boolean;
       },
       reason: string,
       applyDateToAllOrderItems: boolean,
@@ -4486,10 +4576,21 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         changes.push(`Section: ${o.sec} -> ${cleanSec}`);
         payload.sec = cleanSec;
       }
-      if (o.qty !== cleanQty) {
+      const qtyChanged = o.qty !== cleanQty;
+      if (qtyChanged) {
         changes.push(`Qty: ${o.qty.toLocaleString()} -> ${cleanQty.toLocaleString()}`);
         payload.qty = cleanQty;
       }
+
+      // If batchQty matches the new cleanQty, clear it so it doesn't stay as a redundant override
+      if (nextBatchQty !== undefined && nextBatchQty === cleanQty) {
+        if (o.batchQty !== undefined) {
+          deleteBatch = true;
+          batchChanged = true;
+        }
+        nextBatchQty = undefined;
+      }
+
       if (batchChanged) {
         if (deleteBatch) {
           changes.push(`Batch Qty cleared (was ${o.batchQty?.toLocaleString()})`);
@@ -4508,12 +4609,150 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           payload.finalQty = nextFinalQty;
         }
       }
-      if ((batchChanged || finalChanged) && o.stage >= 5 && can('admin')) {
+      if ((qtyChanged || batchChanged || finalChanged) && o.stage >= 5) {
         const effBatch = nextBatchQty || cleanQty;
         if (nextFinalQty && nextFinalQty > 0) {
-          payload.prodWastage = Math.max(0, effBatch - nextFinalQty);
+          const nextWastage = Math.max(0, effBatch - nextFinalQty);
+          if (nextWastage > 0) {
+            payload.prodWastage = nextWastage;
+          } else if (o.prodWastage !== undefined) {
+            payload.prodWastage = deleteField();
+          }
         } else if (deleteFinal) {
           payload.prodWastage = deleteField();
+        }
+      }
+
+      // Sync packing material requirements & eligible unreceived PO / own-inventory entries with new qty
+      const shouldSyncMaterialQty = updates.syncMaterialQty !== false;
+      let nextStage = o.stage;
+      let nextMat: Partial<Record<MaterialKey, MaterialOrder[]>> | undefined = o.mat;
+      let nextFlags: { l?: boolean; o?: boolean; i?: boolean; s?: boolean; t?: boolean; b?: boolean; c?: boolean; j?: boolean } = {};
+      const hasStaleMatReq = Boolean(
+        o.mat &&
+          Object.values(o.mat).some((list) =>
+            (list || []).some((m) => {
+              if ((m.req || 0) !== cleanQty) return true;
+              if (m.pendingOrder && typeof m.rackQty === 'number') {
+                const expShort = Math.max(0, cleanQty - m.rackQty);
+                const expVendor =
+                  expShort === 0
+                    ? 'Rack ready — confirm use'
+                    : `Order ${expShort.toLocaleString()} pcs`;
+                if (m.vendor !== expVendor) return true;
+              }
+              return false;
+            })
+          )
+      );
+      if ((qtyChanged || hasStaleMatReq) && o.mat && Object.keys(o.mat).length > 0) {
+        const matCopy: Partial<Record<MaterialKey, MaterialOrder[]>> = JSON.parse(JSON.stringify(o.mat));
+        let matMutated = false;
+        const matSyncNotes: string[] = [];
+        const qtyDelta = cleanQty - o.qty;
+
+        for (const k of Object.keys(matCopy) as MaterialKey[]) {
+          const list = matCopy[k] || [];
+          const matLabel = getMaterialDisplayName(o, k);
+          for (const m of list) {
+            const oldReq = m.req || 0;
+            if (oldReq !== cleanQty) {
+              m.req = cleanQty;
+              matMutated = true;
+            }
+            if (m.pendingOrder) {
+              if (typeof m.rackQty === 'number') {
+                const shortfall = Math.max(0, cleanQty - m.rackQty);
+                const nextVendorLabel =
+                  shortfall === 0
+                    ? 'Rack ready — confirm use'
+                    : `Order ${shortfall.toLocaleString()} pcs`;
+                if (m.vendor !== nextVendorLabel) {
+                  m.vendor = nextVendorLabel;
+                  matMutated = true;
+                }
+              }
+              if (oldReq !== cleanQty) {
+                matSyncNotes.push(`${matLabel} req: ${oldReq.toLocaleString()} -> ${cleanQty.toLocaleString()}`);
+              }
+            } else if (m.inv) {
+              if (shouldSyncMaterialQty && (m.qty || 0) !== cleanQty) {
+                const oldInvQty = m.qty || 0;
+                m.qty = cleanQty;
+                matMutated = true;
+                matSyncNotes.push(`${matLabel} inv: ${oldInvQty.toLocaleString()} -> ${cleanQty.toLocaleString()}`);
+              }
+            } else if (
+              shouldSyncMaterialQty &&
+              list.length === 1 &&
+              !m.locked &&
+              !m.closed &&
+              (m.rc || []).length === 0
+            ) {
+              const oldPoQty = m.qty || 0;
+              let nextPoQty = oldPoQty;
+              if (typeof m.rackQty === 'number' && m.rackQty > 0) {
+                if (cleanQty > m.rackQty) {
+                  nextPoQty = cleanQty - m.rackQty;
+                }
+              } else {
+                const effectiveDelta = qtyChanged
+                  ? qtyDelta
+                  : oldReq > 0
+                    ? cleanQty - oldReq
+                    : 0;
+                nextPoQty = Math.max(1, oldPoQty + effectiveDelta);
+              }
+              if (nextPoQty !== oldPoQty) {
+                m.qty = nextPoQty;
+                matMutated = true;
+                matSyncNotes.push(`${matLabel} PO: ${oldPoQty.toLocaleString()} -> ${nextPoQty.toLocaleString()}`);
+              }
+            }
+          }
+        }
+
+        if (matMutated) {
+          nextMat = matCopy;
+          payload.mat = matCopy;
+          const isReadyKey = (k: MaterialKey) =>
+            !matCopy[k] || (matCopy[k] || []).every((m) => getMaterialPendingQty(m) === 0);
+          nextFlags = {
+            l: isReadyKey('l'),
+            o: isReadyKey('o'),
+            i: isReadyKey('i'),
+            s: isReadyKey('s'),
+            t: isReadyKey('t'),
+            b: isReadyKey('b'),
+            c: isReadyKey('c'),
+            j: isReadyKey('j'),
+          };
+          Object.assign(payload, nextFlags);
+
+          const matKeys = Object.keys(matCopy) as MaterialKey[];
+          const allCompleteNow =
+            matKeys.length > 0 &&
+            matKeys.every((k) => {
+              const l = matCopy[k] || [];
+              return l.length > 0 && l.every((m) => getMaterialPendingQty(m) === 0);
+            });
+          const hasAnyPendingOrder = matKeys.some((k) =>
+            (matCopy[k] || []).some((m) => Boolean(m.pendingOrder))
+          );
+
+          if (o.stage === 3 && !allCompleteNow) {
+            nextStage = 2;
+            payload.stage = 2;
+            matSyncNotes.push('Moved back to Awaiting Materials (short for new qty)');
+          } else if (o.stage === 2 && allCompleteNow && !hasAnyPendingOrder) {
+            nextStage = 3;
+            payload.stage = 3;
+            matSyncNotes.push('Moved to Ready for Production (materials cover new qty)');
+          }
+
+          if (matSyncNotes.length > 0) {
+            changes.push(matSyncNotes.join(' · '));
+          }
         }
       }
       if ((o.mrp || 0) !== cleanMrp) {
@@ -4575,12 +4814,87 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
             act: 'Order modified',
             by: actorName,
             from: STAGES[o.stage],
-            to: STAGES[o.stage],
+            to: STAGES[nextStage],
             note: `${changes.join(' · ')}${reason.trim() ? ` · Reason: ${reason.trim()}` : ''}`,
           },
         ].slice(-80);
         payload.tl = latestTl;
         batch.update(doc(db, 'orderItems', itemId), payload);
+
+        // Adjust packingStock & containerStock if a Dispatched (stage 6) order's effective batch/order qty changed
+        const oldDispatchedQty = o.batchQty && o.batchQty > 0 ? o.batchQty : o.qty;
+        const newDispatchedQty = nextBatchQty && nextBatchQty > 0 ? nextBatchQty : cleanQty;
+        const stockDelta = o.stage === 6 ? newDispatchedQty - oldDispatchedQty : 0;
+        if (stockDelta !== 0) {
+          const usesLabel = Boolean(nextMat?.l?.length || nextFlags.l || o.l);
+          const usesOuter = Boolean(nextMat?.o?.length || nextFlags.o || o.o);
+          const containerCats: ContainerCategory[] = ['b', 'c', 't', 'j'];
+          const usedContainers = containerCats
+            .filter((cat) => Boolean(o.mat?.[cat]?.length || o[cat]))
+            .map((cat) => ({ cat, id: resolveOrderContainerId(o, cat) }))
+            .filter((x) => Boolean(x.id));
+          const adjNote = `Qty modified on dispatched ${o.ord} (${oldDispatchedQty.toLocaleString()} → ${newDispatchedQty.toLocaleString()})`;
+
+          if (usesLabel || usesOuter) {
+            const stockDrafts = new Map<string, { exists: boolean; data: PackingStock }>();
+            const draft = await loadOrInitStockDraft(cleanProduct, stockDrafts);
+            if (usesLabel) {
+              const prev = draft.data.labelStock;
+              const next = Math.max(0, prev - stockDelta);
+              draft.data.labelStock = next;
+              draft.data.labelDispatchedTotal = Math.max(0, draft.data.labelDispatchedTotal + stockDelta);
+              draft.data.logs.push({
+                t: now,
+                type: 'l',
+                kind: stockDelta > 0 ? 'dispatch' : 'revert',
+                delta: -stockDelta,
+                bookQty: next,
+                by: actorName,
+                note: adjNote,
+                orderItemId: o.id,
+              });
+            }
+            if (usesOuter) {
+              const prev = draft.data.outerStock;
+              const next = Math.max(0, prev - stockDelta);
+              draft.data.outerStock = next;
+              draft.data.outerDispatchedTotal = Math.max(0, draft.data.outerDispatchedTotal + stockDelta);
+              draft.data.logs.push({
+                t: now + 1,
+                type: 'o',
+                kind: stockDelta > 0 ? 'dispatch' : 'revert',
+                delta: -stockDelta,
+                bookQty: next,
+                by: actorName,
+                note: adjNote,
+                orderItemId: o.id,
+              });
+            }
+            writeStockDraftsToBatch(batch, stockDrafts);
+          }
+
+          if (usedContainers.length > 0) {
+            const cntDrafts = new Map<string, { exists: boolean; data: ContainerStock }>();
+            for (let i = 0; i < usedContainers.length; i++) {
+              const draft = await loadOrInitContainerDraft(usedContainers[i].id, cntDrafts);
+              if (!draft) continue;
+              const prev = draft.data.stock;
+              const next = Math.max(0, prev - stockDelta);
+              draft.data.stock = next;
+              draft.data.dispatchedTotal = Math.max(0, draft.data.dispatchedTotal + stockDelta);
+              draft.data.logs.push({
+                t: now + 2 + i,
+                kind: stockDelta > 0 ? 'dispatch' : 'revert',
+                delta: -stockDelta,
+                bookQty: next,
+                by: actorName,
+                note: `${cleanProduct} · ${adjNote}`,
+                orderItemId: o.id,
+              });
+            }
+            writeContainerDraftsToBatch(batch, cntDrafts);
+          }
+        }
 
         // Keep existing public tracking snapshot synced automatically (strictly client-safe)
         if (o.trackingId && /^[a-zA-Z0-9_-]{8,64}$/.test(o.trackingId)) {
@@ -4595,6 +4909,15 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
             qty: cleanQty,
             batchQty: nextBatchQty,
             finalQty: nextFinalQty,
+            stage: nextStage,
+            mat: nextMat,
+            ...(nextFlags.l !== undefined ? { l: nextFlags.l } : {}),
+            ...(nextFlags.o !== undefined ? { o: nextFlags.o } : {}),
+            ...(nextFlags.s !== undefined ? { s: nextFlags.s } : {}),
+            ...(nextFlags.t !== undefined ? { t: nextFlags.t } : {}),
+            ...(nextFlags.b !== undefined ? { b: nextFlags.b } : {}),
+            ...(nextFlags.c !== undefined ? { c: nextFlags.c } : {}),
+            ...(nextFlags.j !== undefined ? { j: nextFlags.j } : {}),
             pack: cleanPack,
             d: cleanDate,
             transportName: o.stage >= 5 ? cleanTransport || undefined : o.transportName,
@@ -4695,7 +5018,19 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         reportFirestoreError(err, OperationType.WRITE, `orderItems/${itemId}`);
       }
     },
-    [actorName, actorUid, can, orders, reportFirestoreError, showToast]
+    [
+      actorName,
+      actorUid,
+      can,
+      loadOrInitContainerDraft,
+      loadOrInitStockDraft,
+      orders,
+      reportFirestoreError,
+      resolveOrderContainerId,
+      showToast,
+      writeContainerDraftsToBatch,
+      writeStockDraftsToBatch,
+    ]
   );
 
   const moveStageBack = useCallback(
@@ -5477,7 +5812,189 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     [actorUid, can, reportFirestoreError, showToast, teamUsers]
   );
 
+  const saveMaterialType = useCallback(
+    async (input: { id?: string; label: string; active?: boolean }): Promise<MaterialKey> => {
+      if (!can('masters') && !can('material') && !can('order') && !can('admin')) {
+        throw new Error('You do not have permission to add packing material names.');
+      }
+      const cleanLabel = input.label.trim().slice(0, 60);
+      if (!cleanLabel) {
+        throw new Error('Enter a packing material name.');
+      }
+      const lowerLabel = cleanLabel.toLowerCase();
+
+      if (input.id) {
+        const existing = customMaterialTypes.find((m) => m.id === input.id);
+        if (!existing) throw new Error('Packing material not found.');
+        const dupBuiltin = MATERIAL_TYPES.some((m) => m.label.toLowerCase() === lowerLabel);
+        const dupCustom = customMaterialTypes.some(
+          (m) => m.id !== input.id && m.label.trim().toLowerCase() === lowerLabel
+        );
+        if (dupBuiltin || dupCustom) {
+          throw new Error(`"${cleanLabel}" already exists.`);
+        }
+        try {
+          await updateDoc(doc(db, 'materialTypes', input.id), {
+            label: cleanLabel,
+            active: input.active !== undefined ? input.active : existing.active,
+            updatedAt: serverTimestamp(),
+          });
+          showToast(`Updated "${cleanLabel}"`, 'success');
+          return existing.key;
+        } catch (err) {
+          reportFirestoreError(err, OperationType.UPDATE, `materialTypes/${input.id}`);
+          throw err;
+        }
+      }
+
+      const builtinMatch = MATERIAL_TYPES.find((m) => m.label.toLowerCase() === lowerLabel);
+      if (builtinMatch) {
+        showToast(`"${builtinMatch.label}" is already available.`, 'info');
+        return builtinMatch.key;
+      }
+
+      const existingMatch = customMaterialTypes.find(
+        (m) => m.label.trim().toLowerCase() === lowerLabel
+      );
+      if (existingMatch) {
+        if (!existingMatch.active) {
+          await updateDoc(doc(db, 'materialTypes', existingMatch.id), {
+            active: true,
+            updatedAt: serverTimestamp(),
+          });
+          showToast(`Reactivated "${existingMatch.label}"`, 'success');
+        } else {
+          showToast(`"${existingMatch.label}" is already available.`, 'info');
+        }
+        return existingMatch.key;
+      }
+
+      let baseKey = slugifyMaterialKey(cleanLabel);
+      if (baseKey.length === 1 || isBuiltinMaterialKey(baseKey)) {
+        baseKey = `mat_${baseKey}`.slice(0, 28);
+      }
+      let finalKey = baseKey;
+      let suffix = 2;
+      while (
+        isBuiltinMaterialKey(finalKey) ||
+        customMaterialTypes.some((m) => m.key === finalKey)
+      ) {
+        const tag = `_${suffix++}`;
+        finalKey = `${baseKey.slice(0, 28 - tag.length)}${tag}`;
+      }
+
+      const docId = `mt_${finalKey}`.slice(0, 64);
+      const nextSort =
+        customMaterialTypes.reduce((max, m) => Math.max(max, m.sortOrder ?? 0), 10) + 1;
+      try {
+        await setDoc(doc(db, 'materialTypes', docId), {
+          id: docId,
+          key: finalKey,
+          label: cleanLabel,
+          active: input.active !== false,
+          sortOrder: nextSort,
+          createdBy: actorUid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        showToast(`Added packing material: ${cleanLabel}`, 'success');
+        return finalKey;
+      } catch (err) {
+        reportFirestoreError(err, OperationType.CREATE, `materialTypes/${docId}`);
+        throw err;
+      }
+    },
+    [actorUid, can, customMaterialTypes, reportFirestoreError, showToast]
+  );
+
+  const toggleMaterialTypeActive = useCallback(
+    async (id: string) => {
+      if (!can('masters') && !can('material') && !can('admin')) {
+        showToast('You do not have permission to change packing material status.', 'error');
+        return;
+      }
+      const existing = customMaterialTypes.find((m) => m.id === id);
+      if (!existing) return;
+      try {
+        await updateDoc(doc(db, 'materialTypes', id), {
+          active: !existing.active,
+          updatedAt: serverTimestamp(),
+        });
+        showToast(
+          `${existing.label} ${!existing.active ? 'activated' : 'hidden'}`,
+          'info'
+        );
+      } catch (err) {
+        reportFirestoreError(err, OperationType.UPDATE, `materialTypes/${id}`);
+      }
+    },
+    [can, customMaterialTypes, reportFirestoreError, showToast]
+  );
+
   const wipeCheckedRef = useRef(false);
+  const syncedMatReqKeysRef = useRef<Set<string>>(new Set());
+
+  // Automatically self-heal stale packing material required qty (m.req) and pendingOrder rack shortfall labels
+  // for orders whose qty was modified earlier. Does NOT overwrite placed vendor PO m.qty or confirmed m.inv m.qty.
+  useEffect(() => {
+    if (!authReady || !firebaseUser) return;
+    if (!can('order') && !can('material') && !can('admin')) return;
+    const targets: { id: string; key: string; mat: Partial<Record<MaterialKey, MaterialOrder[]>> }[] = [];
+
+    for (const o of orders) {
+      if (!isActiveItem(o) || !o.mat || !(o.qty > 0)) continue;
+      const syncKey = `${o.id}:${o.qty}`;
+      if (syncedMatReqKeysRef.current.has(syncKey)) continue;
+
+      let mutated = false;
+      const matCopy: Partial<Record<MaterialKey, MaterialOrder[]>> = JSON.parse(JSON.stringify(o.mat));
+      for (const k of Object.keys(matCopy) as MaterialKey[]) {
+        for (const m of matCopy[k] || []) {
+          if ((m.req || 0) !== o.qty) {
+            m.req = o.qty;
+            mutated = true;
+          }
+          if (m.pendingOrder && typeof m.rackQty === 'number') {
+            const shortfall = Math.max(0, o.qty - m.rackQty);
+            const expectedVendor =
+              shortfall === 0
+                ? 'Rack ready — confirm use'
+                : `Order ${shortfall.toLocaleString()} pcs`;
+            if (m.vendor !== expectedVendor) {
+              m.vendor = expectedVendor;
+              mutated = true;
+            }
+          }
+        }
+      }
+
+      if (mutated) {
+        targets.push({ id: o.id, key: syncKey, mat: matCopy });
+        syncedMatReqKeysRef.current.add(syncKey);
+      }
+    }
+
+    if (targets.length === 0) return;
+
+    (async () => {
+      try {
+        for (let i = 0; i < targets.length; i += 400) {
+          const batch = writeBatch(db);
+          for (const t of targets.slice(i, i + 400)) {
+            batch.update(doc(db, 'orderItems', t.id), {
+              mat: t.mat,
+              updatedAt: serverTimestamp(),
+            });
+          }
+          await batch.commit();
+        }
+      } catch {
+        for (const t of targets) {
+          syncedMatReqKeysRef.current.delete(t.key);
+        }
+      }
+    })();
+  }, [authReady, firebaseUser, orders, can]);
 
   // One-time automatic clean-slate wipe of all pre-existing test/sample data across factory collections.
   // Writes an immutable appMeta/wipe_20261213 server marker so it runs only once and never touches newly entered data.
@@ -5833,6 +6350,11 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     products,
     sections,
     vendors,
+    customMaterialTypes,
+    materialTypes,
+    getMaterialTypeLabel,
+    saveMaterialType,
+    toggleMaterialTypeActive,
     packingStocks,
     getProductPackingStock,
     containerStocks,

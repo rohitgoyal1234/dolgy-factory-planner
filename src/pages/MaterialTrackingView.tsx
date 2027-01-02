@@ -46,7 +46,7 @@ export function MaterialTrackingView({
   } = useFactory();
   const [statusTab, setStatusTab] = useState<'Pending' | 'Late' | 'Received' | 'All'>('Pending');
   const [vendorFilter, setVendorFilter] = useState('');
-  const [matTypeFilter, setMatTypeFilter] = useState<'all' | 'l+s' | 'o' | 'b' | 'c' | 't' | 'j'>('all');
+  const [matTypeFilter, setMatTypeFilter] = useState<'all' | 'l+s' | 'o' | 'i' | 'b' | 'c' | 't' | 'j'>('all');
   const [sortBy, setSortBy] = useState<'ed' | 'vendor' | 'material' | 'priority' | 'dispatch' | 'party'>('ed');
   const [search, setSearch] = useState('');
   const [qtyInputs, setQtyInputs] = useState<Record<string, string>>({});
@@ -570,7 +570,7 @@ export function MaterialTrackingView({
                       {mat.pendingOrder ? 'Required' : 'Ordered'}
                     </span>
                     <span className="font-bold text-sm text-slate-900 dark:text-white tabular-nums">
-                      {(mat.pendingOrder ? mat.req : mat.qty).toLocaleString()}
+                      {(mat.pendingOrder ? item.qty || mat.req : mat.qty).toLocaleString()}
                     </span>
                   </div>
                   <div>

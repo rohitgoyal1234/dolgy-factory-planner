@@ -1,4 +1,6 @@
 import {
+  BUILTIN_MATERIAL_KEYS,
+  BuiltinMaterialKey,
   CompanyType,
   ContainerCategory,
   ContainerStock,
@@ -89,7 +91,7 @@ export function getOrderCompanyType(
   parties: Pick<Party, 'name' | 'companyType'>[]
 ): CompanyType {
   const key = (order.party || '').trim().toLowerCase();
-  const matched = parties.find((p) => p.name.trim().toLowerCase() === key);
+  const matched = parties.find((p) => (p.name || '').trim().toLowerCase() === key);
   if (matched?.companyType === 'own' || matched?.companyType === 'third_party') {
     return matched.companyType;
   }
@@ -109,7 +111,7 @@ export function doesPartyMatchScope(
   if (scope === 'own') {
     if (type !== 'own') return false;
     if (ownCompanyFilter && ownCompanyFilter !== 'ALL') {
-      return party.name.trim().toLowerCase() === ownCompanyFilter.trim().toLowerCase();
+      return (party.name || '').trim().toLowerCase() === ownCompanyFilter.trim().toLowerCase();
     }
     return true;
   }
@@ -127,7 +129,7 @@ export function doesOrderMatchScope(
   if (scope === 'own') {
     if (type !== 'own') return false;
     if (ownCompanyFilter && ownCompanyFilter !== 'ALL') {
-      return order.party.trim().toLowerCase() === ownCompanyFilter.trim().toLowerCase();
+      return (order.party || '').trim().toLowerCase() === ownCompanyFilter.trim().toLowerCase();
     }
     return true;
   }
@@ -151,7 +153,7 @@ export function isMaterialOverdue(m: MaterialOrder): boolean {
 
 export function getMaterialStatusLabel(m: MaterialOrder): string {
   if (m.pendingOrder) return 'Order Pending';
-  if (m.inv) return 'From Inventory';
+  if (m.inv) return getMaterialPendingQty(m) > 0 ? 'Inventory Short' : 'From Inventory';
   const rcv = getMaterialReceivedQty(m);
   if (m.closed && rcv < m.qty) return 'Closed Short';
   if (getMaterialPendingQty(m) === 0) return 'Fully Received';
@@ -171,16 +173,31 @@ export function hasLockedMaterial(o: OrderItem): boolean {
   );
 }
 
+export function isBuiltinMaterialKey(k: string): k is BuiltinMaterialKey {
+  return (BUILTIN_MATERIAL_KEYS as string[]).includes(k);
+}
+
+export function slugifyMaterialKey(label: string): string {
+  const clean = (label || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 28);
+  return clean || 'mat';
+}
+
 export function getMaterialDisplayName(o: OrderItem, k: MaterialKey | string): string {
   if (k === 'l') return 'Label';
   if (k === 'o') return 'Outer';
+  if (k === 'i') return 'Inner';
   if (k === 's') return 'Sleeve';
   if (k === 't') return 'Tube';
   if (k === 'b') return 'Bottle';
   if (k === 'c') return 'Cap';
   if (k === 'j') return 'Jar';
   const list = o.mat?.[k as MaterialKey];
-  return list?.[0]?.type || k.toUpperCase();
+  return list?.[0]?.type || k.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase());
 }
 
 export function getMissingMaterials(o: OrderItem): string[] {
@@ -888,13 +905,14 @@ export function buildDailyReportText(
 }
 
 export const PACKING_MATERIAL_GROUPS: {
-  id: 'l+s' | 'o' | 'b' | 'c' | 't' | 'j';
+  id: 'l+s' | 'o' | 'i' | 'b' | 'c' | 't' | 'j';
   label: string;
   shortLabel: string;
   keys: MaterialKey[];
 }[] = [
   { id: 'l+s', label: 'Label (incl. Sleeve)', shortLabel: 'Label', keys: ['l', 's'] },
   { id: 'o', label: 'Outer', shortLabel: 'Outer', keys: ['o'] },
+  { id: 'i', label: 'Inner', shortLabel: 'Inner', keys: ['i'] },
   { id: 'b', label: 'Bottle', shortLabel: 'Bottle', keys: ['b'] },
   { id: 'c', label: 'Cap', shortLabel: 'Cap', keys: ['c'] },
   { id: 't', label: 'Tube', shortLabel: 'Tube', keys: ['t'] },
@@ -918,7 +936,7 @@ export function getItemMaterialSortRank(o: OrderItem): number {
 }
 
 export function getPackingStockId(productName: string): string {
-  const normalized = productName.trim().toLowerCase().replace(/\s+/g, ' ');
+  const normalized = (productName || '').trim().toLowerCase().replace(/\s+/g, ' ');
   let hash = 2166136261;
   for (let i = 0; i < normalized.length; i++) {
     hash ^= normalized.charCodeAt(i);
@@ -1031,7 +1049,7 @@ export function getContainerAvailability(
   for (const p of products) {
     const cid = p[field];
     if (cid) {
-      prodLinkByLower.set(p.name.trim().toLowerCase(), cid);
+      prodLinkByLower.set((p.name || '').trim().toLowerCase(), cid);
     }
   }
 
@@ -1049,9 +1067,9 @@ export function getContainerAvailability(
     if (explicitMat) {
       matches = explicitMat.containerId === container.id;
     } else if (entries && entries.length > 0) {
-      matches = prodLinkByLower.get(o.product.trim().toLowerCase()) === container.id;
+      matches = prodLinkByLower.get((o.product || '').trim().toLowerCase()) === container.id;
     } else if (o[container.category]) {
-      matches = prodLinkByLower.get(o.product.trim().toLowerCase()) === container.id;
+      matches = prodLinkByLower.get((o.product || '').trim().toLowerCase()) === container.id;
     }
 
     if (matches) {

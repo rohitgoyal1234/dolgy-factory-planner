@@ -10,7 +10,7 @@ import {
   YAxis,
 } from 'recharts';
 import { useFactory } from '../context/FactoryContext';
-import { MATERIAL_TYPES, MaterialKey, OrderItem, STAGES } from '../types/factory';
+import { MaterialKey, OrderItem, STAGES } from '../types/factory';
 import { downloadCsv } from '../lib/exportCsv';
 import {
   PRIORITY_RANK,
@@ -42,6 +42,8 @@ export function ReportsView({
     ownCompanyFilter,
     getOrderType,
     canViewValues,
+    materialTypes,
+    getMaterialTypeLabel,
     showToast,
   } = useFactory();
   const [tab, setTab] = useState<'daily' | 'pending'>('daily');
@@ -101,14 +103,14 @@ export function ReportsView({
   );
 
   const matPendingByKey = useMemo(() => {
-    return MATERIAL_TYPES.filter((mt) => mt.key !== 's').map((mt) => ({
+    return materialTypes.filter((mt) => mt.key !== 's').map((mt) => ({
       ...mt,
       label: mt.key === 'l' ? 'Label & Sleeve' : mt.label,
       entries: collectMaterialEntries(orders, mt.key === 'l' ? 'l+s' : mt.key).filter(
         (e) => !e.item.cancel && e.item.stage < 6 && getMaterialPendingQty(e.mat) > 0
       ),
     }));
-  }, [orders]);
+  }, [materialTypes, orders]);
 
   const stageChartData = useMemo(() => {
     const shortLabels = ['New', 'Design', 'Materials', 'Ready Prod', 'In Prod', 'Ready Ship'];
@@ -412,8 +414,7 @@ export function ReportsView({
                                           (s, m) => s + getMaterialPendingQty(m),
                                           0
                                         );
-                                        const name =
-                                          MATERIAL_TYPES.find((t) => t.key === k)?.label || k;
+                                        const name = getMaterialTypeLabel(k);
                                         return pnd > 0 ? `${name} (${pnd} pending)` : `${name} ready`;
                                       })
                                       .join(' · ')
@@ -471,8 +472,7 @@ export function ReportsView({
                                             (s, m) => s + getMaterialPendingQty(m),
                                             0
                                           );
-                                          const name =
-                                            MATERIAL_TYPES.find((t) => t.key === k)?.label || k;
+                                          const name = getMaterialTypeLabel(k);
                                           return pnd > 0 ? `${name} (${pnd} pending)` : `${name} ready`;
                                         })
                                         .join(' · ')

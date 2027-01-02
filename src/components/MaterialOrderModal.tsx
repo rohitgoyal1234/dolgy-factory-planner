@@ -5,12 +5,12 @@ import {
   CheckCircle2,
   ClipboardCheck,
   ImagePlus,
+  Plus,
   Send,
   X,
 } from 'lucide-react';
 import { MaterialChoiceInput, useFactory } from '../context/FactoryContext';
 import {
-  MATERIAL_TYPES,
   MaterialKey,
   OrderItem,
 } from '../types/factory';
@@ -45,6 +45,8 @@ export function MaterialOrderModal({
     vendors,
     products,
     orders,
+    materialTypes,
+    saveMaterialType,
     getProductPackingStock,
     fetchOrderMedia,
     findSavedProductDesignPhoto,
@@ -62,15 +64,22 @@ export function MaterialOrderModal({
   const [submitting, setSubmitting] = useState(false);
   const [sendingToCheck, setSendingToCheck] = useState(false);
   const [error, setError] = useState('');
+  const [showNewMatInput, setShowNewMatInput] = useState(false);
+  const [newMatName, setNewMatName] = useState('');
+  const [savingNewMat, setSavingNewMat] = useState(false);
 
-  const [matState, setMatState] = useState<Record<MaterialKey, MatFormState>>({
-    l: { selected: true, mode: 'order', vendorId: '', qty: '', invAvailable: '', rackQty: '' },
-    o: { selected: true, mode: 'order', vendorId: '', qty: '', invAvailable: '', rackQty: '' },
-    s: { selected: false, mode: 'order', vendorId: '', qty: '', invAvailable: '', rackQty: '' },
-    t: { selected: false, mode: 'order', vendorId: '', qty: '', invAvailable: '', rackQty: '' },
-    b: { selected: false, mode: 'order', vendorId: '', qty: '', invAvailable: '', rackQty: '' },
-    c: { selected: false, mode: 'order', vendorId: '', qty: '', invAvailable: '', rackQty: '' },
-    j: { selected: false, mode: 'order', vendorId: '', qty: '', invAvailable: '', rackQty: '' },
+  const emptyRow: MatFormState = {
+    selected: false,
+    mode: 'order',
+    vendorId: '',
+    qty: '',
+    invAvailable: '',
+    rackQty: '',
+  };
+
+  const [matState, setMatState] = useState<Record<string, MatFormState>>({
+    l: { ...emptyRow, selected: true },
+    o: { ...emptyRow, selected: true },
   });
 
   const productStock = item ? getProductPackingStock(item.product) : undefined;
@@ -145,15 +154,16 @@ export function MaterialOrderModal({
       };
     };
 
-    setMatState({
-      l: buildMatRow('l', 'label'),
-      o: buildMatRow('o', 'outer'),
-      s: buildMatRow('s', 'sleeve'),
-      t: buildMatRow('t', 'tube'),
-      b: buildMatRow('b', 'bottle'),
-      c: buildMatRow('c', 'cap'),
-      j: buildMatRow('j', 'jar'),
-    });
+    const nextState: Record<string, MatFormState> = {};
+    for (const mt of materialTypes) {
+      nextState[mt.key] = buildMatRow(mt.key, mt.label);
+    }
+    for (const ek of existingKeys) {
+      if (!nextState[ek]) {
+        nextState[ek] = buildMatRow(ek, item.mat?.[ek]?.[0]?.type || ek);
+      }
+    }
+    setMatState(nextState);
 
     // Load finalized product design artwork
     let cancelled = false;
@@ -205,7 +215,7 @@ export function MaterialOrderModal({
   if (!item) return null;
 
   const lateDays = getDesignDelayDays(item);
-  const selectedKeys = MATERIAL_TYPES.filter(({ key }) => matState[key].selected).map((m) => m.key);
+  const selectedKeys = materialTypes.filter(({ key }) => matState[key]?.selected).map((m) => m.key);
 
   const handlePhotoPick = async (file: File | undefined) => {
     if (!file) return;
@@ -226,7 +236,7 @@ export function MaterialOrderModal({
     const shortfall = hasNum ? Math.max(0, item.qty - count) : item.qty;
 
     setMatState((prev) => {
-      const cur = prev[key];
+      const cur = prev[key] || { ...emptyRow, selected: true, qty: String(item.qty) };
       const next: MatFormState = { ...cur, rackQty: raw };
       if (hasNum) {
         if (count >= item.qty) {
@@ -251,7 +261,7 @@ export function MaterialOrderModal({
   const buildRackCountsMap = () => {
     const rackCounts: Partial<Record<MaterialKey, number>> = {};
     for (const key of selectedKeys) {
-      const raw = matState[key].rackQty.trim();
+      const raw = (matState[key]?.rackQty || '').trim();
       if (raw === '') continue;
       const n = Number(raw);
       if (Number.isFinite(n) && n >= 0) {
@@ -300,9 +310,9 @@ export function MaterialOrderModal({
     }
 
     const chosen: MaterialChoiceInput[] = [];
-    for (const { key, label } of MATERIAL_TYPES) {
+    for (const { key, label } of materialTypes) {
       const st = matState[key];
-      if (!st.selected) continue;
+      if (!st?.selected) continue;
       const rawRack = st.rackQty.trim();
       const rackNum =
         rawRack !== '' && Number.isFinite(Number(rawRack)) && Number(rawRack) >= 0
@@ -456,18 +466,21 @@ export function MaterialOrderModal({
             <div className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
               1. Is Product Me Kya-Kya Lagega?
             </div>
-            <div className="flex flex-wrap gap-2">
-              {MATERIAL_TYPES.map(({ key, label }) => {
-                const checked = matState[key].selected;
+            <div className="flex flex-wrap gap-2 items-center">
+              {materialTypes.map(({ key, label }) => {
+                const checked = Boolean(matState[key]?.selected);
                 return (
                   <button
                     key={key}
                     type="button"
                     onClick={() =>
-                      setMatState((prev) => ({
-                        ...prev,
-                        [key]: { ...prev[key], selected: !prev[key].selected },
-                      }))
+                      setMatState((prev) => {
+                        const cur = prev[key] || { ...emptyRow, qty: String(item.qty) };
+                        return {
+                          ...prev,
+                          [key]: { ...cur, selected: !cur.selected },
+                        };
+                      })
                     }
                     className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
                       checked
@@ -479,6 +492,81 @@ export function MaterialOrderModal({
                   </button>
                 );
               })}
+
+              {!showNewMatInput ? (
+                <button
+                  type="button"
+                  onClick={() => setShowNewMatInput(true)}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-dashed border-emerald-500 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 text-xs font-semibold transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Add Name
+                </button>
+              ) : (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    autoFocus
+                    value={newMatName}
+                    onChange={(e) => setNewMatName(e.target.value)}
+                    onKeyDown={async (e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        if (!newMatName.trim() || savingNewMat) return;
+                        setSavingNewMat(true);
+                        try {
+                          const k = await saveMaterialType({ label: newMatName.trim() });
+                          setMatState((prev) => ({
+                            ...prev,
+                            [k]: { ...(prev[k] || { ...emptyRow, qty: String(item.qty) }), selected: true },
+                          }));
+                          setNewMatName('');
+                          setShowNewMatInput(false);
+                        } catch (err) {
+                          showToast(formatFirestoreErrorMessage(err, 'Could not add material name'), 'error');
+                        } finally {
+                          setSavingNewMat(false);
+                        }
+                      }
+                    }}
+                    placeholder="e.g. Foil, Dropper"
+                    className="w-36 px-2.5 py-1.5 text-xs rounded-lg border border-emerald-500 bg-white dark:bg-slate-950 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={savingNewMat || !newMatName.trim()}
+                    onClick={async () => {
+                      setSavingNewMat(true);
+                      try {
+                        const k = await saveMaterialType({ label: newMatName.trim() });
+                        setMatState((prev) => ({
+                          ...prev,
+                          [k]: { ...(prev[k] || { ...emptyRow, qty: String(item.qty) }), selected: true },
+                        }));
+                        setNewMatName('');
+                        setShowNewMatInput(false);
+                      } catch (err) {
+                        showToast(formatFirestoreErrorMessage(err, 'Could not add material name'), 'error');
+                      } finally {
+                        setSavingNewMat(false);
+                      }
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-[#2D8B19] text-white text-xs font-semibold disabled:opacity-50"
+                  >
+                    {savingNewMat ? '...' : 'Add'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowNewMatInput(false);
+                      setNewMatName('');
+                    }}
+                    className="p-1 text-slate-400 hover:text-slate-600"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
@@ -496,8 +584,8 @@ export function MaterialOrderModal({
               </div>
 
               <div className="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900">
-                {MATERIAL_TYPES.filter(({ key }) => matState[key].selected).map(({ key, label }) => {
-                  const st = matState[key];
+                {materialTypes.filter(({ key }) => matState[key]?.selected).map(({ key, label }) => {
+                  const st = matState[key] || { ...emptyRow, selected: true, qty: String(item.qty) };
                   const trimmedRack = st.rackQty.trim();
                   const parsedRack = trimmedRack === '' ? NaN : Number(trimmedRack);
                   const hasCount = Number.isFinite(parsedRack) && parsedRack >= 0;
@@ -597,8 +685,8 @@ export function MaterialOrderModal({
             </div>
 
             <div className="space-y-3 divide-y divide-slate-100 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
-              {MATERIAL_TYPES.filter(({ key }) => matState[key].selected).map(({ key, label }) => {
-                const st = matState[key];
+              {materialTypes.filter(({ key }) => matState[key]?.selected).map(({ key, label }) => {
+                const st = matState[key] || emptyRow;
                 const matchingVendors = activeVendors.filter((v) => vendorSupplies(v.mat, label));
                 const vendorList = matchingVendors.length ? matchingVendors : activeVendors;
                 const selectedVendor = activeVendors.find((v) => v.id === st.vendorId);

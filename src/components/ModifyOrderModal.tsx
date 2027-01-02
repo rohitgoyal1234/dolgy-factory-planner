@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Edit3, Save, X } from 'lucide-react';
 import { useFactory } from '../context/FactoryContext';
-import { CompanyType, OrderItem, STAGES } from '../types/factory';
+import { CompanyType, MaterialKey, OrderItem, STAGES } from '../types/factory';
 import { formatShortDate, isActiveItem } from '../lib/factoryLogic';
 import { formatFirestoreErrorMessage } from '../lib/firebase';
 
@@ -46,6 +46,7 @@ export function ModifyOrderModal({
   const [reason, setReason] = useState('');
   const [applyDateToOrder, setApplyDateToOrder] = useState(false);
   const [applyPartyToOrder, setApplyPartyToOrder] = useState(false);
+  const [syncMaterialQty, setSyncMaterialQty] = useState(true);
   const [saving, setSaving] = useState(false);
 
   const liveItem = item ? orders.find((o) => o.id === item.id) || item : null;
@@ -59,7 +60,11 @@ export function ModifyOrderModal({
     setProduct(liveItem.product || '');
     setSec(liveItem.sec || '');
     setQty(String(liveItem.qty || ''));
-    setBatchQty(liveItem.batchQty && liveItem.batchQty > 0 ? String(liveItem.batchQty) : '');
+    setBatchQty(
+      liveItem.batchQty && liveItem.batchQty > 0 && liveItem.batchQty !== liveItem.qty
+        ? String(liveItem.batchQty)
+        : ''
+    );
     setFinalQty(liveItem.finalQty && liveItem.finalQty > 0 ? String(liveItem.finalQty) : '');
     setMrp(liveItem.mrp ? String(liveItem.mrp) : '');
     setRate(liveItem.rate ? String(liveItem.rate) : '');
@@ -72,6 +77,7 @@ export function ModifyOrderModal({
     setReason('');
     setApplyDateToOrder(false);
     setApplyPartyToOrder(false);
+    setSyncMaterialQty(true);
     setSaving(false);
   }, [open, liveItem?.id]);
 
@@ -108,11 +114,15 @@ export function ModifyOrderModal({
     if (rep !== Boolean(liveItem.rep)) list.push('Order Type');
     if (product.trim() !== liveItem.product) list.push('Product Name');
     if (sec !== liveItem.sec) list.push('Section');
-    if ((Number(qty) || 0) !== liveItem.qty) list.push('Quantity');
-    const bVal = batchQty.trim() === '' ? null : Number(batchQty) || 0;
-    if (bVal !== (liveItem.batchQty ?? null)) list.push('Batch Qty');
+    if (Math.round(Number(qty) || 0) !== liveItem.qty) list.push('Quantity');
+    const bVal = batchQty.trim() === '' ? null : Math.round(Number(batchQty) || 0);
+    const prevBatch =
+      liveItem.batchQty && liveItem.batchQty > 0 && liveItem.batchQty !== liveItem.qty
+        ? liveItem.batchQty
+        : null;
+    if (bVal !== prevBatch) list.push('Batch Qty');
     if (liveItem.stage >= 5 && isAdmin) {
-      const fVal = finalQty.trim() === '' ? null : Number(finalQty) || 0;
+      const fVal = finalQty.trim() === '' ? null : Math.round(Number(finalQty) || 0);
       if (fVal !== (liveItem.finalQty ?? null)) list.push('Final Qty');
     }
     if (canViewValues) {
@@ -156,6 +166,53 @@ export function ModifyOrderModal({
 
   const canModify = !liveItem.cancel && (isAdmin || (can('order') && liveItem.stage < 6));
   const parsedQty = Math.round(Number(qty) || 0);
+  const qtyIsChanged = parsedQty > 0 && parsedQty !== liveItem.qty;
+  const parsedBatchVal = batchQty.trim() === '' ? null : Math.round(Number(batchQty) || 0);
+  const effBatchPreview = parsedBatchVal && parsedBatchVal > 0 ? parsedBatchVal : parsedQty;
+  const parsedFinalVal = finalQty.trim() === '' ? null : Math.round(Number(finalQty) || 0);
+  const wastagePreview =
+    liveItem.stage >= 5 && parsedFinalVal && parsedFinalVal > 0 && effBatchPreview > 0
+      ? Math.max(0, effBatchPreview - parsedFinalVal)
+      : null;
+
+  const matSyncSummary = (() => {
+    const mat = liveItem.mat;
+    if (!mat) return { total: 0, pendingCount: 0, syncableCount: 0, receivedLockedCount: 0, hasStaleMatReq: false };
+    let total = 0;
+    let pendingCount = 0;
+    let syncableCount = 0;
+    let receivedLockedCount = 0;
+    let hasStaleMatReq = false;
+    for (const k of Object.keys(mat) as MaterialKey[]) {
+      const list = mat[k] || [];
+      for (const m of list) {
+        total += 1;
+        if ((m.req || 0) !== liveItem.qty) {
+          hasStaleMatReq = true;
+        }
+        if (m.pendingOrder) {
+          pendingCount += 1;
+          if (typeof m.rackQty === 'number') {
+            const expShort = Math.max(0, liveItem.qty - m.rackQty);
+            const expVendor =
+              expShort === 0
+                ? 'Rack ready — confirm use'
+                : `Order ${expShort.toLocaleString()} pcs`;
+            if (m.vendor !== expVendor) hasStaleMatReq = true;
+          }
+        } else if (m.inv) {
+          syncableCount += 1;
+          if ((m.qty || 0) !== liveItem.qty) hasStaleMatReq = true;
+        } else if (list.length === 1 && !m.locked && !m.closed && (m.rc || []).length === 0) {
+          syncableCount += 1;
+        } else {
+          receivedLockedCount += 1;
+        }
+      }
+    }
+    return { total, pendingCount, syncableCount, receivedLockedCount, hasStaleMatReq };
+  })();
+
   const lineValue = canViewValues && parsedQty > 0 && Number(rate) > 0 ? parsedQty * Number(rate) : 0;
 
   const handleSelectParty = (nextPartyName: string) => {
@@ -201,14 +258,15 @@ export function ModifyOrderModal({
           product: product.trim(),
           sec,
           qty: parsedQty,
-          batchQty: batchQty.trim() === '' ? null : Number(batchQty) || 0,
+          batchQty: batchQty.trim() === '' ? null : Math.round(Number(batchQty) || 0),
           ...(liveItem.stage >= 5 && isAdmin
-            ? { finalQty: finalQty.trim() === '' ? null : Number(finalQty) || 0 }
+            ? { finalQty: finalQty.trim() === '' ? null : Math.round(Number(finalQty) || 0) }
             : {}),
           mrp: canViewValues ? Number(mrp) || 0 : liveItem.mrp || 0,
           rate: canViewValues ? Number(rate) || 0 : liveItem.rate || 0,
           pack: pack.trim(),
           d: dispatchDate,
+          syncMaterialQty,
           ...(liveItem.stage >= 5
             ? {
                 transportName: transportName.trim(),
@@ -412,7 +470,18 @@ export function ModifyOrderModal({
                     min="1"
                     inputMode="numeric"
                     value={qty}
-                    onChange={(e) => setQty(e.target.value)}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setQty(next);
+                      const prevRounded = Math.round(Number(qty) || 0);
+                      const bRounded = Math.round(Number(batchQty) || 0);
+                      if (
+                        batchQty.trim() !== '' &&
+                        (bRounded === prevRounded || bRounded === liveItem.qty)
+                      ) {
+                        setBatchQty('');
+                      }
+                    }}
                     placeholder="e.g. 1000"
                     className="w-full px-3 py-2.5 sm:py-2 text-base sm:text-sm font-semibold rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white tabular-nums focus:border-sky-600 focus:outline-none"
                   />
@@ -428,9 +497,21 @@ export function ModifyOrderModal({
                     inputMode="numeric"
                     value={batchQty}
                     onChange={(e) => setBatchQty(e.target.value)}
-                    placeholder="Same as Order Qty"
+                    placeholder={parsedQty > 0 ? `Same (${parsedQty.toLocaleString()})` : 'Same as Order Qty'}
                     className="w-full px-3 py-2.5 sm:py-2 text-base sm:text-sm rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white tabular-nums focus:border-sky-600 focus:outline-none"
                   />
+                  {parsedBatchVal !== null && parsedBatchVal > 0 && parsedBatchVal !== parsedQty && (
+                    <div className="mt-1 flex items-center justify-between gap-1 text-[11px] text-amber-700 dark:text-amber-400">
+                      <span>Override active</span>
+                      <button
+                        type="button"
+                        onClick={() => setBatchQty('')}
+                        className="font-semibold underline"
+                      >
+                        Reset
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {liveItem.stage >= 5 && isAdmin && (
@@ -507,6 +588,62 @@ export function ModifyOrderModal({
                   <strong className="text-slate-900 dark:text-white">
                     ₹{lineValue.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
                   </strong>
+                </div>
+              )}
+
+              {(qtyIsChanged || matSyncSummary.hasStaleMatReq) && (
+                <div
+                  className={`p-3 rounded-xl border space-y-2 text-xs ${
+                    !qtyIsChanged && matSyncSummary.hasStaleMatReq
+                      ? 'bg-amber-50/80 dark:bg-amber-950/30 border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200'
+                      : 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/70 text-emerald-900 dark:text-emerald-200'
+                  }`}
+                >
+                  <div className="font-semibold">
+                    {qtyIsChanged
+                      ? `Auto-sync on Quantity Change (${liveItem.qty.toLocaleString()} → ${parsedQty.toLocaleString()} pcs):`
+                      : `Packing material required qty is out of sync with Order Qty (${parsedQty.toLocaleString()} pcs) — Save to sync now.`}
+                  </div>
+                  <ul className="list-disc pl-4 space-y-0.5 text-[11px] leading-relaxed">
+                    {qtyIsChanged && canViewValues && <li>Order Value &amp; Sales reports recalculate automatically.</li>}
+                    {matSyncSummary.total > 0 && (
+                      <li>
+                        All packing material required qty updates to <strong>{parsedQty.toLocaleString()} pcs</strong>
+                        {matSyncSummary.pendingCount > 0
+                          ? ` (${matSyncSummary.pendingCount} pending check/PO updated).`
+                          : '.'}
+                      </li>
+                    )}
+                    {qtyIsChanged && wastagePreview !== null && (
+                      <li>
+                        Production wastage recalculates to <strong>{wastagePreview.toLocaleString()} pcs</strong> (Batch {effBatchPreview.toLocaleString()} − Ready {parsedFinalVal!.toLocaleString()}).
+                      </li>
+                    )}
+                    {qtyIsChanged && liveItem.stage === 6 && (
+                      <li>
+                        Dispatched packing &amp; container stock will auto-adjust by the qty difference.
+                      </li>
+                    )}
+                    {liveItem.trackingId && <li>Public tracking link updates automatically.</li>}
+                    {matSyncSummary.receivedLockedCount > 0 && (
+                      <li className="text-amber-800 dark:text-amber-300">
+                        {matSyncSummary.receivedLockedCount} already received/locked material PO
+                        {matSyncSummary.receivedLockedCount > 1 ? 's' : ''} won&apos;t change PO qty (only required qty updates).
+                      </li>
+                    )}
+                  </ul>
+                  {matSyncSummary.syncableCount > 0 && (
+                    <label className="flex items-center gap-2 pt-1 font-semibold cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={syncMaterialQty}
+                        onChange={(e) => setSyncMaterialQty(e.target.checked)}
+                        className="w-4 h-4 rounded accent-[#2D8B19]"
+                      />
+                      Also update unreceived vendor PO &amp; own-inventory qty ({matSyncSummary.syncableCount}{' '}
+                      {matSyncSummary.syncableCount === 1 ? 'item' : 'items'})
+                    </label>
+                  )}
                 </div>
               )}
 
@@ -627,11 +764,15 @@ export function ModifyOrderModal({
             </button>
             <button
               type="submit"
-              disabled={saving || !canModify || (changedLabels.length === 0 && !applyDateToOrder && !applyPartyToOrder)}
+              disabled={
+                saving ||
+                !canModify ||
+                (changedLabels.length === 0 && !applyDateToOrder && !applyPartyToOrder && !matSyncSummary.hasStaleMatReq)
+              }
               className="min-h-[42px] sm:min-h-0 inline-flex items-center gap-1.5 px-5 py-2 rounded-xl sm:rounded-lg bg-sky-700 hover:bg-sky-800 dark:bg-sky-600 dark:hover:bg-sky-500 text-white text-sm sm:text-xs font-semibold disabled:opacity-50 transition-colors"
             >
               <Save className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-              {saving ? 'Saving...' : 'Save Modifications'}
+              {saving ? 'Saving...' : !qtyIsChanged && matSyncSummary.hasStaleMatReq && changedLabels.length === 0 ? 'Sync & Save' : 'Save Modifications'}
             </button>
           </div>
         </form>
